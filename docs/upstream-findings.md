@@ -17,7 +17,17 @@
 | 账号独立代理优先于供应商代理；未配置时继承 | [proxy.go:59–106](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/proxy.go#L59-L106) |
 | Magpie 自带账号代理选择器，适合复用现有 UI 完成一次关联 | [app.js:8380–8387](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/assets/app.js#L8380-L8387) 与 [8448–8482](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/assets/app.js#L8448-L8482) |
 
-没有确认到支持第三方插件安全写账号代理的稳定 SDK。GUI 的内部保存端点存在，但其存在本身不构成插件可调用或兼容承诺。
+没有确认到细粒度的页面/插件账号代理写入 SDK。但进一步核查发现，Magpie 有独立的、正式文档化的 **Management API**，可以作为后台集成路径；因此“没有页面写权限”不能推出“只能手动关联”。此前设计草稿的手动关联方案已据此修订。
+
+- [正式文档与授权限制](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/docs/reference.md#L1309-L1350)：`GET providers`、`POST provider/save`；用户授予 `admin local` 的专用网关密钥。浏览器请求被拒绝，合法调用者应为后端，不是伪造浏览器来源绕过沙箱。
+- [明确的路由白名单](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/admin.go#L18-L83)：管理 API 复用 GUI 处理器，但只暴露白名单能力，不开放账号秘密导出与密钥自行提权。
+- [账号代理数据字段](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/provider.go#L662-L673)：账号按其规范化标识、API key 按 KeyID 关联。
+- [保存语义](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/providers.go#L3344-L3368)：省略 `accountProxies` 保留原值，空对象清空映射；传入映射不能假定只 patch 一个账号。其他字段有各自保留规则，需完整兼容性测试。
+- [管理 API 测试](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/admin_test.go#L73-L93)覆盖供应商保存与密钥不回显，但不能据此认定账号代理无损更新和并发问题已被验证。
+
+管理权限明显大于修改代理。插件须披露权限、只在后台保管专用密钥，并支持撤销和失效状态；本次没有创建任何真实管理密钥或改变产品配置。
+
+账号列表的公开 `Login` 数据只有账号标识和状态等，不是内部认证结构；其中没有可用于本项目的永久账号 UUID。绑定适配器必须按当前供应商/账号标识或 KeyID 精确核对，不能把展示别名或过期标识当作永久身份。后台只公开收敛的绑定业务接口，不能让页面携带任意路径/请求体借用广泛管理权限。
 
 ## Cockpit Tools
 

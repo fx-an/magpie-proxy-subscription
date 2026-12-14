@@ -8,6 +8,7 @@ Status: **working draft — not an approved implementation design**.
 2. Use the public repository `fx-an/magpie-proxy-subscription` and prepare for eventual third-party distribution.
 3. Use Cockpit Tools' actual proxy-subscription design as the behavioral reference. Do not arbitrarily reduce the product to a user-installed-core-only design before examining that reference.
 4. Clarify the requirements and domain model in documents before implementing the plugin.
+5. All account-to-node associations must be managed inside the plugin. The proposed manual copy-and-bind workflow was not approved. A plugin-local label alone is not a real applied association.
 
 Upstream use case: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
@@ -34,6 +35,8 @@ This project adds network proxy management. It must not imply that choosing an e
 
 - Magpie supports an independent plugin page and a local service supplied by its host module.
 - The normal page bridge does not expose general configuration-write permissions; do not assume it can save account proxy bindings.
+- A separate, documented Management API exists under `/v1/magpie/admin/`. An explicitly authorized backend can list providers/accounts and save provider settings. This is different from a page bridge or direct GUI API access; it requires a user-granted management key with broader-than-proxy permissions.
+- The revised integration proposal uses that official Management API from the backend, subject to isolated tests for account identity, lossless updates, read-back, conflict behavior and compatibility. Safe single-account patch/CAS semantics have not been established.
 - The shared plugin host can start lazily and restart after plugin changes. A declared page service is not an operating-system daemon or a singleton guarantee.
 - Starting a core unconditionally during module initialization risks duplicate processes, including from ordinary CLI invocations. The design must establish process ownership, single-instance behavior and shutdown semantics.
 - Do not edit user credential stores, account tokens, or an existing proxy client's configuration to make the integration work.

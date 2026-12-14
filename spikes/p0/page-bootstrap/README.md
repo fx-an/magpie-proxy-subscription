@@ -71,8 +71,57 @@ host. No real secret was involved.
 
 ## What is NOT proven
 
-No native WebKit, remote web deployment, multiple simultaneous first-run pages,
+No native WebKit, remote web deployment, general concurrent first-run convergence,
 automatic retry/recovery of an already-open page, lease integration, live core
 crash recovery, key revocation, account mutation or real egress was tested.
 The fake core was explicitly stopped before the options-driven restart. Never
 present this result as the whole product's lifecycle or security approval.
+
+## P0-C: two first-run pages are NOT an atomic initializer
+
+The separately invoked [Ego driver](race-browser.mjs) takes an already-owned
+task space and two explicit task-owned Pages. It does not launch a browser,
+select a profile or touch user tabs. Import it inside the approved Ego Node
+evaluator and pass the printed URL/completion path from a **fresh** run of the Go
+fixture, plus those existing task/page handles:
+
+```js
+// Replace ABSOLUTE_REPO with this checkout. Reuse your existing task space ID
+// after an error; create a task space and its second Page only on first use.
+const { runFirstRunRace } = await import('file:///ABSOLUTE_REPO/spikes/p0/page-bootstrap/race-browser.mjs');
+const task = await taskSpace(OBSERVED_OWNED_SPACE_ID);
+await runFirstRunRace({ task, first: task.page('p1'), second: task.page('p2'),
+  url: PRINTED_P0_URL, doneFile: PRINTED_COMPLETION_PATH });
+```
+
+The driver holds the two parent-side **real first options GET responses** until
+both have returned from the server. It changes delivery timing only: no response
+body, API handler, host, bridge or token is mocked. Page A initializes normally;
+page B's stale empty-options response is released after A's successful options
+write is more than 1.2 seconds old, beyond the real one-second rate limiter.
+This is a deterministic schedule of a possible stale-read race, not a claim
+that normal tabs always interleave this way.
+
+Observed on the same real Chromium/Bun/upstream baseline:
+
+- A and B both reached ready, but the second initialization replaced the backend
+  instance/control token. A's later start request failed while the replacement
+  service was alive and serving B.
+- B explicitly started and stopped exactly one owned fake core. A's stale
+  request did not add a start. Both documents' ready messages passed the normal
+  opaque-origin/source/fragment/wrong-token/canary assertions.
+- Reloading A's main frontend and reopening the plugin obtained the current
+  token and reached the same backend instance as B, stopped with starts=1.
+  This is explicit reopening, not an implemented automatic-recovery feature.
+- The final driver saved token-free evidence, closed its task space, signaled
+  completion, and the Go fixture cleaned up. Final Go package result: **exit 0,
+  32.499s**. An earlier manually paced attempt exceeded the five-minute harness
+  deadline and correctly exited 1; its final fetch failures were therefore not
+  used as evidence of stale-token rejection.
+- In that earlier attempt, releasing the second response immediately produced
+  an actual 429 and a visible bootstrap error. The rate limiter can refuse a
+  close race; it is not CAS and does not prevent the delayed accepted write.
+
+This is a **negative feasibility boundary**, not first-run concurrency passing.
+A product needs explicit stale-page/reconnection behavior without replaying
+possibly committed mutations. This driver is not product recovery code.

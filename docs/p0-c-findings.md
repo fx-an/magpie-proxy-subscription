@@ -1,0 +1,83 @@
+# P0-C：保持原版 Magpie 的受限首版论证
+
+状态：**P0-C 隔离探针已运行，支持白名单与生产写入门禁尚未放行；下一步需明确原版保存语义的承诺边界。** 2026-12-14。
+
+项目所有者已选择保持原版 Magpie，不新增主程序接口、不采用兼容分支。以下只记录公开 DTO 能证明什么、不能证明什么；不以清空设置、直接改文件或手工复制代理作为补救。
+
+## 1. 空 chosen 是有价值的限制，但不是完整安全判据
+
+固定源码的 `PicksOf` 在 raw Models 为空时返回原值；非空时 `withNewlyListed` 只增加或保留，不删除原 picks。因此 `chosen=[]` 可证明当前已解析的 Models 为空。但 `noModels`、`bestInFamily`、`freeOnly` 又决定空选择的含义，不能把所有空数组都称为自动模式。
+
+本轮只论证原生 Codex/Claude、显式空 chosen 且三个模型模式标志均 false 的候选；不把它扩大为所有供应商/模型选择受支持。
+
+两类账号各有基础与丰富设置夹具，四例的全部持久 Provider 字段均保留，仅目标代理改变；随后真实合成模型列表从 A/B 改成 B/C，编辑状态与恢复原配置（含原代理 map）的模型暴露行为相同。丰富夹具的每项值均先确认确已保存，未把种子被正规化掉算作覆盖。
+
+源码审计发现 P0-B 的基础表单还遗漏四个合法原生设置：`pinUpstream`、`unredacted`、`countFree`、`billing`。它们需要从公开 GET 明确传回，否则默认零值会被保存。其余众多账号模型、整数精度 caps、窗口、路由及限额设置由 handler 强制取旧值，反而应省略，不能把展示用的浮点 cap 比例当作 raw 数据回灌。
+
+## 2. 原始隐藏状态不在公开拒写条件内
+
+即使 chosen 为空，也不能由公开 DTO 排除“raw PickedFrom 非空”或“原生条目遗留了非白名单 Headers”等隐藏状态。保存会把无 picks 的 PickedFrom 置空；原生账号保存只保留其白名单字段。
+
+**这类 raw 注入反例只说明可见性边界，并未证明当前正常原生 UI 会产生这种状态。** 当前原生模型 Fetch 也不经过一般 provider 的 dropGonePicks 路径，不能把一般供应商的历史状态直接当成正常原生可达状态。
+
+关键取舍是：公开条件能限制当前标准配置，但无法自动判断所有手改、历史或导入状态是否存在。若产品仍承诺“任意原始持久字段只改目标代理”，仅靠当前公开接口不能证明；若采用原版正式保存的正规化语义，必须明确写进产品约定，不能悄悄换掉安全承诺。
+
+## 3. 账号标识与冲突状态
+
+- 不能只匹配 ID：自有 endpoint 或插件也可能占相同 ID。候选需原生 account.agent 与 ID 匹配，并排除插件 builtin 来源。
+- 目标是公开 logins.user 的**完整 lower+trim 字符串**。Codex workspace/plan、Claude 组织后缀不能裁掉；显示别名不是绑定键。它是当前 Magpie 代理键，不是已公开的永久凭据 ID。
+- 缺失/错型/未知字段、非空选择、非支持模式、目标不唯一等均应在写入前拒绝。
+- 写前公开快照差异可拒绝，写后不满足后验或响应丢失只能记 unknown；不能自动回滚、重试覆盖，也不能称 CAS。外部客户端在最后一次读后改变配置仍可能竞态。
+
+当前 throwaway predicate 还刻意要求代理 map 在 GET 中存在且所有键均属于当前已知登录。正式 DTO 对空 map 使用 omitempty，所以**无任何代理的首次绑定尚未准入/验证**；任意孤立旧键也会使整个供应商拒写。这是下一轮需单独论证的缺口，不要求用户先手工创建绑定或删除旧键来通过。
+
+实测 19 类拒写与单独身份/不支持 compaction 条件在真实 save handler 前停止，save 计数为零。Codex 的当前后验可得 observed；Claude 的合法 egress 变化使当前全文后验报 unknown。响应丢失用例确实先提交再模拟丢响应；TOCTOU 用例仍会丢失兄弟更新，且事后完整公开快照可匹配。observed 因而只表示当时公开后验匹配，绝不是安全或原子提交证书。
+
+## 4. Claude 还有主存储以外的行为
+
+原版 `provider.Save("claude")` 成功后会同步 Claude Code 当前账号的 HTTP 代理环境。它不是插件自己直接改文件，但**仍可能改变 Claude Code 的设置及 Magpie 同步记录**，不能只对 provider 存储作比较就宣布整个路径没有别的持久变化。
+
+- 已有用户自己的环境代理优先；SOCKS 不会被写成 Claude Code 的 HTTP 代理。
+- 同步失败只记日志，provider 保存仍可返回 200，因此保存成功不能证明 CLI 路由成功。
+- 正常唯一 ID 的原生配置中，公开 isolated=true 与 `ClaudeIsolated()` 同源，且 handler 保留旧值，可在没有外部并发的前提下跳过此同步。但它不提供 CAS，也不能从公开 DTO 排除异常重复 raw ID。
+
+此外，Claude GET 的 `egress` 是所有代理 choices 的动态健康观测，不是目标代理的持久配置回读。其 cache、外部检测与全局 ways-out 策略不在旧 DTO 中；换代理后的完整新 egress 不能只从旧 DTO 推导。严格要求“全文只有 accountProxies 变化”的后验应报 unknown，不能为通过测试而悄悄忽略。未来若把健康观察与持久设置核对分开，必须明确两者各自未验证的部分。
+
+正式 GET 还可能触发 Magpie 自己的登录记录刷新，所以“只读 API”也不等于底层磁盘完全没有副作用。本阶段所有此类文件都属于合成临时 HOME，没有读取用户的原始账号凭据。
+
+## 5. 真实双页面首次初始化：负向边界
+
+[浏览器驱动](../spikes/p0/page-bootstrap/race-browser.mjs) 与 [完整记录](../spikes/p0/page-bootstrap/README.md#p0-c-two-first-run-pages-are-not-an-atomic-initializer) 使用实际 Handler、bridge、options、Bun 与 service，仅控制两个真实 options GET 响应的交付时间，不模拟返回数据。
+
+A 完成初始化后，B 在一秒限流间隔以外提交其旧空快照，实际替换控制 token/后台实例；A 的旧页面请求被拒，B 可以显式启动/停止恰一个假内核。重载并重开 A 可读取新 token，连接同一个新实例。最终断言通过，Go 包 exit 0，32.499s，任务空间与服务均已关闭。
+
+这**不是首次初始化并发已经解决**。早期手动操作的一轮正确因五分钟未完成而退出 1，其超时后的失败请求不当作 token 拒绝证据。完整的有界驱动复跑才用于最终结论。产品仍需重连/未知状态处理，不能自动重放可能已经提交的写操作。
+
+## 6. 源码审计锚点
+
+全部针对固定提交 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，仅审查副本，未修改上游：
+
+- [空 picks 与新增规则](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/models.go#L2311-L2404)。
+- [原生设置白名单](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/provider.go#L1475-L1539) 与 [保存后的 Claude 同步](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/provider.go#L1905-L1908)。
+- [原始来源的正规化](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/provider.go#L2009-L2024)。
+- [Claude 代理环境同步边界](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/claude_proxy_env.go#L91-L253)。
+- [公开模型与设置 DTO](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/providers.go#L1289-L1395)。
+- [账号键与登录元数据](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/logins.go#L45-L105)。
+- [Claude choices](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/proxy.go#L98-L120) 与 [egress cache/Worst](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/egress/egress.go#L107-L153)。
+
+## 7. 结果与下一步
+
+| 检查 | 最终证据 |
+| --- | --- |
+| P0-C-only | 8 顶层 / 47 叶子通过；其中包括明确的负向边界 |
+| 全管理 API 探针 | 18 顶层 / 73 叶子；根整合修正原代理 map 对照后，同进程 `-count=3` 全通过，53.851s |
+| 控制通道与租约回归 | Node 23/23、Bun 23/23，无跳过 |
+| 真实双页面竞争 | 有界浏览器断言通过，Go exit 0；32.499s，证明负向竞争与显式重开，不证明自动恢复 |
+
+极小整合修正：列表演化对照最初清空代理 map，虽不参与该模型指标，却不能称为完整原配置；根审查后在编辑前克隆原 map，并恢复它再比较，最终重复运行采用修正版本。失败的 MaxImages 种子形状、合成 Claude profile 位置、workspace 假身份假设等均已调查，未当作上游缺陷，也未删除反例换取通过。细节见 [API 实验记录](../spikes/p0/admin-api/README.md#p0-c-narrow-candidate-fail-closed-states-and-whole-path-limits)。
+
+额外只读复核没有发现可直接替代的 CLIProxyAPI 写入口：该兼容层明确只提供账号/用量读取，修改账户的路由返回 404/405；未调用凭据导出或导入来绕开。见 [固定源码范围](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gateway/cliproxy_mgmt.go#L19-L40)。这仍不是对所有可能正式工具序列的穷尽不可能证明。
+
+**未放行正式绑定功能。** 下一步需要项目所有者明确是否接受“原版正式保存的正规化语义，仅论证当前标准配置的有效设置保留”，而不是“任意历史原始持久字段绝不变化”。公开候选不能自动确认所有隐藏历史状态，必须把这一点说清楚；先前选择保持原版不等于已接受此承诺变化。
+
+若继续该方向，仍要补首次无 map 绑定、保留孤立键、持久配置核对与只读健康观察分离、页面重连及宿主所有权等隔离证据。普通 Claude 的客户端文件同步也不在默认授权内，不能把 provider 保存成功冒充 CLI 路由已验证。最终支持范围与正式产品实施计划另行确认；本记录不授权真实账号写入、实际内核/订阅运行或发布。

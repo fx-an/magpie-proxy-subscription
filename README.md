@@ -6,7 +6,7 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 ## Status / 当前状态
 
-**P0-A/B findings recorded; production binding-write gate not passed. No usable plugin release is available yet.**
+**P0-A/B/C findings recorded; production binding-write gate not passed. No usable plugin release is available yet.**
 
 项目已获准按设计进入 P0 隔离验证，首批探针已运行。正式管理 API 的最小保存与并发写入风险已复现，尚不能开放真实账号写入。当前没有可用插件，也没有经过验证的安装命令；实验代码不应安装到日常使用的 Magpie 中。
 
@@ -19,6 +19,7 @@ Requirements and confirmed decisions: [docs/requirements.md](docs/requirements.m
 - [Upstream findings / 源码核查记录](docs/upstream-findings.md)
 - [P0 verification / 隔离验证记录](docs/p0-verification.md)
 - [P0-B findings and next decision / 最新证据与待决策边界](docs/p0-b-findings.md)
+- [P0-C stock-Magpie constraints / 原版受限首版论证与保存语义门禁](docs/p0-c-findings.md)
 
 ## Motivation / 目标
 

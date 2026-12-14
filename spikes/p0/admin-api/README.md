@@ -1,8 +1,8 @@
 # P0: real admin-handler account-proxy save semantics
 
-Status: **P0-A six plus P0-B four top-level probes passed against the complete
-fixed-commit fixture (26 leaf cases total)**; both selections have also passed
-three consecutive repetitions in one process.
+Status: **P0-A six plus P0-B four plus P0-C eight top-level probes passed against
+the complete fixed-commit fixture (73 leaf cases total)**; the final combined
+selection passed three consecutive repetitions in one process.
 These are throwaway tests, not a production plugin, generic provider adapter,
 or compatibility promise. Several passing probes demonstrate UNSAFE API
 boundaries, not safe product behavior.
@@ -72,8 +72,8 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-Only the two new test files are overlaid; no upstream code or module file is
-edited. The runner now selects `^TestP0Proxy(Binding|DTO)`; the six-probe results
+Only the three new test files are overlaid; no upstream code or module file is
+edited. The runner now selects `^TestP0Proxy(Binding|DTO|Guard)`; the six-probe results
 below are historical P0-A runs, and the separate P0-B section records the
 expanded selection.
 
@@ -282,3 +282,227 @@ Additional source anchors at the same fixed SHA:
 
 No production adapter, extra API endpoint, upstream patch, actual profile
 change or real credential/network test is included in P0-B.
+
+## P0-C: narrow candidate, fail-closed states and whole-path limits
+
+This follows the chosen original-Magpie direction in the project findings:
+**a feasibility experiment only**, not a released support predicate or a
+production adapter. `p0_proxy_guard_test.go` is the third overlay file. All
+configuration, account metadata, credentials, model lists and Claude Code
+settings below belong to isolated synthetic fixtures. No actual profile,
+vendor login, real CLI, credential export, network request or replacement API
+is involved. Runtime artifacts remain outside published plugin assets.
+
+### What empty chosen proves, and what it does not
+
+For the effective native provider at this pinned SHA:
+
+1. `providerInfoWith` sets public chosen to `p.PicksOf(avail)` and normalizes
+   a nil result to JSON `[]` (`providers.go:1297,1343–1345`).
+2. `PicksOf` returns raw Models directly when its length is zero; otherwise
+   `withNewlyListed` either returns those picks or prepends additions. It does
+   not delete all raw picks (`models.go:2324–2404`). Account settings carry
+   saved Models into the effective native provider (`provider.go:1476–1477`).
+3. Therefore a present, correctly typed empty chosen array establishes
+   `len(Models)==0` for that effective native provider. Eight fixture controls
+   cover nil/empty/raw unknown/raw multiple picks across Codex and Claude;
+   display-model On flags are not substituted for chosen.
+
+This is **not** a proof of default automatic policy, canonical stored bytes,
+absence of hidden state, unambiguous duplicate stored IDs, stable account
+identity, or any real traffic route. `noModels`, `bestInFamily` and `freeOnly`
+need separate checks; neither missing nor null may silently mean false.
+
+### Candidate and actual no-save guards
+
+The throwaway candidate strictly decodes the fixed SHA's public `providerJSON`
+schema with unknown-field rejection. This is deliberately version-bound;
+the Go DTO type is a public-schema validator, not a source of hidden values.
+The form itself uses decoded GET values only, never Stored/Find/config data.
+
+Its narrow prerequisites are:
+
+- ID is Codex or Claude; preset empty; account agent equals ID; no move,
+  plugin builtin marker or WSL account wrapper.
+- chosen exists and is an actual empty JSON array; the three model-policy
+  booleans exist with the exact JSON value false.
+- Native compaction is not enabled where public carriesCompaction is false.
+- Target exists among current public logins; ambiguous normalized duplicate
+  users, wrong-agent logins, setup-token/access-only/paused/lapsed logins are
+  rejected. Account-proxy map must be an object whose keys are current known
+  canonical identities.
+- Unknown public settings, unknown nested settings and wrong schema types
+  are refused, rather than stripped to a smaller schema.
+
+The map prerequisite is intentionally restrictive: the fixed DTO marks
+accountProxies `omitempty` (`providers.go:345`), so an empty/nil proxy map is
+normally absent from GET and this candidate rejects it. All positive binding
+fixtures already have two existing proxy bindings. **First-time binding from
+an unconfigured account/provider is not demonstrated or admitted.** Any orphan
+proxy key absent from current public logins rejects the whole provider, even
+when that key is not the intended target. This experiment does not repair,
+drop or reinterpret such entries to gain eligibility.
+
+The 19 refusal cases count calls that actually reach `adminDo` for
+`POST /provider/save`: **all count zero**, with provider storage unchanged.
+Select-none, best-in-family and free-only refusal controls use real saved
+synthetic settings, not just invented display values. Unsupported Claude
+native compaction has a separate actual persisted-seed refusal control.
+
+The latter was discovered during this experiment: `provider.Save` can store
+Claude `nativeCompaction=true`, but GUI save rejects it because Claude cannot
+carry it (`providers.go:3516–3520`). The test verifies it really persisted,
+then the candidate refuses before any save. The positive rich Claude fixture
+does not secretly erase that setting: it excludes this explicitly unsupported
+value, while Codex's positive fixture retains it enabled.
+
+### Canonical fixture preservation and list evolution
+
+Codex and Claude each have default and richly configured fixtures. The rich
+seed covers the four previously omitted scalars (pinUpstream, unredacted,
+countFree and billing), routing/affinity/sink, provider Off, login retention
+and switching settings, context/family, tools/socket/compaction where supported,
+queue/concurrency/RPM/session/image limits, rest and timeout controls, price
+rate, extra body and canonical request/reply header names, hidden media models,
+account-model restrictions and their hidden Seen/All maps, account names,
+account caps and fractional permille values, per-window caps/amounts,
+account concurrency/weights and agent-account selection.
+
+Every intentionally seeded setting is compared with its requested value
+**after the seed save**. A setting normalized away is not counted as coverage.
+Every persisted Provider field is then compared across the tested proxy edit,
+allowing only the exact target proxy delta. The form explicitly copies the
+four scalar settings from GET. It does not reconstruct internal cap maps
+from public floats: the GUI keeps those old maps itself.
+
+All four canonical setting-preservation controls pass. Their catalog is then
+actually changed from `[A,B]` to `[B,C]` (checked to have removed A and added
+C), and model exposure is compared between edited and original configurations
+against the same changed catalog. The comparison passes. This is bounded
+evidence for these canonical states, not every combination or historical
+representation of native settings.
+
+### Hidden raw counterexamples remain in the tests
+
+Both native providers also have negative fixtures with empty raw Models and
+default public flags, but raw-seeded nonempty PickedFrom or a native Headers
+map. Their complete formal provider GET is equal to the clean fixture's GET.
+After the candidate's write, the seeded field is lost; all other persisted
+fields are compared, allowing only that documented loss and the intended
+proxy change. The negative assertions pass: **empty chosen alone is not an
+unconditional persisted-state-preservation certificate**.
+
+Source and provenance qualification matter:
+
+- `listedWith` returns nil whenever Models is empty (`provider.go:2022–2025`).
+  An ordinary canonical Save already enforces that invariant. Native fetch
+  returns through the native account path rather than the generic
+  dropGonePicks path; this spike has **not** proved that native UI operations
+  naturally produce empty Models plus nonempty PickedFrom.
+- Native accountSettings does not retain ordinary Headers. Passing Headers
+  to a normal native seed Save would already drop it. This negative fixture
+  intentionally injects a legacy/manual raw persisted field and verifies its
+  actual presence before the tested edit.
+- Thus these tests show public inability to exclude legacy/manual/imported
+  or noncanonical representations. They do **not** prove normal native UI
+  configurations necessarily fail, or that all possible original-Magpie API
+  strategies are impossible. Non-nil empty representations, unknown raw fields,
+  duplicate persisted IDs and other historical file layouts are not promised
+  byte-for-byte preservation by this experiment.
+
+Canonical provenance is an assumption of the positive result, not something
+this public candidate can fully verify. It is not silently used as production
+admission evidence.
+
+### Identity scope
+
+The binding key is lower+trim of the **complete** public Login.User, not an
+email extracted from it, a display alias, nor hidden savedLogin.ID. The actual
+GET-backed normalization control reaches exactly one real save; absent,
+truncated and stable-ID-shaped targets reach zero. A separate pure public-DTO
+identity control retains different workspace suffixes on the same email and
+proves its synthetic review cannot bypass the fresh real-GET comparison.
+
+That workspace control is explicitly not a proof of authenticated multi-seat
+discovery. An initial fake remembered-login fixture reused auth for arbitrary
+workspace labels; upstream did not expose those as the assumed distinct
+identities. It was corrected into a schema/key unit check and a no-write
+boundary, not relabeled as real workspace support. Hidden alternate HOME,
+stand-in and unnamed identities, public-name changes and real Codex/Claude
+CLI ownership remain outside the demonstrated guarantee.
+
+### Transaction states: no retries, rollback or CAS claim
+
+The experiment validates a reviewed DTO, obtains another actual formal GET,
+and requires equality of the **whole public provider snapshot** before save.
+Different public state produces conflict and zero guard save calls. Every
+dispatched attempt uses at most one guard save call; there is no retry or
+automatic compensating write.
+
+After dispatch, HTTP failure, response loss, synthetic post-read failure or
+unexpected public drift produce **unknown**, not a false assertion that no
+write happened. The response-loss fixture actually commits through the real
+handler and then loses its response. An observed result only means the public
+postcondition matched, not hidden-state preservation or real exit verification.
+
+A deterministic external writer between precheck and save still loses its
+sibling-account update; the final public snapshot matches the guard's stale
+expected map. Tests count one external save plus one guard save. This proves
+the checks do **not** supply CAS or serialize unrelated clients.
+
+Claude supplies another important limit: changing the proxy can legitimately
+change the public `egress` result. Its value comes from all current Claude
+proxies, egress's cached results and policy, not just the changed map entry.
+The current conservative postcondition predicts only the proxy-map delta,
+so both otherwise-preserved Claude fixtures return unknown. **This is an
+insufficient current postcondition, not an architecture-level proof Claude is
+unsupportable.** The test does not delete/ignore the whole egress object to
+make it pass. A future explicitly scoped health-vs-persistence policy would
+need its own design and evidence; even isolated Claude still has egress.
+
+### Claude Code files are a separate observable side effect
+
+After storing Claude, Save calls syncClaudeProxyEnvNow. Four actual-handler
+fixtures check the sandbox settings file and ownership record, not merely
+provider JSON:
+
+| Existing state / requested proxy | Observed result after save 200 |
+| --- | --- |
+| Magpie-managed HTTP env | Both HTTP proxy env keys and ownership record follow the active account's proxy; loopback NO_PROXY is added; unrelated settings/env remain |
+| User-owned proxy env | User env is not overwritten and gains no Magpie ownership record, although provider proxy map is saved |
+| SOCKS request | Provider map saves SOCKS, but Claude Code HTTP env does not receive SOCKS; owned HTTP proxy keys/record are removed |
+| Invalid settings JSON | Provider map saves; settings and ownership record stay unchanged; sync failure is only logged |
+
+Therefore save 200 plus provider readback does not establish Claude Code's
+native-session route, and provider settings plus client files are not an
+atomic transaction. Source also skips this sync for existing isolated Claude;
+that branch is not claimed as a new product support mode here. Concurrent
+isolation changes still lack CAS, and no real client request is sent.
+
+### Execution evidence and reproducibility
+
+The completed P0-C-only run passes **8 top-level / 47 leaf cases**, exit 0,
+package runtime **12.103s**, recorded locally in
+`runtime/p0-admin-api-guard-final.log`. The full combined selection was then
+repeated three times in one process: **18 top-level / 73 leaf cases per
+repetition, all PASS**, exit 0, **46.655s**, recorded in
+`runtime/p0-admin-api-guard-combined-repeat.log`. The expanded runner now includes
+the guard overlay and selects `^TestP0Proxy(Binding|DTO|Guard)` with the same
+readonly module/toolchain/network isolation settings.
+
+Root integration corrected the future-list control to clone the original proxy
+map before editing and restore that map, not an empty map, for comparison. The
+final corrected A+B+C selection passed `-count=3` again: **18 top-level / 73 leaf
+per repetition, exit 0, 53.851s**, in the ignored root integration log. The case
+count and admitted candidate states did not change.
+
+Initial diagnostic runs are retained as runtime artifacts. Failures exposed
+an incorrect MaxImages seed shape, noncanonical header-name expectations,
+the relocated synthetic Claude profile path, the unsupported compaction value,
+an invalid fake-workspace identity assumption, and legitimate public egress
+drift. These fixture and candidate-policy corrections are not reported as
+upstream regressions. Negative hidden-state, Claude side-effect and non-CAS
+assertions remain present rather than being removed to obtain a green run.
+
+There is no new Magpie API, fork, upstream edit, real credential operation,
+production adapter or release approval in this result.

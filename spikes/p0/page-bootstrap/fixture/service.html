@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>P0 service — throwaway integration fixture</title>
+<p id="result">Checking authenticated service…</p>
+<button id="start">Explicitly start fake core</button>
+<button id="stop">Stop owned fake core</button>
+<script type="module">
+const output = document.getElementById('result');
+const url = new URL(location.href);
+const token = new URLSearchParams(url.hash.slice(1)).get('control');
+url.hash = '';
+let fragmentRemoved = false;
+try { history.replaceState(null, '', url.href); fragmentRemoved = !location.hash; } catch {}
+const report = (phase, value) => {
+  output.textContent = JSON.stringify({ phase, ...value }, null, 2);
+  parent.postMessage({ protocol: 'magpie-p0-bootstrap', phase, ...value }, '*');
+};
+const call = async (path, method = 'GET', bearer = token) => {
+  const headers = { Authorization: 'Bearer ' + bearer };
+  if (method === 'POST') headers['Content-Type'] = 'application/json';
+  const response = await fetch(new URL(path, url), {
+    method, headers, body: method === 'POST' ? JSON.stringify({ confirm: true }) : undefined,
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Service status ' + response.status);
+  return response.json();
+};
+try {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token || '')) throw new Error('Missing fragment control token');
+  let wrongTokenBlocked = false;
+  try { await call('status', 'GET', 'wrong-token'); } catch { wrongTokenBlocked = true; }
+  const status = await call('status');
+  const canary = ['synthetic', 'backend', 'only', 'admin', 'canary'].join('-');
+  report('ready', { fragmentRemoved, wrongTokenBlocked, status, adminCanaryAbsent: !document.documentElement.innerHTML.includes(canary) });
+} catch (error) { report('error', { error: error.message, fragmentRemoved }); }
+for (const operation of ['start', 'stop']) {
+  document.getElementById(operation).addEventListener('click', async () => {
+    try { report(operation, { status: await call('runtime/' + operation, 'POST') }); }
+    catch (error) { report('error', { error: error.message }); }
+  });
+}
+</script>

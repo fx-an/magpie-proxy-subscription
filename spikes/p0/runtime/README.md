@@ -122,3 +122,68 @@ it a universal secret-delivery solution.
 The fixture's hard-coded account DTO is deliberately synthetic, not a guessed
 Magpie DTO. Tests passing are a component result only, not P0 integration or
 security approval. A broader implementation requires the remaining gates.
+
+## P0-B: separate conservative cross-process lease experiment
+
+This adds **only an independent throwaway component**, not a change to the
+14-test control service or a completed Magpie CLI/host integration. Its files
+are `lease.mjs`, `lease-worker.mjs` and `lease.test.mjs`.
+
+```sh
+node --test spikes/p0/runtime/lease.test.mjs
+.tools/bun-1.4.2/bun test spikes/p0/runtime/lease.test.mjs
+```
+
+Observed on this macOS host: Node **v24.15.0**, **9 passed / 0 failed / 0 skipped**
+(approximately 371 ms); prepared Bun **v1.4.2**, **9 passed / 0 failed**
+(approximately 192 ms). All three final lease modules also passed
+`node --check`. No packages were installed.
+
+### Model and observed checks
+
+- The caller supplies an already-private, real absolute directory. Atomic
+  `mkdir(core.lease)` is the exclusion point, followed by an exclusive 0600
+  record containing a random 256-bit owner nonce. Any existing directory/file
+  causes refusal, regardless of record contents or presumed PID liveness.
+- Eight independent worker processes compete while the winner keeps its lease.
+  Exactly one acquires and starts one owned fake core; seven report refusal,
+  zero starts and no running core. The winner stops its own child before normal
+  release; a different process can then acquire/start successfully.
+- Three CLI-style workers can import/load and report status without acquiring a
+  lease, creating a lock or starting a core. These are **synthetic workers**, not
+  real Magpie CLI invocations.
+- Normal release verifies root/directory/record inode identities, exact record
+  contents and the absence of unexpected entries. It removes only its own
+  record and then the empty directory; it never recursively removes a lease.
+- A released handle rejects another release without touching a new owner.
+  Observed directory-generation replacement and different nonce both prevent
+  the old owner deleting the new record. Missing/malformed metadata and an
+  unexpected file fail closed and remain present.
+- A worker killed after acquiring **without starting any core** leaves its
+  record intact. The next acquisition refuses. The test intentionally does not
+  kill a worker with a live nested core and does not claim orphan cleanup.
+- Every test has a 12-second timeout, bounded IPC waits and `t.after` cleanup of
+  its own worker handles and fixture paths. Destructive fixture cleanup checks
+  the canonical temporary root and random ownership marker first; this cleanup
+  of synthetic stale records is not exposed as product recovery logic.
+
+### Intentional limitations: not full lifecycle support
+
+**A crash can permanently block automatic restart with this conservative
+scheme.** There is no PID probing, stale takeover, arbitrary PID kill, detach,
+daemon, recovery UI or product recovery protocol. A partial record write also
+leaves the directory blocking acquisition. This is a safety tradeoff, not proof
+that restart restoration or the product lifecycle requirements are satisfied.
+
+The model assumes cooperative participants obey the no-takeover rule and no
+external actor mutates the private directory during release. The checks detect
+observed corruption/replacement but Node's path-based unlink/rmdir calls do not
+provide a complete defense against a malicious same-user filesystem TOCTOU race.
+This experiment must not be advertised as a hardened cross-user security lock.
+Only local filesystem behavior on the tested macOS host was exercised, not
+network filesystems, Windows permissions, power-loss durability or all platforms.
+
+The existing control service has **not** been wired to this lease. Magpie/Bun
+shared-host reload/disable/force-kill, host-versus-CLI competition and ownership
+reconciliation remain separate integration gates. Nine lease tests passing do
+not complete P0, prove core fail-closed egress, or make this a publishable plugin.

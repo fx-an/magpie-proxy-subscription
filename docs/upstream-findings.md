@@ -62,3 +62,5 @@ Windows：src-tauri/src/modules/codex_proxy_engine_process.rs:11-89
 后续实现前仍需验证 Magpie 的实际插件加载、页面认证通道、单实例和进程树行为。未经验证，不声明最低版本、跨平台支持、无中断恢复或自动账号绑定。
 
 2026-12-14 P0-A 更新：实际 Bun 宿主进程树测试与 CLI 服务端口隔离测试已通过；管理 API 的最小订阅写入会破坏其他设置，整图保存存在可复现丢更新。组件 single-flight 不等于跨进程互斥，浏览器 sandbox 实验不等于完整 Magpie 插件集成，详见 P0 记录。
+
+P0-B 更新：已实际运行真实 Handler/前端/bridge/options/Bun/service 的单页引导、宿主重启及重开鉴权；新增合作进程租约组件，但不是自动崩溃恢复。公开 `chosen` 有基础重建价值，同时存在 raw picks 来源丢失、全文 DTO 相同却未来行为不同的反例。详见 [P0-B 证据与决策](p0-b-findings.md)。

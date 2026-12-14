@@ -1,0 +1,13 @@
+{
+  "name": "magpie-p0-bootstrap-fixture",
+  "private": true,
+  "version": "0.0.0-p0",
+  "main": "server.mjs",
+  "magpie": {
+    "page": {
+      "title": "P0 bootstrap fixture",
+      "file": "page/index.html",
+      "service": { "port": 34377, "option": "port" }
+    }
+  }
+}

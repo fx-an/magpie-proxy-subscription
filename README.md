@@ -12,6 +12,12 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 This is an independent project, not an official Magpie product. No affiliation or endorsement is implied.
 
+Working requirements and confirmed decisions: [docs/requirements.md](docs/requirements.md). This document is a draft, not an approved implementation design.
+
+- [Domain model / 领域模型](docs/domain-model.md)
+- [First-release design proposal / 首版设计提案](docs/design.md)
+- [Upstream findings / 源码核查记录](docs/upstream-findings.md)
+
 ## Motivation / 目标
 
 Magpie already supports account-specific proxy addresses. This project explores adding subscription and node management without requiring users to maintain a separate proxy port configuration by hand.

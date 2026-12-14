@@ -2,6 +2,8 @@
 node_modules/
 dist/
 coverage/
+.cache/
+.tools/
 .DS_Store
 
 # Secrets and local runtime data must never be committed
@@ -10,6 +12,7 @@ coverage/
 !.env.example
 secrets/
 runtime/
+!spikes/p0/runtime/
 data/
 *.key
 *.pem

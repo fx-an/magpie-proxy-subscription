@@ -1,6 +1,6 @@
 # Requirements and decisions
 
-Status: **working draft — not an approved implementation design**.
+Status: **design direction approved for isolated P0 validation on 2026-12-14; production implementation/release gates remain open**.
 
 ## Confirmed by the project owner
 
@@ -9,6 +9,7 @@ Status: **working draft — not an approved implementation design**.
 3. Use Cockpit Tools' actual proxy-subscription design as the behavioral reference. Do not arbitrarily reduce the product to a user-installed-core-only design before examining that reference.
 4. Clarify the requirements and domain model in documents before implementing the plugin.
 5. All account-to-node associations must be managed inside the plugin. The proposed manual copy-and-bind workflow was not approved. A plugin-local label alone is not a real applied association.
+6. Proceed with the revised backend Management API design and isolated P0 probes. Do not create keys in the owner's live profile, change real account proxies, install/upgrade the owner's Magpie, or publish a usable release under this approval.
 
 Upstream use case: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
@@ -36,7 +37,7 @@ This project adds network proxy management. It must not imply that choosing an e
 - Magpie supports an independent plugin page and a local service supplied by its host module.
 - The normal page bridge does not expose general configuration-write permissions; do not assume it can save account proxy bindings.
 - A separate, documented Management API exists under `/v1/magpie/admin/`. An explicitly authorized backend can list providers/accounts and save provider settings. This is different from a page bridge or direct GUI API access; it requires a user-granted management key with broader-than-proxy permissions.
-- The revised integration proposal uses that official Management API from the backend, subject to isolated tests for account identity, lossless updates, read-back, conflict behavior and compatibility. Safe single-account patch/CAS semantics have not been established.
+- The revised integration proposal uses that official Management API from the backend. P0 now reproduces destructive omission and stale-writer lost updates; `provider/save` must not be treated as single-account PATCH/CAS. The limited fixture-form success is not proof of a generic safe adapter. See [P0 evidence](p0-verification.md).
 - The shared plugin host can start lazily and restart after plugin changes. A declared page service is not an operating-system daemon or a singleton guarantee.
 - Starting a core unconditionally during module initialization risks duplicate processes, including from ordinary CLI invocations. The design must establish process ownership, single-instance behavior and shutdown semantics.
 - Do not edit user credential stores, account tokens, or an existing proxy client's configuration to make the integration work.
@@ -55,4 +56,4 @@ This project adds network proxy management. It must not imply that choosing an e
 
 ## Approval gate
 
-The next deliverables are a domain model, a design proposal and an implementation plan. Feature implementation starts only after the project owner approves the proposed design. Publishing a usable release, an npm package, or installing it into the owner's live Magpie profile requires a separate explicit decision.
+The project owner approved the revised design direction and P0 experiments, not an unrestricted production implementation. The P0 findings must be resolved before opening real binding writes. Any changed product guarantees need review; publishing a usable release, an npm package, or installing it into the owner's live Magpie profile requires a separate explicit decision. P0 must not silently fall back to manual association or direct configuration-file writes.

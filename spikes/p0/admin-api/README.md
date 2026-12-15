@@ -1,8 +1,9 @@
 # P0: real admin-handler account-proxy save semantics
 
-Status: **P0-A six plus P0-B four plus P0-C eight top-level probes passed against
-the complete fixed-commit fixture (73 leaf cases total)**; the final combined
-selection passed three consecutive repetitions in one process.
+Status: **P0-A six plus P0-B four plus P0-C eight plus P0-D six top-level probes
+against the complete fixed-commit fixture (129 leaf cases total)**. The P0-D
+section records its separate, explicitly scoped policy and execution evidence;
+the earlier P0-C results and conservative predicate retain their historical meaning.
 These are throwaway tests, not a production plugin, generic provider adapter,
 or compatibility promise. Several passing probes demonstrate UNSAFE API
 boundaries, not safe product behavior.
@@ -72,8 +73,8 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-Only the three new test files are overlaid; no upstream code or module file is
-edited. The runner now selects `^TestP0Proxy(Binding|DTO|Guard)`; the six-probe results
+Only the four new test files are overlaid; no upstream code or module file is
+edited. The runner now selects `^TestP0Proxy(Binding|DTO|Guard|Scope)`; the six-probe results
 below are historical P0-A runs, and the separate P0-B section records the
 expanded selection.
 
@@ -506,3 +507,98 @@ assertions remain present rather than being removed to obtain a green run.
 
 There is no new Magpie API, fork, upstream edit, real credential operation,
 production adapter or release approval in this result.
+
+## P0-D: documented omission, canonical orphans and non-health readback
+
+This **throwaway-only** follow-up uses `p0_proxy_scope_test.go` and the same
+fixed SHA. The owner explicitly chose to allow original Magpie's ordinary
+normalization of old records while retaining effective models, limits and other
+accounts' proxies. That is not authorization for real-account writes, Claude
+client synchronization, a production adapter, a fork or a new API. All tested
+accounts, client files and credentials remain synthetic under the existing
+temporary HOME / CLAUDE_CONFIG_DIR / NO_KEYCHAIN and offline guard. No vendor
+lookup or real CLI is used; dependencies were not installed.
+
+The independent D candidate does **not** modify `p0ProxyGuardCandidate`, the
+P0-C predicate, or any C negative assertion. Its form is still built only from
+formal GET `/providers` bytes through the explicit DTO form; internal Stored
+reads only seed and inspect fixtures. This is not a product support whitelist.
+
+### Narrow changes from C
+
+1. At this SHA, `providerJSON.accountProxies` is `omitempty`, and providerInfo
+   directly copies the effective provider map. A missing field therefore means
+   the known schema's empty/nil map. D defaults **only documented omission** to
+   nil; explicit null, non-objects, non-string/null values and unknown schema
+   fields (including nested egress fields) reject before save.
+2. Canonical non-target proxy entries need not match current logins. The
+   complete map is copied, including orphan keys and complete workspace-like
+   suffixes. They are neither dropped nor repaired. A target must still be a
+   unique current real public login, keyed by lower+trim of its **full** User;
+   an orphan itself is never eligible as a target. C's native identity,
+   explicit default model-mode and ambiguous/unsupported-login refusals remain.
+3. D's pre/post comparison is an exact **non-egress public snapshot check**,
+   not a claim that every remaining public field is persisted configuration.
+   Only the audited top-level `egress` field is excluded, and its input still
+   passes the strict pinned schema. No model rows, login metadata, capability
+   flags, policy fields, limits or other dynamic metadata are filtered.
+
+The result is named **`config-observed/health-unverified`**, never safe, applied,
+committed, CLI-success or an atomicity guarantee. It only says that the public
+non-egress post-read equals the reviewed snapshot plus the exact requested map
+delta. Health, network egress and native-client route remain unverified.
+
+### Why egress is not a persisted-setting readback
+
+The source path `providers.go:1391–1395` obtains
+`egress.Worst(provider.ClaudeProxies())`. `proxy.go:98–120` derives choices from
+current logins and account/provider proxies. `egress.go:107–153` reads the
+in-memory cache, rejudges with the current global ClaudeWaysOut policy and
+returns unknown for a missing cache entry. That GET observation does not save a
+Provider or itself perform a network lookup. The cache's network-population
+path is separately `egress.go:155–176,205–234`; these probes never call it.
+Thus cache/network/policy observations cannot be predicted solely from the old
+provider DTO. D does not promise that excluding them proves health.
+
+The real-handler Claude control actually changes public egress.Via while both
+health states remain unknown, and separately compares **every persisted
+Provider field**, allowing only the target proxy change. It is not a fabricated
+raw public DTO used as an integration result. Ordinary original-Magpie Claude
+saves may still synchronize synthetic client files as C established; this
+separation neither authorizes real client-file writes nor proves sync success.
+
+### Cases and retained limits
+
+| D probe | Leaf cases | Evidence |
+| --- | ---: | --- |
+| First binding with actual GET omission | 8 | Codex/Claude × default/rich × nil/empty seed input; normal Save canonicalizes both to stored nil, GET truly omits map, one real handler save, all stored fields compared |
+| Canonical orphan preservation | 4 | Both providers × default/rich; two persisted orphan entries and sibling proxy retained, orphan targets rejected with zero saves, only current target changes |
+| Noncanonical seed normalization | 2 | Normal Save lower+trims mixed-case/space key and trims URL; Stored and actual GET are already canonical before tested edit, then all stored fields compared |
+| Unsupported public-schema/identity/mode inputs | 38 | Every refusal reaches zero real save calls and preserves storage; modified DTOs are explicitly schema-unit inputs, not purported actual GET output |
+| Non-egress effective-setting/map drift | 3 | Real external handler changes pinUpstream before check → conflict/0 guard saves; after save pinUpstream or sibling map change → unknown/1 guard save, no retry or rollback |
+| Claude egress separation | 1 | Actual Via change, both health states unknown, one save, whole stored Provider oracle |
+
+Noncanonical keys that somehow survive into public GET are conservatively
+rejected; the real integration normalization controls do not claim every
+historical raw file is normalized or identifiable. C's hidden Headers/PickedFrom
+loss witnesses, expanded-pick provenance limitation, Claude side-effect
+controls and deterministic TOCTOU lost-update example are unchanged. Accepting
+stock normalization is not permission to overwrite effective settings or
+another account's map entry. No duplicate raw-ID or complete historical-state
+recognition guarantee is inferred from public GET.
+
+All D attempts dispatch at most one guard save. A precheck discrepancy produces
+zero saves; dispatched uncertainty stays unknown. Read-before-write is still
+not CAS. No wider transaction/race campaign or retry mechanism is added here.
+
+### D execution evidence, 2026-12-15
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyScope'` | exit 0; 6 top-level / 56 leaf cases PASS | 13.648s | `runtime/p0-admin-api-scope-initial.log` |
+| `bash spikes/p0/admin-api/run.sh -count=3` | exit 0; 24 top-level / 129 leaf cases per repetition, all three same-process repetitions PASS | 81.578s | `runtime/p0-admin-api-scope-combined-repeat.log` |
+
+The first D build/run passed; there was no initial D compile, setup or assertion
+failure to explain. C's earlier failed hypotheses remain documented above and
+are not retroactively relabeled. Runner changes only add D's overlay and
+selector; GOTOOLCHAIN, module/cache isolation and offline helpers are unchanged.

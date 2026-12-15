@@ -66,3 +66,5 @@ Windows：src-tauri/src/modules/codex_proxy_engine_process.rs:11-89
 P0-B 更新：已实际运行真实 Handler/前端/bridge/options/Bun/service 的单页引导、宿主重启及重开鉴权；新增合作进程租约组件，但不是自动崩溃恢复。公开 `chosen` 有基础重建价值，同时存在 raw picks 来源丢失、全文 DTO 相同却未来行为不同的反例。详见 [P0-B 证据与决策](p0-b-findings.md)。
 
 P0-C 更新：标准原生候选夹具保留了已验证的非目标设置；公开 DTO 却仍不能排除人为注入的隐藏历史字段，当前 predicate 也未准入无代理 map 的首次绑定。Claude 正式保存可能改客户端代理环境，动态 egress 不等于持久配置回读；双页初始化 token 竞争已有真实浏览器负向证据。详见 [P0-C](p0-c-findings.md)，不外推为全账号或整个请求链无副作用保证。
+
+P0-D 在不修改旧 C 反例的前提下，独立论证了已知省略 schema 的首次绑定、canonical 孤立代理键保留及非 egress 快照核对。web 旧 service 页可自行回 bootstrap，通过现有 parent bridge 重读 options，无需重载 main；这不解决初始化竞争，也不覆盖 native（其 service 通常为空）或宿主租约恢复。详见 [P0-D](p0-d-findings.md)。

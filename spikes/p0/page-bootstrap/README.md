@@ -90,8 +90,19 @@ fixture, plus those existing task/page handles:
 // after an error; create a task space and its second Page only on first use.
 const { runFirstRunRace } = await import('file:///ABSOLUTE_REPO/spikes/p0/page-bootstrap/race-browser.mjs');
 const task = await taskSpace(OBSERVED_OWNED_SPACE_ID);
-await runFirstRunRace({ task, first: task.page('p1'), second: task.page('p2'),
-  url: PRINTED_P0_URL, doneFile: PRINTED_COMPLETION_PATH });
+console.log(await runFirstRunRace({ task, first: task.page('p1'), second: task.page('p2'),
+  url: PRINTED_P0_URL, doneFile: PRINTED_COMPLETION_PATH }));
+```
+
+After checking the returned evidence, use a **separate last Ego invocation** to
+close the owned space and signal the bounded Go fixture. Do not finish on an
+error; inspect and recover within the same space instead. Node variables do not
+persist across invocations:
+
+```js
+const { finishFirstRunRace } = await import('file:///ABSOLUTE_REPO/spikes/p0/page-bootstrap/race-browser.mjs');
+const task = await taskSpace(OBSERVED_OWNED_SPACE_ID);
+await finishFirstRunRace({ task, doneFile: PRINTED_COMPLETION_PATH });
 ```
 
 The driver holds the two parent-side **real first options GET responses** until
@@ -125,3 +136,32 @@ Observed on the same real Chromium/Bun/upstream baseline:
 This is a **negative feasibility boundary**, not first-run concurrency passing.
 A product needs explicit stale-page/reconnection behavior without replaying
 possibly committed mutations. This driver is not product recovery code.
+
+## P0-D: explicit reconnect without parent reload
+
+The same driver now accepts `reconnectInPlace: true`. The throwaway service page
+adds **Reconnect without retrying actions**. Its handler accepts only its own
+fixed loopback web path, derives the static bootstrap path and `_o` from its
+own URL, then navigates itself. It does not inspect/change parent DOM, pass the
+control token in postMessage, use an arbitrary return URL or introduce an API.
+The existing parent recognizes the iframe and serves a fresh options GET.
+
+Real browser execution after the same delayed two-page token race passed:
+
+- The old page's start failed while B was alive. JS saw `Failed to fetch`, not
+  a readable HTTP 401; authentication failures happen before the CORS grant.
+- B explicitly started/stopped exactly one fake core. A's reconnect reached
+  the same B instance with running=false, starts=1: no automatic action replay.
+- A's main document timeOrigin was unchanged, its real options GET count rose
+  2→3, and its successful options SET count stayed 1. Reconnect itself neither
+  reloaded the parent nor persisted options or replaced the host again.
+- The repeated ready message passed origin/source/fragment/wrong-token/canary
+  assertions. Token-free runtime evidence was saved; after inspecting it, a
+  separate finalizer invocation closed the owned task space and signaled PASS.
+  The Go fixture cleaned up and exited **0, 35.334s**.
+
+The bootstrap is still capable of racing on first use; this does not implement
+first-use CAS or automatic recovery. The button is web-fixture-only: native
+service is different, entries need not be index.html, and Go process restart,
+disable/remove, unknown account writes, leases and live cores are not covered.
+Keeping this probe as product code still requires design/plan approval.

@@ -1,0 +1,22 @@
+Sanitized root final capture: repository prefix <REPO>, configured system proxy/bypass values replaced; actual test routing/diagnostics/timings retained.
+BEFORE_HASHES: 479 stock/module/old-spike files recorded
+=== RUN   TestP0RealCoreLifecycle
+=== RUN   TestP0RealCoreLifecycle/options
+testenv: a test asked models.dev:443, refused: tests stay off the network
+2026/12/15 10:29:07 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<REPO>/runtime/go-tmp/TestP0RealCoreLifecycleoptions3909754068/001/cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+    p0_real_core_test.go:216: REAL_RETENTION_PASS: fixed /version + /configs general readback + child alive + parent same-inode fds=0 + independent Go EWOULDBLOCK
+    p0_real_core_test.go:233: stock old-host wait=<nil>; own real core exited
+2026/12/15 10:29:08 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<REPO>/runtime/go-tmp/TestP0RealCoreLifecycleoptions3909754068/001/cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+    p0_real_core_test.go:250: REAL_OPTIONS_PASS: replacement stays stopped; explicit same-inode start; owned-child stop unlocks
+=== RUN   TestP0RealCoreLifecycle/EndHosts
+2026/12/15 10:29:08 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<REPO>/runtime/go-tmp/TestP0RealCoreLifecycleoptions3909754068/001/cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+    p0_real_core_test.go:216: REAL_RETENTION_PASS: fixed /version + /configs general readback + child alive + parent same-inode fds=0 + independent Go EWOULDBLOCK
+    p0_real_core_test.go:233: stock old-host wait=<nil>; own real core exited
+2026/12/15 10:29:08 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<REPO>/runtime/go-tmp/TestP0RealCoreLifecycleoptions3909754068/001/cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+    p0_real_core_test.go:258: REAL_ENDHOSTS_PASS: own same inode free; Warm refuses; no new-Magpie-process recovery claim
+--- PASS: TestP0RealCoreLifecycle (0.94s)
+    --- PASS: TestP0RealCoreLifecycle/options (0.68s)
+    --- PASS: TestP0RealCoreLifecycle/EndHosts (0.25s)
+PASS
+ok  	github.com/yetone/magpie/internal/plugin	1.527s
+AFTER_HASHES_IDENTICAL: 479 stock/module/old-spike files unchanged

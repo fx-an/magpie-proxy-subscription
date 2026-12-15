@@ -1,0 +1,134 @@
+P0-F fixed official real-core lifecycle — sanitized public evidence
+Date: 2026-12-15, timestamps Asia/Shanghai UTC+08:00.
+Status: isolated approved spike, NOT product implementation/installation.
+
+ASSET / EXECUTION IDENTITY
+Official MetaCubeX/mihomo asset ID 869492457, release v1.19.35.
+Archive: mihomo-darwin-arm64-v1.19.35.gz; 20,665,854 bytes.
+Archive SHA256: 82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7
+Expanded: 56,733,090 bytes, thin Mach-O arm64, single gzip member <=128MiB.
+Binary SHA256: 059cdc6ea7b10b4fdbf61be6541160a833a095f53ba1618aec3363a8c37c0f05
+Bounded private-HOME/CWD/XDG -v exit0, reported:
+Mihomo Meta v1.19.35 darwin arm64 with go1.26.12 Sat Dec 12 09:38:19 UTC 2026
+Use tags: with_gvisor
+The Go TEST runner is separately cached Go1.26.8, Bun1.4.2, CGO0/nogui.
+Stock Magpie reference: d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf.
+
+NETWORK AND PREPARE HISTORY (failures retained)
+- web-access check-deps exit0, reused existing shared Edge proxy; no tab,
+  login, restart or service replacement.
+- One fixed public official asset downloaded using configured system HTTPS
+  proxy, normal TLS and HTTPS-only redirects with exact compressed size cap.
+  No alternate source/build/install. No network/TLS/download error observed.
+- Initial prepare exited1 AFTER full asset download: local Python lacks
+  hashlib.file_digest. No extraction or real-core execution on that attempt.
+- Switched to ordinary streaming hashlib.sha256, validated existing completed
+  partial exact size+SHA before reusing it. No redownload and no blind overwrite.
+- Retry prepare exit0: gzip/size/MachO/version all verified above.
+- Download and version-check exact wall duration/timestamp were not separately
+  instrumented; no invented timings are asserted for these preflight steps.
+- Fixed-tag source audit fetched seven targeted official files through the
+  same configured proxy (not a full source tree or a binary replacement).
+
+CONFIGURATION AUDIT / FAILURE INVESTIGATION
+Disabled DNS/TUN/NTP/sniffer/Geo-auto-update/IPTables/Tuic; all proxy ports0;
+no providers/listeners/tunnels/subrules; MATCH,REJECT; Geo and external UI URLs
+empty. No public DNS entries or business requests. Controller numeric loopback
+with random secret. Child env strict HOME/USERPROFILE/XDG whitelist only,
+not inherited CLASH_*, proxy, DYLD or post-up/down environment.
+Fixed source's UI auto-download flag stays false with UI/name/url all empty.
+Fixed source config.go1469-1470 nevertheless requires a default nameserver
+even when DNS disabled. Initial fixture used empty default list and core
+exited before readiness. Diagnostic attempt proved parent descriptor closed
+and zero same-inode parent descriptors, but did NOT prove child retention.
+Corrected only this parser constraint to inert numeric loopback 127.0.0.1:1;
+DNS stayed disabled, remaining public server/fallback/policy lists stayed empty.
+No FD-retention success condition was weakened.
+
+ACTUAL GO EXECUTIONS
+10:18:39 first attempt: 1 top / 1 actual leaf; start HTTP500; exit1; 1.704s.
+10:19:34 added bounded diagnostic: 1 top / 1 actual leaf; REAL_CORE_EXITED_
+BEFORE_READY, parentDescriptorClosed=true, parentMatchingDescriptors=0;
+exit1; 1.604s. First failure stops remaining branch in both attempts.
+10:20:31 corrected configuration: 1 top / 2 leaves; all PASS, exit0; 1.725s.
+  Overall test 1.13s; options 0.86s; EndHosts 0.26s.
+No compile failures. Only one final-success round; no multi-round campaign.
+Final static-review script initially expected10 public files, while its own
+printed inventory correctly showed11; this counting assertion failed. Fixed
+the review expectation to11, without changing runtime behavior or tests.
+Each attempt before/after hash set of 479 selected stock/plugin/proc/module
+and old host-lease/kernel-lease/runtime source files stayed identical.
+This is not a claim to hash every file in the entire upstream repository.
+
+SUCCESS OBSERVATIONS
+- Stock module load and read-only status: no core/no lease inode.
+- Explicit start: fixed version GET/version with private random secret,
+  config-parser-complete log and child-alive check. Original parent fd was
+  observable with /dev/fd+fstat, then after close and after ready matching
+  same dev/inode descriptor count0. Independent Go same-inode flock returned
+  EWOULDBLOCK. Thus not a parent-hidden-dup false positive.
+- Readiness limitation: the "Initial configuration complete" log is emitted
+  at config parser completion, before executor fully applies settings. No
+  GET/configs final runtime readback was performed in this subagent run;
+  version/controller-ready must not be inflated into full applied-config proof.
+- Running SetOptions: real stock replacement, old host wait=nil, own real
+  core truly exited. New host stopped/starts0. Explicit start reacquired
+  identical persistent inode; contender again EWOULDBLOCK. Owned childhandle
+  stop awaited exit; independent same-inode flock then succeeded.
+- Running EndHosts: old host wait=nil, own real core truly exited, same inode
+  independently lockable. Warm still refused. ended never reset; no claim
+  about a new Magpie main process recovering.
+- No download-indicating log, output bound, or unexpected initialization-file
+  assertion fired in successful run. Allowed core-state files config.yaml /
+  cache.db plus its explicitly created private home only.
+
+SAFETY / SCOPE
+Bounded child readiness5s, own run deadline30s, stop SIGTERM3s then owned-handle
+SIGKILL fallback only; total Go timeout3m. No parent kill/orphan experiment,
+PID takeover, arbitrary process-name scan/kill, LOCK_UN, inode unlink/replace,
+helper/supervisor, daemon, system service, xattr/Gatekeeper bypass, system
+proxy/TUN/NTP change, accounts/subscriptions, management key, or install.
+Read-only reused existing Darwin kernel descriptor acquisition; no old source
+or tests changed. Lease model remains cooperative same-UID private filesystem,
+not malicious same-UID filesystem-race protection.
+Go TestMain offline guard rejected its catalog fetch attempt. Business
+operations were fixed loopback status/start/stop and core version only.
+Configuration/source audit + bounded log/file checks are NOT a strong OS
+network sandbox and not proof of every possible underlying network syscall.
+Raw local logs, downloaded binary, source cache, generated overlay and hash
+JSON remain ignored; public summary contains no private path, credential
+value, PID or configured proxy value.
+No commit; all final syntax/diff/whitespace/public-path/link checks passed.
+All relevant background jobs collected before handoff.
+
+ROOT INTEGRATION FOLLOW-UP (earlier sections preserve subagent chronology)
+- Added fixed internal GET/configs readback, bounded8192 bytes. General settings
+  must show ports0, TUN/Tuic/IPv6/Geo-update false, empty Geo URLs and explicit
+  non-default keep-alive-interval37; only a boolean observation is exposed.
+  This supplements but does not establish every executor/DNS/async setting.
+  Per-start child log/state reset prevents reuse of an earlier parse witness.
+- 10:27:22 independent strengthened run: 1top/2leaf, exit0, package1.659s,
+  test0.98s, options0.72s/EndHosts0.25s;479 hashes unchanged.
+- Added P0_ALLOW_REAL_CORE=1 guards to both entry points; absent -> exit2 before
+  download/core launch, independently tested. Prepare redirect hosts restricted
+  to official HTTPS GitHub/CDN. Child TMPDIR private; private home remains empty.
+- Cached prepare rerun passed hash/single-gzip/MachO/private version checks,
+  reused archive without network. No second asset download.
+- 10:29:07 final guarded/private-TMPDIR run: 1top/2leaf, exit0, package1.527s,
+  test0.94s, options0.68s/EndHosts0.25s;479 hashes unchanged. Same actual stock
+  cleanup, same persistent inode and independent flock oracles all retained.
+  Complete sanitized capture is root-final.txt; no proxy values or secrets.
+- Root separately corrected historical web canary documentation/comment only:
+  JS reconstruction means no exclusive-backend custody proof; no browser rerun.
+- Optimized Python explicitly refused before prepare or snapshot work; both
+  negative controls exit2. Full official archive checksum and every one of its
+  14240 ordinary files reattested byte-identical after all real-core runs.
+
+AUDITED SOURCE FILE SHA256 (official v1.19.35, targeted read-only audit)
+main.go 3ea4798bd885586fd976b8865b28f0250d40f2d97c0850beb90d0c9646f53d17
+config/initial.go b1318d857e015aaff44ee7ba58f1e049c675704356d19e66626b9e5bde6a26e6
+config/config.go 2695ca786a26d939082d28b1aa96b287f90fc3172fb0060561ab7811452c722b
+hub/hub.go 0a2278384eda6cc5ee9f776c5eb360d4218874d6bb2c21e1f8c0a88ae6b04ed9
+hub/executor/executor.go a5a19f24a2d163c2ac0887b13077eadfc0328c51427fa7f809c2301733326c7d
+component/geodata/init.go 5ffbc2cf6240b76f62f740beb6c205772a2d57007473934d9884b6e6089c94e0
+component/updater/update_ui.go 8ba5c039fd368c79ccb5bfef726f384f5d85600344f768dc844226b9b49aa902

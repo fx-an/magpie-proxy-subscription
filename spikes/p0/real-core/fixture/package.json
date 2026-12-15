@@ -1,0 +1,7 @@
+{
+  "name": "magpie-p0-f-real-core-fixture",
+  "private": true,
+  "version": "0.0.0-p0",
+  "main": "server.mjs",
+  "magpie": { "page": { "title": "Isolated fixed real-core P0-F", "file": "page.html", "service": { "port": 34380, "option": "port" } } }
+}

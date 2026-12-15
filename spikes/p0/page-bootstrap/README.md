@@ -48,8 +48,9 @@ Real Chromium 158 + Bun 1.4.2 + the pinned upstream Handler on macOS:
 - The service loaded through the real tokenized web service reverse proxy and
   actual iframe sandbox/CSP. Parent observations verified source iframe and
   `Origin: null`; correct-token fetch worked, wrong token was rejected.
-- `history.replaceState` removed the fragment in this browser. The backend-only
-  synthetic admin canary was absent from served page HTML. Options contained
+- `history.replaceState` removed the fragment in this browser. The literal
+  synthetic canary was absent from served HTML, but reconstructed in its JS
+  assertion; this does NOT prove backend-only custody. Options contained
   only controlToken, port and the synthetic generation marker.
 - Initial status was stopped/zero starts; clicking start then stop changed only
   the owned fake runtime, with starts=1 and final running=false.
@@ -67,7 +68,14 @@ Two fixture mistakes were corrected, not attributed to upstream: an unused Go
 import caused the first compile failure; the initial HTML canary check included
 the full canary literal in its own script and falsely reported leakage. The
 final check constructs the expected string from parts and passed on the new
-host. No real secret was involved.
+host. **Later root review found that reconstructing it still puts the synthetic
+value in frontend memory; the absence assertion is not exclusive-backend
+custody evidence.** This historical fixture remains unchanged in behavior; its
+earlier security wording is withdrawn, including for the C/D race/reconnect
+drivers using it. Corrected random backend-only/four-asset/options evidence is
+separately recorded in [native bootstrap](../native-bootstrap/README.md). No real
+secret was involved, and this correction did not rerun a browser or fix the
+first-run options race.
 
 ## What is NOT proven
 

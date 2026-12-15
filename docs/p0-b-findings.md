@@ -35,7 +35,7 @@
 [页面集成探针](../spikes/p0/page-bootstrap/README.md) 通过 overlay 使用实际 Handler、前端资源、iframe、bridge、options 处理器、service 反代和真实 Bun 宿主，在独立临时 profile 中运行。
 
 - 初始空 token → 页面生成控制 token → 实际 options.set → 共享 host 重启 → 页面重载并导航 service → 正确 bearer 工作、错误 token 被拒。
-- parent 核对实际来源 iframe 与 opaque origin；fragment 在 Chromium 中成功移除；后台合成 admin canary 不进入页面/插件 options。
+- parent 核对实际来源 iframe 与 opaque origin；fragment 在 Chromium 中成功移除。后续根审查发现固定 canary 虽无连续字面值却在前端断言中拼回，因此撤回“后台 canary 不进入页面”的完整保管声明；旧 options 观察仍保留，纠正版见 P0-E native。
 - 明确点击启动、停止只控制假内核；之后修改 options 的 generation，重载主页面并重新打开插件，确认后台实例标识改变，保留 token 可再次鉴权，且未自动启动假内核。
 - 新宿主上的 start/stop 也通过；浏览器空间、HTTP 服务和 Bun host 已关闭，Go 测试退出 0。
 

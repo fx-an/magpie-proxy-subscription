@@ -1,5 +1,6 @@
 // THROWAWAY integration fixture: called by the REAL Magpie Bun host.
-// Only this backend file sees the synthetic admin canary. It is outside page/.
+// Historical fixture: service.html reconstructs this fixed synthetic canary.
+// Its DOM-only absence assertion is NOT backend-only custody evidence.
 import { randomUUID } from 'node:crypto';
 import { startControlService } from '../../runtime/control.mjs';
 import { FakeRuntime } from '../../runtime/runtime.mjs';

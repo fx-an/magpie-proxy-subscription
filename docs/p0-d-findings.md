@@ -46,7 +46,7 @@ Claude 的 `egress` 来自现有缓存、代理 choices 与全局出口策略，
 - A 的旧请求显示 fetch 错误，B 后台同时可用。浏览器 JS 没有读到 HTTP 401，不能把通用 fetch 错误直接标成 401。
 - B 显式启动、停止假内核一次后，A 点击重连，连接到 B 同一实例，仍 stopped、starts=1。
 - A 主页面 timeOrigin 完全相同；真实 options.get 次数 2→3，成功 options.set 次数仍 1；没有主页面 reload 或新的 options 写入。
-- 重连后仍通过 opaque-origin、iframe source、fragment 清除、错误 token 拒绝及后台 canary 不可见断言。
+- 重连后 opaque-origin、iframe source、fragment 清除、错误 token 拒绝断言通过。其 canary DOM substring 断言也通过，但后续根审查发现此共用旧 fixture 会在 JS 拼回固定 canary，故不作为完整后台-only 保管证明；不影响重连/无重放的观察。
 - 输出证据后，独立最后一条 Ego 脚本关闭任务空间并通知 Go；Go 清理服务与 Bun，exit 0，35.334s。无浏览器断言失败。
 
 这只证明一次显式、只重读状态的恢复。不是自动重连、首次初始化 CAS、Go 主进程重启后旧 PageToken 可用、未知账号写入恢复或内核所有权恢复。

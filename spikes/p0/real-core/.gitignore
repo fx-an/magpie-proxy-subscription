@@ -1,0 +1,4 @@
+.cache/
+evidence/*.log
+evidence/*overlay.json
+evidence/*hashes.json

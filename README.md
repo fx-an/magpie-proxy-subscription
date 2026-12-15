@@ -6,7 +6,7 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 ## Status / 当前状态
 
-**P0-A/B/C/D/E findings recorded; pinned-source native bootstrap and narrow isolated-Claude probes now exercised. Production binding-write gate not passed. No usable plugin release is available yet.**
+**P0-A/B/C/D/E/F findings recorded; native bootstrap, narrow isolated-Claude saves and fixed official Mihomo lifecycle exercised. Production binding-write gate not passed. No usable plugin release is available yet.**
 
 项目已获准按设计进入 P0 隔离验证，首批探针已运行。正式管理 API 的最小保存与并发写入风险已复现，尚不能开放真实账号写入。当前没有可用插件，也没有经过验证的安装命令；实验代码不应安装到日常使用的 Magpie 中。
 
@@ -22,6 +22,7 @@ Requirements and confirmed decisions: [docs/requirements.md](docs/requirements.m
 - [P0-C stock-Magpie constraints / 原版受限首版论证与保存语义门禁](docs/p0-c-findings.md)
 - [P0-D first binding and reconnect / 首次绑定、旧代理保留与显式重连](docs/p0-d-findings.md)
 - [P0-E host lifecycle and native chain / 宿主租约、原生桌面通道与隔离模式](docs/p0-e-findings.md)
+- [P0-F fixed real-core lifecycle / 固定官方真实内核的锁、退出与明确重启](docs/p0-f-findings.md)
 - [Draft acceptance matrix / 实施前验收矩阵](docs/acceptance-matrix.md)
 - [Compatibility evidence / 固定源码与发布兼容性证据的区别](docs/compatibility-evidence.md)
 

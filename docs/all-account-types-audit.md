@@ -1,0 +1,79 @@
+# 全类型账号关联：产品目标与现有原版能力
+
+**P0-G 合成账号验证，2026-12-15**。固定源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`。覆盖六组配置和五组切换场景。结果只适用于表中条件，尚无发布版兼容性或生产写入结论。
+
+## 用户预期
+
+所有者确认预期不超过5条出口、每出口独立实例；询问首版账号范围时回答“应该所有类型都可以把”。目标应是类型无关的真实账号关联，不是 Codex 专用页面。这个预期没有撤销模型/限额/其他账号代理保留、原版 Magpie、无直接配置编辑或真实环境操作的边界。
+
+需要区分：**原版已有跨类型的代理选择机制**，与**插件现已具备可保真的跨类型写入口**。前者不能替代后者；也不能用“全类型能展示”冒充已经完成全类型关联。
+
+## 已核对的代理消费与身份
+
+- [原生登录账号](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/proxy.go#L66-L82)：Provider.Account 非空时，按完整 User 的 lower+trim 从 AccountProxies 取值，再回退供应商代理。不截断 workspace/组织后缀。
+- [API-key 供应商](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/proxy.go#L66-L71)：按选中 key 的 KeyID 查 AccountProxies；插件应使用公开提供的稳定 KeyID，不读取真实 key 来自行推算。其 [保存清理规则](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/proxy.go#L175-L187) 只保留当前 KeyList 的条目，不能将原生孤立 User 键的保留证据直接推广到此类。
+- [插件账号](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/plugins.go#L1145-L1155)：宿主将内部账号 handle 映射回已保存登录的 User，再调用 ProxyOfLogin。这证明存在正式代理消费路径，不证明任意第三方插件的自定义网络代码都遵守它，亦不提供跨插件配置写权限。
+- [模型级代理优先级](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/modelproxy.go#L3-L27)：模型自己的代理可覆盖供应商、账号和 key，可显式 DIRECT/global。因此账号 map 读回不等于该账号每个模型流量都已走新出口；不能为了强行路由而悄悄删除原有模型代理。
+
+这支持在领域层建统一账号引用，再按身份来源适配，而不是在页面里把“账号”等同于两个原生订阅名称。它没有消除保存问题。
+
+## 正式入口核对
+
+在本版本的 [管理接口白名单](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/admin.go#L39-L83)、[供应商命令](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/cli/providers_cli.go#L633)、[页面 SDK](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/pagebridge.js#L204-L235) 中，未找到只改一个已有账号代理的操作。[登录切换和 Key 选择](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/providers.go#L4326-L4506)改变当前账号。绑定仍走 `GET /providers` 和 `POST /provider/save`，由保存表单提交整张账号代理表。上述路径均相对于 Management API 前缀。
+
+## 合成账号支持矩阵
+
+| 配置 | 首次绑定、改绑、解绑 | 原版选中账号 A → B → A | 证据边界 |
+| --- | --- | --- | --- |
+| Codex，两个登录 | 均通过 | 往返通过 | 保留已有账号模型、限额和其他设置。没有重启应用或验证已打开的会话 |
+| 普通 Claude，两个登录 | 均通过，同时改写托管环境 | A → B 成功，切回 A 返回 400，仍选中 B | macOS 禁用钥匙串，只有 B 有独立账号目录。客户端环境随当前账号变化 |
+| 已隔离 Claude，单独保存的登录 | 均通过，五个受检文件保持原样 | 不适用 | 仅一个非 CLI 登录，未测试隔离模式下的双账号切换 |
+| Gemini，两个已保存登录 | 均通过 | 往返通过 | 验证 Magpie 选择顺序和代理，不涉及 Google 在线登录或 CLI 会话 |
+| 自定义供应商，两个启用 Key、一个停用 Key | 两个启用 Key 均通过 | 往返通过 | 停用 Key 保留。显式选择的模型保留 `direct`，无覆盖的模型才跟随 Key |
+| 合成插件，OAuth 和 API 各一个 | 两个登录均通过 | 往返通过 | 原版 `plugin.ProxyFor` 按两个内部标识查到各自代理。仅用原版测试缓存装入声明，未运行第三方插件 |
+
+### 如何判定
+
+- [可复跑探针](../spikes/p0/admin-api/p0_proxy_cycle_test.go) 在临时 HOME 内调用真实管理处理器。五组双账号依次绑定 A、绑定 B、改绑 A、改绑 B、解绑 A、解绑 B。单账号组只执行自己的三步。`PublicEdits` 每轮共 33 次保存。该组的起始映射均为空，解绑恢复原先的继承状态。
+- 每次保存只从公开响应构造表单。对照独立预期，逐项比对整个持久化 Provider 和去掉只读 `egress` 的公开快照。再检查两个身份的原版代理解析，最后一个解绑时显式提交 `{}`，确认读回再次省略空表。每组都预置了 `maxRPM=37`、回退设置和供应商默认代理。
+- 切换使用另一批预置了不同代理的夹具。只提交 `POST /login/switch` 或 `POST /keys/use`，不随切换重写代理。核对公开活动身份、公开和持久化两份映射、当前 Provider 的 `ProxyChoice()` 和两个账号各自的解析结果。成功仅说明配置选择符合预期，没有发送 AI 请求或测量出口 IP。
+
+### 解绑时恢复原代理
+
+`Restore` 在六组配置中分别给首个账号预设独立 HTTP 代理。双账号组还给另一个账号预设了不同的代理。先从公开响应记下原值，绑定出口再改绑，最后恢复到首次绑定前的值。六组都只提交一次恢复请求，持久化设置、公开快照（排除 `egress`）和账号代理选择均符合预期。
+
+| 场景 | 恢复请求次数 | 观察结果 |
+| --- | --- | --- |
+| 六组配置中目标被外部改写，仍使用旧预览 | 0 | 写前重读有差异，保留外部值 |
+| 六组配置刷新预览后，目标已不等于插件最后写入值 | 0 | 即使两次读取一致，也拒绝恢复 |
+| Codex 预览后另一个账号被改写 | 0 | 两个账号都保留现值 |
+| Codex 原先继承供应商代理 | 1 | 移除最后一条覆盖，公开响应再次省略空表 |
+| Codex 模拟响应丢失或无法读回 | 1 | 标记未知，测试端独立检查确认写入已发生 |
+| Codex 保存后另有写入，或提交无效请求被拒 | 1 | 标记未知，分别保留外部值或原有绑定，不重试、不回滚 |
+
+原值只保存在测试内存中。尚未验证重启后找回原值、带认证的旧代理、出口删除或卸载。前后值相同也无法证明期间没有其他人改动。外部请求若落在最后一次重读与保存之间，仍可能被覆盖，见 [P0-C](p0-c-findings.md)。
+
+### 两处会影响产品提示的差异
+
+1. 普通 Claude 还有账号代理时，原版会把当前 CLI 账号的 HTTP 代理写到由 Magpie 管理的客户端环境中。**解绑最后一条后，网关继承供应商代理，Claude Code 的托管 HTTP、HTTPS、NO_PROXY 和归属记录则被移除**。不能据此推断客户端最终直连或继承供应商代理。见[原版同步条件](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/claude_proxy_env.go#L91-L119)。切换失败时应重新读取当前账号，不能把请求目标显示为已切换。
+2. 合成插件里的 API 身份走登录路径。原版从[本地插件账号元数据](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/plugin/providers.go#L1442-L1465)重建身份，由[登录命名规则](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/provider/plugin_accounts.go#L68-L104)生成 User。当前样例使用唯一 `accountId`。缺少稳定标识、重名、改名和迁移仍需单独判断，不能依据界面上的 Key 字样套用独立供应商的 KeyID。
+
+### 范围限制
+
+尚未覆盖全部内置订阅、预设供应商、迁移记录、任意模型历史或实际第三方插件。P0-G 对照已知夹具验证序列，没有扩大 P0-D/E 的写前准入规则。不能从通过的样例直接生成正式支持名单。
+
+已存在的 [P0-B 反例](p0-b-findings.md) 和 [Claude 边界](p0-e-findings.md#6-已有-claude-隔离模式可核对的窄状态而不是防并发同步保证) 仍有效。即使实际代理选择跨类型，也不能立刻宣称通用 GET→save 保留全部模型来源、具有 CAS 或不会同步客户端环境。
+
+## 首版账号范围建议
+
+目标仍是覆盖所有类型。以下顺序用于下一轮隔离验收，尚未批准限制首版账号范围。当前没有可向真实账号开放的写入名单。
+
+| 账号状态 | 下一步 | 放行前需要补齐的证据 |
+| --- | --- | --- |
+| Codex、Gemini 原生登录 | 先复用现有公开字段检查做正反例验证 | 对 Gemini 单独验证准入规则，并覆盖重名、失效登录、显式模型和旧配置。不能将 Codex 的结果直接套用 |
+| 独立 Key 供应商 | 用公开 KeyID 作为目标 | 补测预设、停用、删除、更换和排序变化。清理无效键时要能解释其他代理是否变化 |
+| 插件 OAuth 和 API 登录 | 按公开登录身份分别核对 | 缺少稳定标识、重名或改名时拒写。第三方插件是否使用宿主代理需要单独验收 |
+| 已隔离 Claude | 限定现有隔离状态做验证 | 增加两条独立有效登录的切换和恢复。保留外部切换隔离模式后仍可能同步客户端的提示 |
+| 普通 Claude | 纳入关联候选，提示原版环境同步 | 已接受原版同步行为。保留切换失败和最后一条解绑的回归检查。不得替用户切换隔离模式 |
+
+共同条件是固定版本可核验，保存前能展示差异，原值与最近一次写入记录可跨重启核对。遇到未知结果，只允许重新读取并展示差异。已确认插件内使用跨进程写锁，[P0-H](../spikes/p0/write-lock/README.md) 已覆盖合成 Codex 账号。原版整表保存仍存在外部并发覆盖窗口。若要求绝不覆盖同时发生的外部编辑，当前写入路径无法满足。其余产品条件见[验收矩阵](acceptance-matrix.md)。

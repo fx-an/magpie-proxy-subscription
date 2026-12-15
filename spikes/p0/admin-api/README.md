@@ -1,7 +1,8 @@
 # P0: real admin-handler account-proxy save semantics
 
-Status: **P0-A six plus P0-B four plus P0-C eight plus P0-D six plus P0-E three
-top-level probes against the complete fixed-commit fixture (137 leaf cases total)**.
+**31 top-level probes and 160 leaf cases against the complete fixed-commit fixture.**
+P0-G adds four top-level probes and 23 leaf cases to A–E. See the
+[account matrix](../../../docs/all-account-types-audit.md) for scope and limitations.
 The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
 These are throwaway tests, not a production plugin, generic provider adapter,
@@ -21,10 +22,10 @@ Reference: Magpie `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`.
   `testenv.Offline`; each fixture also calls existing `sandboxHome(t)`,
   sets `MAGPIE_NO_KEYCHAIN=1`, and verifies the offline dial guard before
   exposing synthetic accounts. No actual agent executable is on PATH.
-- All Codex/Claude credentials and API keys are generated fixture data.
-  Two synthetic native accounts per type, three synthetic API keys (one
-  disabled), all fixture providers disabled; no real credentials, subscriptions,
-  real product instance, listening HTTP server, or external request is needed.
+- All credentials are generated fixture data. P0-A disables fixture providers.
+  P0-G enables the provider under test inside the offline sandbox. It includes
+  Gemini logins and a cached mixed plugin declaration. The fixtures need no
+  real credentials, subscriptions, running Magpie installation or external traffic.
 - Only complete synthetic secret values are checked for leakage; this is not
   a proof that every secret-bearing field in every provider type is redacted.
 - The P0-A selected editor form is intentionally fixture-specific and built from
@@ -68,13 +69,13 @@ bash spikes/p0/admin-api/run.sh
 The runner defaults to `.cache/upstream-d4ac6cbf`; an independently prepared
 source-complete fixture can be selected with `P0_MAGPIE_SOURCE`. It checks for
 the four local replacement modules, creates an absolute overlay **at runtime**
-under `runtime/p0-admin-api-overlay.json`, and sets workspace-local GOPATH,
+in a unique temporary file under `runtime/` (removed on exit), and sets workspace-local GOPATH,
 GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-Only the five new test files are overlaid; no upstream code or module file is
-edited. The runner now selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated)`; the six-probe results
+The default suite overlays six test files. The [P0-H runner](../write-lock/README.md)
+adds a seventh for the Bun writer tests. Existing upstream files are never replaced. The runner now selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated|Cycle)`; the six-probe results
 below are historical P0-A runs, and the separate P0-B section records the
 expanded selection.
 
@@ -702,3 +703,55 @@ true and SwitchOnly is false. Earlier setup/test diagnostics are retained in
 `runtime/p0-admin-api-isolated-first-tests.log`. Final gofmt, shell syntax and
 diff whitespace checks passed. No upstream source/module file was changed,
 and no production binding or actual-profile authorization follows from E.
+
+## P0-G binding and switching
+
+Run the [overlay](p0_proxy_cycle_test.go) with the same cached toolchain and
+offline setup as E. For G alone use `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyCycle'`.
+The original 29-test run (124.067s) predates Restore and RestoreBoundaries.
+On macOS ARM64 the expanded G selection passed 4 top-level tests and 23 leaf
+cases in 18.092s. A–E + G passed three times in one process in 141.590s
+(exit 0, 31 top-level tests and 160 leaf cases per repetition, no skips).
+Local logs are `runtime/p0-g-cycle-focused.log` and `runtime/p0-g-restore-combined-repeat.log`.
+
+```sh
+GOPROXY=off GOENV=off bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m
+```
+
+- Restore starts with an explicit proxy for the first identity in each of six
+  fixtures. It binds twice and restores the original public value once. It checks
+  the stored provider, stock selection and public snapshot excluding `egress`.
+  When another writer changes the target, both stale and refreshed previews
+  must refuse restoration with zero saves. A fresh preview alone proves no ownership.
+- RestoreBoundaries uses Codex to check return to inheritance, sibling drift before
+  dispatch, simulated response loss and unavailable readback, an external edit
+  after dispatch, and an invalid request. Uncertain outcomes have one attempted
+  save and no retry or rollback. There is still a race between GET and save.
+  The original value is held in memory only. No recovery across restarts was tested.
+
+- PublicEdits makes 33 handler saves per run. Starting with no overrides, each
+  selectable identity gets a first binding, a replacement and a removal. The
+  public form uses B's named fields plus C's four scalar settings. Each step
+  compares the full stored provider and public snapshot (except `egress`),
+  then checks stock proxy selection. The last removal sends an empty object.
+  G uses known fixture states and leaves D/E's admission checks unchanged.
+- Switch starts with two distinct preconfigured proxies. Each selection calls
+  the stock login or key action, then checks the active identity, current
+  `ProxyChoice`, both per-identity choices and both maps. Codex, Gemini, custom
+  keys and mixed plugin accounts switched both ways. Claude switched to B.
+  Returning to CLI-only A gave HTTP 400 with `MAGPIE_NO_KEYCHAIN` on macOS.
+  B remained active with its managed HTTP settings and both bindings intact.
+- The mixed plugin initially failed before the first save because the synthetic
+  auth records lacked the account IDs expected from cached declarations. The
+  final setup supplies those IDs in the synthetic records and lets stock code
+  derive accounts. The test uses `plugin.UseCached` and `plugin.ProxyFor`.
+  The offline guard blocked an initial automatic Bun download attempt. The
+  final fixture points `MAGPIE_BUN` at an absent temporary path. Background
+  refresh can log a missing executable. No third-party plugin is executed.
+- The first managed Claude assertion assumed provider fallback also applied to
+  the client after removing the last override. The corrected test checks that
+  the gateway keeps that fallback and the managed client variables and ownership
+  record disappear. The separate switch test first lacked the unrelated env
+  sentinel, then got a keychain refusal without B's directory. Only B received
+  an independent synthetic account directory for the final switch case.
+  No real keychain was enabled. No outbound AI request or session was tested.

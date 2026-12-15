@@ -19,17 +19,27 @@ done
 
 runtime_dir="$repo_root/runtime"
 mkdir -p "$runtime_dir/go-tmp"
-overlay="$runtime_dir/p0-admin-api-overlay.json"
+overlay="$(mktemp "$runtime_dir/p0-admin-XXXXXXXX")"
+trap 'rm -f -- "$overlay"' EXIT
 python3 - "$source_dir" "$script_dir" "$overlay" <<'PY'
 import json
+import os
 import pathlib
 import sys
 
 source, tests, output = map(pathlib.Path, sys.argv[1:])
 mapping = {"Replace": {
     str(source / "internal/gui" / name): str(tests / name)
-    for name in ("p0_proxy_binding_test.go", "p0_proxy_dto_test.go", "p0_proxy_guard_test.go", "p0_proxy_scope_test.go", "p0_proxy_isolated_test.go")
+    for name in ("p0_proxy_binding_test.go", "p0_proxy_dto_test.go", "p0_proxy_guard_test.go", "p0_proxy_scope_test.go", "p0_proxy_isolated_test.go", "p0_proxy_cycle_test.go")
 }}
+if os.getenv("P0_LOCK_DIR"):
+    lock_dir = (tests.parent / "write-lock").resolve()
+    if pathlib.Path(os.environ["P0_LOCK_DIR"]).resolve() != lock_dir:
+        sys.exit("Unexpected write-lock fixture directory")
+    name = "p0_proxy_write_lock_test.go"
+    mapping["Replace"][str(source / "internal/gui" / name)] = str(lock_dir / name)
+if any(pathlib.Path(target).exists() for target in mapping["Replace"]):
+    sys.exit("Refusing to replace an existing upstream source file")
 output.write_text(json.dumps(mapping, indent=2) + "\n", encoding="utf-8")
 PY
 
@@ -40,5 +50,5 @@ export GOTOOLCHAIN=go1.26.8
 export CGO_ENABLED=0
 export GOWORK=off
 cd -- "$source_dir"
-exec go test -mod=readonly -tags nogui -overlay "$overlay" ./internal/gui \
-  -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated)' -count=1 -v -timeout=3m "$@"
+go test -mod=readonly -tags nogui -overlay "$overlay" ./internal/gui \
+  -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated|Cycle)' -count=1 -v -timeout=3m "$@"

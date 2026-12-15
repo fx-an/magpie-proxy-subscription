@@ -6,9 +6,9 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 ## Status / 当前状态
 
-**P0-A/B/C/D/E/F findings recorded; native bootstrap, narrow isolated-Claude saves and fixed official Mihomo lifecycle exercised. Production binding-write gate not passed. No usable plugin release is available yet.**
+**P0-A through P0-H cover native bootstrap, core lifecycle, synthetic account edits and recovery after interrupted writes. Production writes remain unverified. No usable plugin release is available yet.**
 
-项目已获准按设计进入 P0 隔离验证，首批探针已运行。正式管理 API 的最小保存与并发写入风险已复现，尚不能开放真实账号写入。当前没有可用插件，也没有经过验证的安装命令；实验代码不应安装到日常使用的 Magpie 中。
+P0-G 已在六组合成配置中验证改绑后恢复原代理。P0-H 验证了插件写锁与中断核对，管理接口联合回归每轮 170 个用例，连续三轮通过。正式管理 API 的最小保存与并发写入风险已复现，尚不能开放真实账号写入。当前没有可用插件，也没有经过验证的安装命令；实验代码不应安装到日常使用的 Magpie 中。
 
 This is an independent project, not an official Magpie product. No affiliation or endorsement is implied.
 
@@ -23,6 +23,8 @@ Requirements and confirmed decisions: [docs/requirements.md](docs/requirements.m
 - [P0-D first binding and reconnect / 首次绑定、旧代理保留与显式重连](docs/p0-d-findings.md)
 - [P0-E host lifecycle and native chain / 宿主租约、原生桌面通道与隔离模式](docs/p0-e-findings.md)
 - [P0-F fixed real-core lifecycle / 固定官方真实内核的锁、退出与明确重启](docs/p0-f-findings.md)
+- [P0-G account binding and switching / 跨类型账号绑定、切换和原代理恢复矩阵](docs/all-account-types-audit.md)
+- [P0-H write lock and recovery / 跨进程写锁与中断核对](spikes/p0/write-lock/README.md)
 - [Draft acceptance matrix / 实施前验收矩阵](docs/acceptance-matrix.md)
 - [Compatibility evidence / 固定源码与发布兼容性证据的区别](docs/compatibility-evidence.md)
 

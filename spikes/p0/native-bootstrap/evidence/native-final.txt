@@ -1,0 +1,124 @@
+SUPERSEDED: deterministic canary was reconstructable by original frontend check; not final backend-only-custody evidence. See native-canary-final.txt.
+Sanitized capture: repository prefix replaced by <REPO>; per-user temporary root replaced by <TMP>; system proxy and bypass values replaced by labeled placeholders (test route Host/Origin retained).
+# github.com/yetone/magpie/internal/gui.test
+ld: warning: ignoring duplicate libraries: '-lobjc'
+ld: warning: object file (<TMP>/go-link-781754174/go.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000000.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000001.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000002.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000003.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000004.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000005.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000006.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000007.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000008.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000009.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000010.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000011.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000012.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000013.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000014.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000015.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000016.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000017.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000018.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000019.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000020.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000021.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000022.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000023.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000050.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000051.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000052.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000053.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000054.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000055.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000056.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000057.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000058.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000059.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000060.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000061.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000062.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000063.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000064.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000065.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000066.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000067.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000068.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000069.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000070.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000071.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000072.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000073.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000074.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000075.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000076.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000077.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000078.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000079.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-781754174/000080.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+=== RUN   TestP0NativeBootstrap
+    p0_native_bootstrap_test.go:43: Native child output:
+        9:42AM INF Build Info: Wails=v3.0.0-beta.24 Compiler=go1.26.8 GOOS=darwin -buildmode=exe CGO_CXXFLAGS= GOARCH=arm64 GOARM64=v8.0 -compiler=gc CGO_ENABLED=1 CGO_CFLAGS= CGO_CPPFLAGS= CGO_LDFLAGS=
+        9:42AM INF Platform Info: ID=24G419 Name=MacOS Version=15.7.3 Branding=Sequoia
+        9:42AM INF AssetServer Info: middleware=true handler=true
+        testenv: a test asked models.dev:443, refused: tests stay off the network
+        2026/12/15 09:42:11 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<TMP>/magpie-test-home-1664388267/.cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+        testenv: a test asked raw.githubusercontent.com:443, refused: tests stay off the network
+        2026/12/15 09:42:12 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<TMP>/magpie-test-home-1664388267/.cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+        P0_NATIVE_RESULT: {"phase":"finished","evidence":{"parentProtocol":"wails:","bootstrap":true,"events":[{"phase":"bootstrap","origin":"null","source":true,"nativeServiceEmpty":true,"status":{"running":false,"starts":0},"checks":null,"error":""},{"phase":"ready","origin":"null","source":true,"nativeServiceEmpty":false,"status":{"running":false,"starts":0},"checks":{"adminCanaryAbsent":true,"fragmentRemoved":true,"missingBlocked":true,"wrongBlocked":true},"error":""},{"phase":"start","origin":"null","source":true,"nativeServiceEmpty":false,"status":{"running":true,"starts":1},"checks":null,"error":""},{"phase":"stop","origin":"null","source":true,"nativeServiceEmpty":false,"status":{"running":false,"starts":1},"checks":null,"error":""}]}}
+        P0_NATIVE_AUDIT:
+        {"event":"module","hasToken":false,"starts":0}
+        {"event":"module","hasToken":true,"starts":0}
+        {"event":"html","origin":null,"running":false,"starts":0}
+        {"event":"html","origin":null,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"GET","origin":"null","host":"127.0.0.1:62098","authorizationPresent":false,"code":401,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"OPTIONS","origin":"null","host":"127.0.0.1:62098","authorizationPresent":false,"code":204,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"GET","origin":"null","host":"127.0.0.1:62098","authorizationPresent":true,"code":401,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"GET","origin":"null","host":"127.0.0.1:62098","authorizationPresent":true,"code":200,"running":false,"starts":0}
+        {"event":"request","path":"/runtime/start","method":"OPTIONS","origin":"null","host":"127.0.0.1:62098","authorizationPresent":false,"code":204,"running":false,"starts":0}
+        {"event":"request","path":"/runtime/start","method":"POST","origin":"null","host":"127.0.0.1:62098","authorizationPresent":true,"code":200,"running":true,"starts":1}
+        {"event":"request","path":"/runtime/stop","method":"OPTIONS","origin":"null","host":"127.0.0.1:62098","authorizationPresent":false,"code":204,"running":true,"starts":1}
+        {"event":"request","path":"/runtime/stop","method":"POST","origin":"null","host":"127.0.0.1:62098","authorizationPresent":true,"code":200,"running":false,"starts":1}
+
+        P0_NATIVE_OPTIONS: reads=2 writes=1
+        P0_NATIVE_PASS
+        P0_NATIVE_CLEANUP: hostRunning=false uiClosed=true
+--- PASS: TestP0NativeBootstrap (3.32s)
+=== RUN   TestP0NativeBootstrap
+    p0_native_bootstrap_test.go:43: Native child output:
+        9:42AM INF Build Info: Wails=v3.0.0-beta.24 Compiler=go1.26.8 GOARM64=v8.0 -buildmode=exe CGO_ENABLED=1 CGO_CFLAGS= CGO_CXXFLAGS= GOARCH=arm64 GOOS=darwin -compiler=gc CGO_CPPFLAGS= CGO_LDFLAGS=
+        9:42AM INF Platform Info: ID=24G419 Name=MacOS Version=15.7.3 Branding=Sequoia
+        9:42AM INF AssetServer Info: middleware=true handler=true
+        testenv: a test asked models.dev:443, refused: tests stay off the network
+        2026/12/15 09:42:14 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<TMP>/magpie-test-home-1664388267/.cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+        testenv: a test asked raw.githubusercontent.com:443, refused: tests stay off the network
+        2026/12/15 09:42:14 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<TMP>/magpie-test-home-1664388267/.cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+        2026/12/15 09:42:14 plugin: host starts with HTTPS_PROXY=<CONFIGURED-SYSTEM-PROXY> HTTP_PROXY=<CONFIGURED-SYSTEM-PROXY> ALL_PROXY=<CONFIGURED-SYSTEM-PROXY> NO_PROXY=<CONFIGURED-SYSTEM-NO-PROXY> NODE_EXTRA_CA_CERTS=<TMP>/magpie-test-home-1664388267/.cache/magpie/bun/system-ca-a41077358fb0.pem NODE_USE_SYSTEM_CA=1
+        P0_NATIVE_RESULT: {"phase":"finished","evidence":{"parentProtocol":"wails:","bootstrap":true,"events":[{"phase":"bootstrap","origin":"null","source":true,"nativeServiceEmpty":true,"status":{"running":false,"starts":0},"checks":null,"error":""},{"phase":"ready","origin":"null","source":true,"nativeServiceEmpty":false,"status":{"running":false,"starts":0},"checks":{"adminCanaryAbsent":true,"fragmentRemoved":true,"missingBlocked":true,"wrongBlocked":true},"error":""},{"phase":"start","origin":"null","source":true,"nativeServiceEmpty":false,"status":{"running":true,"starts":1},"checks":null,"error":""},{"phase":"stop","origin":"null","source":true,"nativeServiceEmpty":false,"status":{"running":false,"starts":1},"checks":null,"error":""}]}}
+        P0_NATIVE_AUDIT:
+        {"event":"module","hasToken":false,"starts":0}
+        {"event":"module","hasToken":true,"starts":0}
+        {"event":"module","hasToken":true,"starts":0}
+        {"event":"html","origin":null,"running":false,"starts":0}
+        {"event":"html","origin":null,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"GET","origin":"null","host":"127.0.0.1:62146","authorizationPresent":false,"code":401,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"OPTIONS","origin":"null","host":"127.0.0.1:62146","authorizationPresent":false,"code":204,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"GET","origin":"null","host":"127.0.0.1:62146","authorizationPresent":true,"code":401,"running":false,"starts":0}
+        {"event":"request","path":"/status","method":"GET","origin":"null","host":"127.0.0.1:62146","authorizationPresent":true,"code":200,"running":false,"starts":0}
+        {"event":"request","path":"/runtime/start","method":"OPTIONS","origin":"null","host":"127.0.0.1:62146","authorizationPresent":false,"code":204,"running":false,"starts":0}
+        {"event":"request","path":"/runtime/start","method":"POST","origin":"null","host":"127.0.0.1:62146","authorizationPresent":true,"code":200,"running":true,"starts":1}
+        {"event":"request","path":"/runtime/stop","method":"OPTIONS","origin":"null","host":"127.0.0.1:62146","authorizationPresent":false,"code":204,"running":true,"starts":1}
+        {"event":"request","path":"/runtime/stop","method":"POST","origin":"null","host":"127.0.0.1:62146","authorizationPresent":true,"code":200,"running":false,"starts":1}
+
+        P0_NATIVE_OPTIONS: reads=2 writes=1
+        P0_NATIVE_PASS
+        P0_NATIVE_CLEANUP: hostRunning=false uiClosed=true
+--- PASS: TestP0NativeBootstrap (2.42s)
+PASS
+ok  	github.com/yetone/magpie/internal/gui	7.265s
+real 33.51
+user 42.09
+sys 11.18
+Stock go.mod/go.sum SHA256 unchanged.

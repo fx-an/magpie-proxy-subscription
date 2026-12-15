@@ -28,7 +28,7 @@ import sys
 source, tests, output = map(pathlib.Path, sys.argv[1:])
 mapping = {"Replace": {
     str(source / "internal/gui" / name): str(tests / name)
-    for name in ("p0_proxy_binding_test.go", "p0_proxy_dto_test.go", "p0_proxy_guard_test.go", "p0_proxy_scope_test.go")
+    for name in ("p0_proxy_binding_test.go", "p0_proxy_dto_test.go", "p0_proxy_guard_test.go", "p0_proxy_scope_test.go", "p0_proxy_isolated_test.go")
 }}
 output.write_text(json.dumps(mapping, indent=2) + "\n", encoding="utf-8")
 PY
@@ -41,4 +41,4 @@ export CGO_ENABLED=0
 export GOWORK=off
 cd -- "$source_dir"
 exec go test -mod=readonly -tags nogui -overlay "$overlay" ./internal/gui \
-  -run '^TestP0Proxy(Binding|DTO|Guard|Scope)' -count=1 -v -timeout=3m "$@"
+  -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated)' -count=1 -v -timeout=3m "$@"

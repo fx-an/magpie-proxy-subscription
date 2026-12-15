@@ -1,0 +1,382 @@
+{
+  "nativeRuns": 2,
+  "testSeconds": [
+    "3.35s",
+    "2.12s"
+  ],
+  "cleanup": [
+    "hostRunning=false uiClosed=true",
+    "hostRunning=false uiClosed=true"
+  ],
+  "results": [
+    {
+      "phase": "finished",
+      "evidence": {
+        "parentProtocol": "wails:",
+        "bootstrap": true,
+        "events": [
+          {
+            "phase": "bootstrap",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": true,
+            "status": {
+              "running": false,
+              "starts": 0
+            },
+            "checks": null,
+            "error": ""
+          },
+          {
+            "phase": "ready",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": false,
+            "status": {
+              "running": false,
+              "starts": 0
+            },
+            "checks": {
+              "fragmentRemoved": true,
+              "missingBlocked": true,
+              "wrongBlocked": true
+            },
+            "error": ""
+          },
+          {
+            "phase": "start",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": false,
+            "status": {
+              "running": true,
+              "starts": 1
+            },
+            "checks": null,
+            "error": ""
+          },
+          {
+            "phase": "stop",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": false,
+            "status": {
+              "running": false,
+              "starts": 1
+            },
+            "checks": null,
+            "error": ""
+          }
+        ]
+      }
+    },
+    {
+      "phase": "finished",
+      "evidence": {
+        "parentProtocol": "wails:",
+        "bootstrap": true,
+        "events": [
+          {
+            "phase": "bootstrap",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": true,
+            "status": {
+              "running": false,
+              "starts": 0
+            },
+            "checks": null,
+            "error": ""
+          },
+          {
+            "phase": "ready",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": false,
+            "status": {
+              "running": false,
+              "starts": 0
+            },
+            "checks": {
+              "fragmentRemoved": true,
+              "missingBlocked": true,
+              "wrongBlocked": true
+            },
+            "error": ""
+          },
+          {
+            "phase": "start",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": false,
+            "status": {
+              "running": true,
+              "starts": 1
+            },
+            "checks": null,
+            "error": ""
+          },
+          {
+            "phase": "stop",
+            "origin": "null",
+            "source": true,
+            "nativeServiceEmpty": false,
+            "status": {
+              "running": false,
+              "starts": 1
+            },
+            "checks": null,
+            "error": ""
+          }
+        ]
+      }
+    }
+  ],
+  "backendAudit": [
+    [
+      {
+        "event": "module",
+        "hasToken": false,
+        "starts": 0
+      },
+      {
+        "event": "module",
+        "hasToken": true,
+        "starts": 0
+      },
+      {
+        "event": "canary",
+        "frontendAndOptionsAbsent": true,
+        "checkedAssets": 4,
+        "randomBackendCanary": true
+      },
+      {
+        "event": "html",
+        "origin": null,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "html",
+        "origin": null,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "GET",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": false,
+        "code": 401,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "OPTIONS",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": false,
+        "code": 204,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "GET",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": true,
+        "code": 401,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "GET",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": true,
+        "code": 200,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/runtime/start",
+        "method": "OPTIONS",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": false,
+        "code": 204,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/runtime/start",
+        "method": "POST",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": true,
+        "code": 200,
+        "running": true,
+        "starts": 1
+      },
+      {
+        "event": "request",
+        "path": "/runtime/stop",
+        "method": "OPTIONS",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": false,
+        "code": 204,
+        "running": true,
+        "starts": 1
+      },
+      {
+        "event": "request",
+        "path": "/runtime/stop",
+        "method": "POST",
+        "origin": "null",
+        "host": "127.0.0.1:49324",
+        "authorizationPresent": true,
+        "code": 200,
+        "running": false,
+        "starts": 1
+      }
+    ],
+    [
+      {
+        "event": "module",
+        "hasToken": false,
+        "starts": 0
+      },
+      {
+        "event": "module",
+        "hasToken": true,
+        "starts": 0
+      },
+      {
+        "event": "canary",
+        "frontendAndOptionsAbsent": true,
+        "checkedAssets": 4,
+        "randomBackendCanary": true
+      },
+      {
+        "event": "html",
+        "origin": null,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "html",
+        "origin": null,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "GET",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": false,
+        "code": 401,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "OPTIONS",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": false,
+        "code": 204,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "GET",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": true,
+        "code": 401,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/status",
+        "method": "GET",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": true,
+        "code": 200,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/runtime/start",
+        "method": "OPTIONS",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": false,
+        "code": 204,
+        "running": false,
+        "starts": 0
+      },
+      {
+        "event": "request",
+        "path": "/runtime/start",
+        "method": "POST",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": true,
+        "code": 200,
+        "running": true,
+        "starts": 1
+      },
+      {
+        "event": "request",
+        "path": "/runtime/stop",
+        "method": "OPTIONS",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": false,
+        "code": 204,
+        "running": true,
+        "starts": 1
+      },
+      {
+        "event": "request",
+        "path": "/runtime/stop",
+        "method": "POST",
+        "origin": "null",
+        "host": "127.0.0.1:49406",
+        "authorizationPresent": true,
+        "code": 200,
+        "running": false,
+        "starts": 1
+      }
+    ]
+  ],
+  "wallSeconds": [
+    "34.77"
+  ],
+  "moduleHashesUnchanged": true,
+  "limits": [
+    "programmatic owned test-button commands, not trusted human gestures",
+    "single-page initialization only, not CAS or multi-page race recovery",
+    "random backend-only synthetic canary, synthetic profile/control/fake core; no real admin/account/subscription"
+  ]
+}

@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>P0 native HTTP UI — throwaway</title>
+<p id="result">Checking native authenticated status…</p>
+<button id="start">Explicitly start owned fake core</button>
+<button id="stop">Stop owned fake core</button>
+<script type="module">
+const result = document.getElementById('result');
+const url = new URL(location.href);
+const token = new URLSearchParams(url.hash.slice(1)).get('control');
+url.hash = '';
+let fragmentRemoved = false;
+try { history.replaceState(null, '', url.href); fragmentRemoved = !location.hash; } catch {}
+const report = (phase, data = {}) => {
+  result.textContent = JSON.stringify({ phase, ...data });
+  parent.postMessage({ protocol: 'p0-native', phase, ...data }, '*');
+};
+async function call(path, method = 'GET', key = token) {
+  const headers = key === null ? {} : { Authorization: 'Bearer ' + key };
+  if (method === 'POST') headers['Content-Type'] = 'application/json';
+  const r = await fetch(new URL(path, url), { method, headers,
+    body: method === 'POST' ? JSON.stringify({ confirm: true }) : undefined,
+    signal: AbortSignal.timeout(5000), redirect: 'error' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+for (const operation of ['start', 'stop']) document.getElementById(operation).onclick = async () => {
+  try { report(operation, { status: await call('runtime/' + operation, 'POST') }); }
+  catch (e) { report('error', { error: e.message }); }
+};
+// Test-only command triggers this document's real button, not a parent SDK reply.
+addEventListener('message', e => {
+  if (e.source === parent && e.data?.protocol === 'p0-native-test-command' && ['start', 'stop'].includes(e.data.operation)) {
+    document.getElementById(e.data.operation).click();
+  }
+});
+try {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token || '')) throw new Error('Missing private token');
+  let missingBlocked = false, wrongBlocked = false;
+  try { await call('status', 'GET', null); } catch { missingBlocked = true; }
+  try { await call('status', 'GET', 'wrong-token'); } catch { wrongBlocked = true; }
+  const status = await call('status');
+  report('ready', { status, checks: { missingBlocked, wrongBlocked, fragmentRemoved } });
+} catch (e) { report('error', { error: e.message, fragmentRemoved }); }
+</script>

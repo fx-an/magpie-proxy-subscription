@@ -1,0 +1,18 @@
+Sanitized capture: repository prefix replaced by <REPO>; per-user temporary root replaced by <TMP>.
+APPROVED: exact stock go.mod/go.sum build dependencies only.
+go version go1.26.8 darwin/arm64
+go: downloading github.com/wailsapp/wails/v3 v3.0.0-beta.24
+# github.com/yetone/magpie/internal/gui
+internal/gui/app.go:22:2: github.com/wailsapp/wails/v3@v3.0.0-beta.24: Get "https://proxy.golang.org/github.com/wailsapp/wails/v3/@v/v3.0.0-beta.24.zip": dial tcp 142.251.33.209:443: i/o timeout
+# github.com/yetone/magpie/internal/gui
+internal/gui/app.go:23:2: github.com/wailsapp/wails/v3@v3.0.0-beta.24: Get "https://proxy.golang.org/github.com/wailsapp/wails/v3/@v/v3.0.0-beta.24.zip": dial tcp 142.251.33.209:443: i/o timeout
+# github.com/yetone/magpie/internal/gui
+internal/gui/quota_alert_notify.go:17:2: github.com/wailsapp/wails/v3@v3.0.0-beta.24: Get "https://proxy.golang.org/github.com/wailsapp/wails/v3/@v/v3.0.0-beta.24.zip": dial tcp 142.251.33.209:443: i/o timeout
+FAIL	github.com/yetone/magpie/internal/gui [setup failed]
+FAIL
+real 30.28
+user 0.24
+sys 0.26
+Stock go.mod/go.sum SHA256 unchanged:
+cc38f10a5700c234cc05b71491c247aa60cb71b8426d7b990d8ae8d56310495a  <REPO>/.cache/upstream-d4ac6cbf/go.mod
+80e59d941bbca6efbe53f648a244f87d022a141d9e65438553d733af76a2595f  <REPO>/.cache/upstream-d4ac6cbf/go.sum

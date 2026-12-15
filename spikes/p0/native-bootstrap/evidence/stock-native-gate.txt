@@ -1,0 +1,73 @@
+Sanitized capture: repository prefix replaced by <REPO>; per-user temporary root replaced by <TMP>.
+APPROVED: exact stock go.mod/go.sum build dependencies only.
+go version go1.26.8 darwin/arm64
+go: downloading github.com/wailsapp/wails/v3 v3.0.0-beta.24
+go: downloading github.com/adrg/xdg v0.5.3
+# github.com/yetone/magpie/internal/gui.test
+ld: warning: ignoring duplicate libraries: '-lobjc'
+ld: warning: object file (<TMP>/go-link-692543284/go.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000000.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000001.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000002.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000003.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000004.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000005.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000006.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000007.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000008.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000009.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000010.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000011.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000012.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000013.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000014.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000015.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000016.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000017.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000018.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000019.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000020.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000021.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000022.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000023.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000050.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000051.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000052.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000053.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000054.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000055.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000056.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000057.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000058.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000059.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000060.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000061.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000062.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000063.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000064.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000065.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000066.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000067.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000068.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000069.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000070.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000071.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000072.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000073.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000074.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000075.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000076.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000077.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000078.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000079.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+ld: warning: object file (<TMP>/go-link-692543284/000080.o) was built for newer 'macOS' version (15.0) than being linked (11.0)
+=== RUN   TestPluginPageLoadsItsFilesInTheWindow
+--- PASS: TestPluginPageLoadsItsFilesInTheWindow (3.35s)
+PASS
+ok  	github.com/yetone/magpie/internal/gui	4.880s
+real 145.22
+user 183.03
+sys 33.72
+Stock go.mod/go.sum SHA256 unchanged:
+cc38f10a5700c234cc05b71491c247aa60cb71b8426d7b990d8ae8d56310495a  <REPO>/.cache/upstream-d4ac6cbf/go.mod
+80e59d941bbca6efbe53f648a244f87d022a141d9e65438553d733af76a2595f  <REPO>/.cache/upstream-d4ac6cbf/go.sum

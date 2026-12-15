@@ -1,8 +1,8 @@
 # P0: real admin-handler account-proxy save semantics
 
-Status: **P0-A six plus P0-B four plus P0-C eight plus P0-D six top-level probes
-against the complete fixed-commit fixture (129 leaf cases total)**. The P0-D
-section records its separate, explicitly scoped policy and execution evidence;
+Status: **P0-A six plus P0-B four plus P0-C eight plus P0-D six plus P0-E three
+top-level probes against the complete fixed-commit fixture (137 leaf cases total)**.
+The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
 These are throwaway tests, not a production plugin, generic provider adapter,
 or compatibility promise. Several passing probes demonstrate UNSAFE API
@@ -73,8 +73,8 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-Only the four new test files are overlaid; no upstream code or module file is
-edited. The runner now selects `^TestP0Proxy(Binding|DTO|Guard|Scope)`; the six-probe results
+Only the five new test files are overlaid; no upstream code or module file is
+edited. The runner now selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated)`; the six-probe results
 below are historical P0-A runs, and the separate P0-B section records the
 expanded selection.
 
@@ -602,3 +602,103 @@ The first D build/run passed; there was no initial D compile, setup or assertion
 failure to explain. C's earlier failed hypotheses remain documented above and
 are not retroactively relabeled. Runner changes only add D's overlay and
 selector; GOTOOLCHAIN, module/cache isolation and offline helpers are unchanged.
+
+## P0-E: existing isolated Claude and a remaining mode-flip race
+
+This is another **bounded throwaway isolation probe**, not product code or a
+support whitelist. `p0_proxy_isolated_test.go` adds a candidate on top of D's
+unchanged strict GET candidate, requiring existing actual Claude public
+`isolated=true`. It never sets the mode in an edit payload, suggests enabling
+it to gain eligibility, or supplies a public mode-switch workflow. The handler
+preserves its current old Isolated value. All A/B/C/D predicates and historical
+counterexamples remain unchanged. D's ordinary-Claude PASS results by themselves
+do not establish absence of Claude Code environment writes.
+
+### Exact synthetic state and narrower positive claim
+
+Fixture setup first uses lower-level provider.Save with Isolated=true and
+checks that Stored really retains it. A rich E seed explicitly has
+SwitchOnly=false, since the ordinary isolated mode refuses SwitchOnly; it is
+not a claim to preserve or admit that incompatible original rich setting.
+All other persistent Provider fields are compared in their actual seeded form.
+
+At this SHA isolated Claude has no CLI Active/Held account. A current public
+Magpie login, not `Active=true`, supplies the full normalized binding key.
+The original complete A+B fixture actually exposes remembered CLI-held A as
+lapsed while isolated; the unchanged D predicate and E both reject that whole
+provider with **zero save calls**. This actual-GET negative is asserted during
+each E fixture setup, rather than deleting its lapsed field in public JSON.
+
+The separate positive fixture seeds **only independent Magpie login B** in
+the test-owned saved-login store and B's standard per-account configuration
+directory, leaving synthetic CLI A's profile and credentials intact. Its real
+formal GET must show isolated=true, exactly one non-lapsed B and Active=false;
+the stored B must not be Held. This is a narrow B-only state, **not support for
+every isolated account history** and not instructions to clean up a user's
+login records. The candidate payload still comes exclusively from real GET.
+
+### Eight leaf cases
+
+- **3 real-handler positive file controls:** owned valid settings+ownership
+  record (rich compatible seed); both files absent plus genuinely omitted
+  empty accountProxies for first binding (default seed); invalid
+  JSON settings plus existing record (rich compatible seed). After one save,
+  the whole Stored Provider permits only the target accountProxies entry to
+  change; Isolated remains true. The client files are checked exactly for
+  existence, bytes, permissions and observed mtime. Absent files must not be
+  created, including the ownership record. An old mtime on existing fixture
+  files makes replacement visible even on coarse filesystems.
+- **4 pure DTO unit refusal controls:** isolated false/missing/null/string
+  inputs all reject before any save and leave Stored unchanged. They are
+  explicitly mutated unit inputs, not claimed actual GET output.
+- **1 deterministic external-mode-flip control:** a reviewed true snapshot and
+  actual fresh true GET are followed by an external lower Save of false in
+  beforeSave. This is test instrumentation, not a claimed formal mode-toggle
+  API. It attests false in Stored, explicitly refreshes test account discovery,
+  and verifies actual GET rediscovery of CLI A. Lower Save itself may sync;
+  the test re-arms and attests the exact owned synthetic file baseline before
+  the subsequent real handler save, so that later file deltas are attributable
+  to that handler rather than the earlier external write. It expects unknown,
+  one guard save, no retry/rollback and real proxy synchronization for active
+  **CLI A, not requested target B**. This demonstrates non-CAS, not a real-user
+  workflow or successful native-client routing.
+
+Positive controls and the race also snapshot synthetic CLI credentials and
+both profile locations for byte/existence/permission/mtime equality. Settings
+and identity are separate oracles; unchanged identity does not mean unchanged
+environment. No real profile, real credential, CLI, keychain or vendor network
+request is used. Existing HOME/CLAUDE_CONFIG_DIR/NO_KEYCHAIN/offline isolation
+remains in force. Health remains unverified and the state name remains
+config-observed/health-unverified, never safe or CLI-success.
+
+### E diagnostic history and execution
+
+Commands use the already cached exact Go 1.26.8 binary on PATH with
+`GOPROXY=off GOSUMDB=off`; no installation/download is needed. Runner toolchain,
+cache and readonly module flags are unchanged apart from the fifth test overlay
+and Isolated selector.
+
+The initial command using the system Go shim plus disabled checksum database
+exited 1 before compiling/running tests: toolchain verification reported
+`checksum database disabled by GOSUMDB=off`. Selecting the already cached exact
+binary avoids that shim's download/verification path without enabling network.
+The first actual E run then passed the three file and four DTO-refusal cases,
+but failed the race's actual Active-CLI-A assertion (package 4.539s). The fixture
+had changed stored mode without refreshing discovery cached under isolated
+mode. This failure is retained; it is not an upstream defect or evidence of
+successful synchronization. The single targeted correction explicitly refreshes
+discovery after the external mode write and still requires real GET evidence;
+no Active or lapsed public field is fabricated.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| E-only after the targeted fixture correction | exit 0; 3 top-level / 8 leaf cases PASS | 3.777s | `runtime/p0-admin-api-isolated-revised.log` |
+| Full A–E selection before root added first-binding to the missing-files case, `-count=3`, cached Go and network disabled | exit 0; 27 top-level / 137 leaf cases per repetition, all three same-process repetitions PASS | 102.275s | `runtime/p0-admin-api-isolated-combined-repeat.log` |
+| Root final A–E after first-binding refinement, `-count=3`, cached Go and network disabled | exit 0; 27 top-level / 137 leaf cases per repetition, all three PASS | 89.394s | `runtime/p0-e-admin-root-final-repeat.log` |
+
+The full run includes the final explicit Stored attestation that Isolated is
+true and SwitchOnly is false. Earlier setup/test diagnostics are retained in
+`runtime/p0-admin-api-isolated-initial.log` and
+`runtime/p0-admin-api-isolated-first-tests.log`. Final gofmt, shell syntax and
+diff whitespace checks passed. No upstream source/module file was changed,
+and no production binding or actual-profile authorization follows from E.

@@ -1,0 +1,18 @@
+First attempt: 2026-12-15, darwin/arm64, isolated HOME under this spike.
+CGO_ENABLED=1 GOPROXY=off GOTOOLCHAIN=go1.26.8 GOWORK=off
+go test -mod=readonly ./internal/gui -run '^TestPluginPageLoadsItsFilesInTheWindow$' -count=1 -v -timeout=3m
+
+go: downloading github.com/wailsapp/wails/v3 v3.0.0-beta.24
+# github.com/yetone/magpie/internal/gui
+internal/gui/app.go:22:2: module lookup disabled by GOPROXY=off
+# github.com/yetone/magpie/internal/gui
+internal/gui/app.go:23:2: module lookup disabled by GOPROXY=off
+# github.com/yetone/magpie/internal/gui
+internal/gui/quota_alert_notify.go:17:2: module lookup disabled by GOPROXY=off
+FAIL github.com/yetone/magpie/internal/gui [setup failed]
+FAIL
+real 0.38
+user 0.25
+sys 0.37
+Exit code: 1. This is dependency setup failure, not a failing browser assertion.
+The "downloading" message is Go's attempted resolution; GOPROXY=off refused lookup.

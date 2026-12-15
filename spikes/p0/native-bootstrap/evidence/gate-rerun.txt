@@ -1,0 +1,29 @@
+Sanitized capture: only the repository absolute prefix was replaced with <REPO>.
+Pinned archive source, not an independent Git checkout: d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf
+/Library/Developer/CommandLineTools
+go version go1.26.8 darwin/arm64
+1
+clang
+darwin
+arm64
+<REPO>/.cache/go
+<REPO>/.cache/go/pkg/mod
+<REPO>/.cache/go-build
+go1.26.8
+off
+Apple clang version 17.0.0 (clang-1700.0.13.5)
+Target: arm64-apple-darwin24.6.0
+Thread model: posix
+InstalledDir: /Library/Developer/CommandLineTools/usr/bin
+go: downloading github.com/wailsapp/wails/v3 v3.0.0-beta.24
+# github.com/yetone/magpie/internal/gui
+internal/gui/app.go:22:2: module lookup disabled by GOPROXY=off
+# github.com/yetone/magpie/internal/gui
+internal/gui/app.go:23:2: module lookup disabled by GOPROXY=off
+# github.com/yetone/magpie/internal/gui
+internal/gui/quota_alert_notify.go:17:2: module lookup disabled by GOPROXY=off
+FAIL	github.com/yetone/magpie/internal/gui [setup failed]
+FAIL
+real 0.34
+user 0.25
+sys 0.27

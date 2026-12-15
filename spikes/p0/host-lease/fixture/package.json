@@ -1,0 +1,13 @@
+{
+  "name": "magpie-p0-host-lease-fixture",
+  "private": true,
+  "version": "0.0.0-p0",
+  "main": "server.mjs",
+  "magpie": {
+    "page": {
+      "title": "Throwaway host lease fixture",
+      "file": "page.html",
+      "service": { "port": 34378, "option": "port" }
+    }
+  }
+}

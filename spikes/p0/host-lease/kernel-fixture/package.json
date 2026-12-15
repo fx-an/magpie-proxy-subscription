@@ -1,0 +1,13 @@
+{
+  "name": "magpie-p0-host-kernel-fd-fixture",
+  "private": true,
+  "version": "0.0.0-p0",
+  "main": "server.mjs",
+  "magpie": {
+    "page": {
+      "title": "Throwaway Darwin kernel-fd candidate",
+      "file": "page.html",
+      "service": { "port": 34379, "option": "port" }
+    }
+  }
+}

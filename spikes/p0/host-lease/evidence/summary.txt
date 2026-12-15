@@ -1,0 +1,101 @@
+P0-E host lease / kernel-fd candidate — publishable evidence summary
+Date: 2026-12-15; timestamps below Asia/Shanghai (UTC+08:00).
+Environment: macOS darwin/arm64, Bun 1.4.2, cached Go 1.26.8.
+Pinned Magpie source SHA: d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf.
+Not an independent upstream Git checkout; no product implementation or commit.
+Raw local logs and generated absolute-path overlay JSON remain ignored.
+This summary contains no private home/workspace paths, proxy values, control
+credential values, or PIDs. It preserves failures, review findings and timings.
+
+PRE-TEST FAILURES (not omitted; neither reached Go tests)
+1. Shell output redirection failed because owned evidence directory was absent.
+   Exit 1; no Go process started. Created that directory, then retried.
+   Timestamp/elapsed duration were not recorded for this preflight failure.
+2. The Go launcher rejected toolchain-module verification with GOSUMDB=off:
+   "verifying module: checksum database disabled by GOSUMDB=off".
+   Exit 1; no tests or downloads. Resolved by invoking the already cached
+   Go 1.26.8 binary directly with GOTOOLCHAIN=local, GOPROXY=off, GOSUMDB=off.
+   Timestamp/elapsed duration were not recorded for this preflight failure.
+
+INITIAL MKDIR SUITE
+Each execution: 2 top-level / 3 leaf tests; all pass, exit 0.
+2026-12-15 08:59:19 first actual Go run: package duration 1.691s.
+2026-12-15 09:00:48 original final repeat 1: package duration 1.884s.
+2026-12-15 09:00:52 original final repeat 2: package duration 1.595s.
+No initial compile or behavioral assertion failure.
+
+KERNEL-FD CANDIDATE INITIAL RUN
+2026-12-15 09:11:36 first actual Go run: 1 top-level / 2 leaf tests,
+all pass, exit 0, package duration 1.741s.
+No initial compile or behavioral assertion failure.
+
+INDEPENDENT SUITES REPEATED BEFORE ORIGIN REVIEW
+2026-12-15 09:12:39 mkdir repeat 1: 2 top / 3 leaf; exit 0; 1.727s.
+2026-12-15 09:12:43 kernel repeat 1: 1 top / 2 leaf; exit 0; 1.632s.
+2026-12-15 09:12:45 mkdir repeat 2: 2 top / 3 leaf; exit 0; 1.558s.
+2026-12-15 09:12:48 kernel repeat 2: 1 top / 2 leaf; exit 0; 1.693s.
+
+REVIEW FINDING AND CORRECTION (not a failed test run)
+Both fixture HTTP forwarding layers stripped Origin, potentially translating
+an origin that the unchanged control policy would reject into absent Origin.
+Both now forward Origin and Access-Control-Request-Method/Headers as well as
+Authorization and Content-Type. No shared runtime/control policy was changed.
+Added assertion: valid fixture authorization + untrusted Origin + confirmed
+start returns 403/bad_origin and leaves zero core and zero lease acquisition.
+The original mkdir assertions were retained; original test counts unchanged.
+
+FINAL ORIGIN-PRESERVING VERSION: EACH SUITE REPEATED IN A FRESH GO PROCESS
+2026-12-15 09:14:46 mkdir repeat 1: 2 top / 3 leaf; exit 0; 1.673s.
+2026-12-15 09:14:48 kernel repeat 1: 1 top / 2 leaf; exit 0; 1.500s.
+2026-12-15 09:14:51 mkdir repeat 2: 2 top / 3 leaf; exit 0; 1.579s.
+2026-12-15 09:14:54 kernel repeat 2: 1 top / 2 leaf; exit 0; 1.527s.
+Each paired repetition: 3 top-level / 5 leaf tests, all pass.
+
+MKDIR OBSERVATIONS — NEGATIVE RECOVERY EVIDENCE RETAINED
+- Stock load/status and unauthenticated/unconfirmed/untrusted-origin requests
+  do not acquire a lease or start a core.
+- Six concurrent explicit starts produce one fake core. Explicit stop waits
+  for that owned child to exit and removes the owned nonce lease.
+- SetOptions after explicit stop really replaces host; new host stays stopped
+  until another explicit start. Events: loaded=2, started=2, stopped=2.
+- Running SetOptions: old stock host wait result nil, own core truly exits,
+  lease nonce record unchanged. New host start refuses (HTTP 500; internal
+  fixture LEASE_HELD), starts=0. New host stop cannot remove old lease.
+  Events: loaded=2, started=1, stopped=1 (last stop is new host's no-core stop).
+- Running EndHosts: old stock host wait result nil, own core truly exits,
+  old nonce record unchanged. Warm refuses; ended is never reset.
+  Events: loaded=1, started=1, stopped=0.
+- These passing negative assertions do NOT mean recovery passed.
+
+KERNEL-FD CANDIDATE OBSERVATIONS — BUN FAKE ONLY
+- Module load/status/untrusted-origin start acquires no descriptor/core.
+- Darwin libSystem flock(LOCK_EX|LOCK_NB), persistent private owned inode;
+  FFI unavailable/error means refusal, never fallback.
+- Fake Bun core actually fstats inherited fd4, verifies device+inode against
+  the persistent file, then sends ready on IPC fd3. Parent closes its own fd
+  on successful spawn; no LOCK_UN. Go contender proves live child excludes
+  the same-inode lock even after the parent descriptor has closed.
+- Running SetOptions: old host wait nil and own core truly exits via stock
+  tree cleanup; new host does not autostart. Explicit start succeeds on the
+  same persistent inode, excludes contender again, then explicit childhandle
+  stop makes same-inode Go Flock succeed. No unlink/replacement/stale lock.
+  Events: loaded=2, started=2, stopped=1.
+- Running EndHosts: old host wait nil, own core truly exits, same-inode Go
+  Flock succeeds. Warm still refuses. No new Magpie-process recovery claim.
+  Events: loaded=1, started=1, stopped=0.
+
+BOUNDS / CLEANUP
+Stock host first closes stdin and may exit normally; its Tree.Wait then
+SIGKILL-sweeps remaining children. No awaitable module disposer was invented.
+Only owned ChildProcess handles and owned fixture PIDs/inodes are observed;
+no arbitrary PID kill/probe, PID takeover, unlink takeover, helper process,
+supervisor, daemon, system service, real Mihomo, accounts, or management key.
+The lease model is cooperative same-UID private filesystem, not malicious
+same-UID filesystem-race protection. Synthetic temp fixtures are removed by
+Go's fixture cleanup, not by a runtime recovery mechanism.
+Go TestMain offline guard refused catalog network attempts; loopback fixture
+requests only. Caches fixed, mod=readonly, nogui, CGO=0, no dependencies fetched.
+gofmt, shell syntax, node syntax, added-file diff/whitespace and publishable
+path/link checks completed; all background jobs collected before handoff.
+Not run: full upstream suite, race, other OS, real kernel FD retention,
+browser/native GUI, actual installation or cross-new-Magpie-process recovery.

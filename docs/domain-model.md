@@ -40,6 +40,8 @@ Magpie 账号代理设置 --指向--> Exit 的回环入口
 
 用户在插件中完成真实账号与出口的关联。后台使用用户明确授权的正式 Management API；不绕过页面沙箱，不直接改供应商文件。管理 API 的无损保存能力和并发边界必须先经过 P0 验证，不能仅有一个插件内部映射就宣称生效。
 
+当前原生候选只能按 provider/agent 与完整公开 User 的 lower+trim 定位 Magpie 自身的代理键；这不是永久凭据 ID。不得截断组织/workspace 后缀、按显示名猜测迁移，或把未来的其他 KeyID 来源当作已经支持。真实多 workspace 发现仍未验证。
+
 ## 3. 必须成立的约束
 
 1. **刷新与切换分离**：刷新成功只发布新目录；既有出口继续使用已确认的快照。替换快照必须由用户明确执行。
@@ -59,10 +61,12 @@ Magpie 账号代理设置 --指向--> Exit 的回环入口
 - 内核安装：`absent → acquiring → verifying → installed`；失败版本不能成为 active。
 - 出口：期望状态 `enabled/disabled`；运行状态 `stopped/starting/running/error`，独立记录 `needsReview`。
 - 检测：`idle/running/succeeded/failed/cancelled`，结果绑定快照摘要而非只有节点名。
-- 账号关联：`draft/applying/applied/conflict/error/unknown`；只有读回与期望一致才显示已应用。重启或授权撤销后不能沿用过期成功状态。
+- 账号关联候选：`draft/applying/configObserved/conflict/error/unknown`；非健康公开快照读回符合预期时只显示“配置已核对”，不称为真实流量已应用。健康与 CLI 路由另记；重启或授权撤销后不能沿用过期成功状态。
 - 每出口启动 single-flight；订阅刷新使用版本比较提交，旧请求不能覆盖后发请求；慢 I/O 不持有全局状态锁。
 - 切换快照先准备、验证新实例，再提交新连接路由；失败保留旧配置。旧连接可持有原实例租约直至结束。
 - 插件宿主代次改变时重新核对进程和端口所有权；不能用过期 PID 判断“仍在运行”。
+
+P0-E 已证明保守目录租约会在 stock 正常宿主退出后残留，不能直接作为可恢复产品机制。继承式 OS 锁仅是假 core 下的新候选；真实 core 描述符保持、平台和端口/持久化承诺仍需单独验证，见 [P0-E](p0-e-findings.md)。
 
 ## 5. 不做的事
 

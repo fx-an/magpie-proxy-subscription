@@ -12,6 +12,7 @@ Status: **design direction approved for isolated P0 validation on 2026-12-14; pr
 6. Proceed with the revised backend Management API design and isolated P0 probes. Do not create keys in the owner's live profile, change real account proxies, install/upgrade the owner's Magpie, or publish a usable release under this approval.
 7. Keep stock Magpie and investigate a constrained first release; do not add upstream APIs, adopt a compatible fork or use a companion configuration editor as a workaround.
 8. On 2026-12-15 the owner selected “允许整理旧记录，继续验证”: effective model settings, limits and other account proxies must remain unchanged, while Magpie may normalize old internal records under its own save rules. This permits further isolated validation, not a blanket preservation guarantee, a supported-state whitelist, ordinary Claude client-file synchronization or production implementation.
+9. After the native offline build gate reported a missing pinned Wails dependency, the owner selected “允许补齐构建缓存，继续隔离验证”. This permits downloading fixed upstream Go build dependencies into the project cache with existing go.sum verification, then isolated native tests. It does not permit changing module versions/lockfiles, installing system tools or Magpie, downloading a proxy core, or touching real accounts.
 
 Upstream use case: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 

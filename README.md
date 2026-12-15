@@ -6,7 +6,7 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 ## Status / 当前状态
 
-**v0.1.0 已完成 P1 两批隔离开发。** 目录、快照、迁移和加密备份恢复已通过本地回归。系统钥匙串仅用替身验证。 [本地进度](PROGRESS.md) · [实施计划](docs/v0.1.0-plan.md)
+**v0.1.0 已完成 P2 订阅解析与显式抓取的隔离实现。** 后台支持 HTTP、SOCKS5 节点和嵌套手选组。抓取已通过本地 HTTPS 服务测试。定时刷新、分组出口和运行中切换尚未接入。系统钥匙串仅用替身验证。 [本地进度](PROGRESS.md) · [实施计划](docs/v0.1.0-plan.md)
 
 **P0-A through P0-H cover native bootstrap, core lifecycle, synthetic account edits and recovery after interrupted writes. Production writes remain unverified. No usable plugin release is available yet.**
 
@@ -14,7 +14,7 @@ P0-G 已在六组合成配置中验证改绑后恢复原代理。P0-H 验证了�
 
 This is an independent project, not an official Magpie product. No affiliation or endorsement is implied.
 
-Requirements and confirmed decisions: [docs/requirements.md](docs/requirements.md). P1 is approved for local development. Installation and release require separate approval.
+Requirements and confirmed decisions: [docs/requirements.md](docs/requirements.md). Development uses isolated profiles and synthetic data. Installation and release require separate approval.
 
 - [Domain model / 领域模型](docs/domain-model.md)
 - [First-release design proposal / 首版设计提案](docs/design.md)
@@ -43,9 +43,9 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 - Lossless binding requests using only public Management API data, and an honest external-concurrency contract.
 - Real Magpie page authorization bootstrap, cross-process ownership and restart recovery.
 - The approved managed-core direction still needs an installer, integrity checks, platform tests and license review.
-- P1 stores normalized node revisions and frozen snapshots. Network fetching, format parsing, groups and live switching remain pending.
+- The [offline importer](docs/v0.1.0-plan.md#离线订阅导入) validates inline YAML/JSON and plain or Base64 URI lists. [Explicit fetching](docs/v0.1.0-plan.md#显式订阅抓取) is tested against synthetic local HTTPS services. Scheduled refresh, group-based exits and live switching remain pending.
 
-The experiments under `spikes/` are throwaway P0 evidence. P1 development is underway in `plugin/`. Live account writes, installation and release remain gated.
+The experiments under `spikes/` are throwaway P0 evidence. Product development is underway in `plugin/`. Live account writes, installation and release remain gated.
 
 ## Security / 安全
 

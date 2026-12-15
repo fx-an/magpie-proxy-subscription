@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, fsyncSync, mkdirSync, mkdtempSync, ope
   readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase, privateDirectory } from './database.mjs';
+import { readCatalog } from './catalog.mjs';
 import { openStore } from './store.mjs';
 import { vault } from './vault.mjs';
 
@@ -129,9 +130,10 @@ function verify(db, secrets) {
   for (const s of db.query('SELECT id,url FROM sources').all()) secrets.open(`url/${s.id}`, s.url);
   for (const e of db.query('SELECT id,auth FROM exits WHERE retired=0').all()) secrets.open(`exit/${e.id}`, e.auth);
   const nodes = db.query('SELECT * FROM nodes WHERE source=? AND revision=? ORDER BY rowid');
-  for (const { source, revision, digest } of db.query('SELECT * FROM revisions').all()) {
+  for (const record of db.query('SELECT * FROM revisions').all()) {
+    const { source, revision } = record;
     const rows = nodes.all(source, revision);
-    if (!rows.length || secrets.digest(JSON.stringify(rows.map(n => [n.id, n.name]))) !== digest) invalid();
+    readCatalog(secrets, record, rows);
     for (const n of rows) {
       const value = secrets.open(`node/${source}/${revision}/${n.id}`, n.payload);
       if (secrets.digest(JSON.stringify([source, n.protocol, value])) !== n.id) invalid();

@@ -4,5 +4,13 @@
   "private": true,
   "type": "module",
   "main": "index.mjs",
-  "magpie": { "page": { "title": "代理订阅", "file": "page/index.html" } }
+  "magpie": {
+    "page": {
+      "title": "代理订阅",
+      "file": "page/index.html"
+    }
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
 }

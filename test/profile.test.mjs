@@ -233,7 +233,7 @@ test('stale source edits refuse and deleting a source never recycles retired por
   const ticket = store.beginRefresh(source);
   store.removeSource(source, 2);
   assert.throws(() => store.publish(ticket, [node]), /STALE_REFRESH/);
-  assert.deepEqual(store.view(), { sources: [], nodes: [], exits: [] });
+  assert.deepEqual(store.view(), { sources: [], nodes: [], groups: [], exits: [] });
   const next = store.addSource('B', url);
   store.publish(store.beginRefresh(next), [node]);
   assert.throws(() => store.createExit('B', { source: next, revision: 1, node: store.view().nodes[0].id }, 20222), /PORT_RESERVED/);

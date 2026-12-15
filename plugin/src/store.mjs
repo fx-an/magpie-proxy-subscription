@@ -1,4 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { fetchSubscription } from './fetch.mjs';
+import { parseSubscription } from './subscription.mjs';
+import { readCatalog, sealCatalog } from './catalog.mjs';
 import { openDatabase } from './database.mjs';
 import { refreshOwner, recoverRefreshes } from './refresh.mjs';
 import { vault } from './vault.mjs';
@@ -12,12 +15,12 @@ function label(value) {
 function sourceURL(value) {
   const url = typeof value === 'string' && value.length <= 8192 && URL.parse(value);
   requireState(url && url.protocol === 'https:' && !url.username && !url.password && !url.hash, 'INVALID_SOURCE');
-  return url.href; // Fetching and destination checks belong to P2.
+  return url.href; // Fetching checks destinations again on every redirect.
 }
 
 // Accept normalized, backend-only records. P2 supplies canonical connection
 // bytes. Labels do not participate in node identity. No raw profile is run.
-function prepareCatalog(secrets, source, revision, items) {
+function prepareCatalog(secrets, source, revision, items, groups) {
   requireState(Array.isArray(items) && items.length > 0 && items.length <= 5000, 'INVALID_CATALOG');
   const seen = new Set();
   let bytes = 0;
@@ -33,8 +36,7 @@ function prepareCatalog(secrets, source, revision, items) {
     seen.add(id);
     rows.push({ id, name: label(name), protocol, payload: secrets.seal(`node/${source}/${revision}/${id}`, connection) });
   }
-  const digest = secrets.digest(JSON.stringify(rows.map(({ id, name }) => [id, name])));
-  return { rows, digest };
+  return { rows, ...sealCatalog(secrets, source, revision, rows, groups) };
 }
 
 export function openStore(directory, key, existing = false) {
@@ -49,6 +51,7 @@ export function openStore(directory, key, existing = false) {
   const one = (sql, ...args) => db.query(sql).get(...args);
   const run = (sql, ...args) => db.query(sql).run(...args);
   const write = fn => db.transaction(fn).immediate();
+  const downloads = new Map();
   function pending({ source, attempt }) {
     const row = one('SELECT attempt, status, owner FROM sources WHERE id=?', source);
     requireState(row?.status === 'fetching' && row.attempt === attempt && row.owner === owner.name, 'STALE_REFRESH');
@@ -57,6 +60,41 @@ export function openStore(directory, key, existing = false) {
     write(() => {
       pending(ticket);
       run("UPDATE sources SET status='error', owner=NULL, last_error=? WHERE id=?", code, ticket.source);
+    });
+  }
+  function publish(ticket, prepare) {
+    const { source, attempt: revision } = ticket;
+    pending(ticket);
+    let catalog;
+    try {
+      const { nodes, groups } = prepare();
+      catalog = prepareCatalog(secrets, source, revision, nodes, groups);
+    }
+    catch (error) { fail(ticket, 'INVALID_CATALOG'); throw error; }
+    try {
+      return write(() => {
+        pending(ticket);
+        run('INSERT INTO revisions(source,revision,digest,metadata) VALUES (?,?,?,?)',
+          source, revision, catalog.digest, catalog.metadata);
+        const insert = db.query('INSERT INTO nodes VALUES (?,?,?,?,?,?)');
+        for (const { id, name, protocol, payload } of catalog.rows) insert.run(source, revision, id, name, protocol, payload);
+        run("UPDATE sources SET revision=?,status='ready',owner=NULL,succeeded=?,last_error=NULL WHERE id=?", revision, Date.now(), source);
+        return revision;
+      });
+    } catch (error) {
+      if (error.message === 'STALE_REFRESH') throw error;
+      // The failed transaction rolled back. Never mark a newer attempt failed.
+      fail(ticket, 'STORAGE_FAILED');
+      throw new Error('STORAGE_FAILED');
+    }
+  }
+  function begin(source, includeURL = false) {
+    return write(() => {
+      const row = one(`UPDATE sources SET attempt=attempt+1, attempted=?, status='fetching', owner=?, last_error=NULL
+        WHERE id=? RETURNING attempt,url`, Date.now(), owner.acquire(), source);
+      requireState(row, 'UNKNOWN_SOURCE');
+      return { ticket: Object.freeze({ source, attempt: row.attempt }),
+        url: includeURL ? secrets.open(`url/${source}`, row.url) : undefined };
     });
   }
   function selection({ source, revision, node }) {
@@ -72,6 +110,8 @@ export function openStore(directory, key, existing = false) {
   return {
     close() {
       if (!db) return;
+      for (const job of downloads.values()) job.abort();
+      downloads.clear();
       try { owner.close(); } finally { db.close(); db = null; secrets.destroy(); }
     },
     recoverRefreshes() { return write(() => recoverRefreshes(db, directory)); },
@@ -123,35 +163,37 @@ export function openStore(directory, key, existing = false) {
       requireState(row, 'UNKNOWN_SOURCE');
       return secrets.open(`url/${id}`, row.url);
     },
-    beginRefresh(source) {
-      const row = write(() => one(`UPDATE sources SET attempt=attempt+1, attempted=?, status='fetching', owner=?, last_error=NULL
-        WHERE id=? RETURNING attempt`, Date.now(), owner.acquire(), source));
-      requireState(row, 'UNKNOWN_SOURCE');
-      return Object.freeze({ source, attempt: row.attempt });
-    },
+    beginRefresh(source) { return begin(source).ticket; },
     failRefresh(ticket) { fail(ticket, 'FETCH_FAILED'); },
-    publish(ticket, items) {
-      const { source, attempt: revision } = ticket;
-      pending(ticket);
-      let catalog;
-      try { catalog = prepareCatalog(secrets, source, revision, items); }
-      catch (error) { fail(ticket, 'INVALID_CATALOG'); throw error; }
+    async refreshSource(source, options = {}, fetcher = fetchSubscription) {
+      requireState(options && typeof options === 'object' &&
+        (options.timeoutMs === undefined || Number.isInteger(options.timeoutMs) && options.timeoutMs >= 1 && options.timeoutMs <= 60000) &&
+        (options.signal === undefined || options.signal instanceof AbortSignal) && typeof fetcher === 'function', 'INVALID_FETCH_OPTIONS');
+      const { url, ticket } = begin(source, true);
+      downloads.get(source)?.abort();
+      const job = new AbortController();
+      downloads.set(source, job);
+      const signal = options.signal ? AbortSignal.any([job.signal, options.signal]) : job.signal;
+      let bytes;
       try {
-        return write(() => {
-          pending(ticket);
-          run('INSERT INTO revisions VALUES (?,?,?)', source, revision, catalog.digest);
-          const insert = db.query('INSERT INTO nodes VALUES (?,?,?,?,?,?)');
-          for (const { id, name, protocol, payload } of catalog.rows) insert.run(source, revision, id, name, protocol, payload);
-          run("UPDATE sources SET revision=?,status='ready',owner=NULL,succeeded=?,last_error=NULL WHERE id=?", revision, Date.now(), source);
-          return revision;
-        });
+        bytes = await fetcher(url, { timeoutMs: options.timeoutMs, signal });
       } catch (error) {
-        if (error.message === 'STALE_REFRESH') throw error;
-        // The failed transaction rolled back. Never mark a newer attempt failed.
-        fail(ticket, 'STORAGE_FAILED');
-        throw new Error('STORAGE_FAILED');
+        if (!db) throw new Error('PROFILE_CLOSED');
+        const known = ['FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED', 'REDIRECT_BLOCKED',
+          'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED'];
+        const code = known.includes(error?.message) ? error.message : 'FETCH_FAILED';
+        fail(ticket, code); // A newer ticket must keep its own status.
+        throw new Error(code);
+      } finally {
+        if (downloads.get(source) === job) downloads.delete(source);
       }
+      if (!db) throw new Error('PROFILE_CLOSED');
+      return publish(ticket, () => parseSubscription(bytes));
     },
+    // P1 normalized-record fixtures and untrusted subscription bytes share
+    // the same ticket checks, atomic publication and rollback path.
+    publish(ticket, items) { return publish(ticket, () => ({ nodes: items })); },
+    publishSubscription(ticket, input) { return publish(ticket, () => parseSubscription(input)); },
     createExit(name, selected, port) {
       return write(() => {
         selection(selected);
@@ -202,15 +244,26 @@ export function openStore(directory, key, existing = false) {
       })();
     },
     view() {
-      return db.transaction(() => ({
-        sources: db.query('SELECT id,name,status,generation,attempt,revision,last_error,attempted,succeeded FROM sources ORDER BY rowid').all(),
-        nodes: db.query(`SELECT n.source,n.revision,n.id,n.name,n.protocol FROM nodes n JOIN sources s
-          ON s.id=n.source AND s.revision=n.revision ORDER BY n.rowid`).all(),
-        exits: db.query(`SELECT e.id,e.name,e.source,e.revision,e.node,e.generation,e.port,e.enabled,n.name AS nodeName,
-          NOT EXISTS(SELECT 1 FROM nodes cur WHERE cur.source=e.source AND cur.revision=s.revision AND cur.id=e.node) AS needsReview
-          FROM exits e JOIN sources s ON s.id=e.source JOIN nodes n ON n.source=e.source AND n.revision=e.revision AND n.id=e.node
-          WHERE e.retired=0 ORDER BY e.rowid`).all().map(row => ({ ...row, host: '127.0.0.1', enabled: !!row.enabled, needsReview: !!row.needsReview })),
-      }))();
+      return db.transaction(() => {
+        const nodes = db.query(`SELECT n.source,n.revision,n.id,n.name,n.protocol FROM nodes n JOIN sources s
+          ON s.id=n.source AND s.revision=n.revision ORDER BY n.rowid`).all();
+        const bySource = new Map();
+        for (const node of nodes) {
+          if (!bySource.has(node.source)) bySource.set(node.source, []);
+          bySource.get(node.source).push(node);
+        }
+        const groups = db.query(`SELECT r.* FROM revisions r JOIN sources s
+          ON s.id=r.source AND s.revision=r.revision ORDER BY r.rowid`).all()
+          .flatMap(row => readCatalog(secrets, row, bySource.get(row.source) ?? []));
+        return {
+          sources: db.query('SELECT id,name,status,generation,attempt,revision,last_error,attempted,succeeded FROM sources ORDER BY rowid').all(),
+          nodes, groups,
+          exits: db.query(`SELECT e.id,e.name,e.source,e.revision,e.node,e.generation,e.port,e.enabled,n.name AS nodeName,
+            NOT EXISTS(SELECT 1 FROM nodes cur WHERE cur.source=e.source AND cur.revision=s.revision AND cur.id=e.node) AS needsReview
+            FROM exits e JOIN sources s ON s.id=e.source JOIN nodes n ON n.source=e.source AND n.revision=e.revision AND n.id=e.node
+            WHERE e.retired=0 ORDER BY e.rowid`).all().map(row => ({ ...row, host: '127.0.0.1', enabled: !!row.enabled, needsReview: !!row.needsReview })),
+        };
+      })();
     },
   };
 }

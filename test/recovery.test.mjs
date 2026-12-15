@@ -70,7 +70,7 @@ test('unconfirmed key creation keeps the reference and never retries writes on o
     create(ref,key) { keys.set(ref,key.toString('base64url')); throw new Error(url); },
   }),/KEY_CREATE_UNCONFIRMED/);
   await assert.rejects(create(),/PROFILE_EXISTS/);
-  assert.deepEqual((await open()).view(),{sources:[],nodes:[],exits:[]});
+  assert.deepEqual((await open()).view(),{sources:[],nodes:[],groups:[],exits:[]});
   assert.equal(keys.size,1);
 });
 
@@ -142,14 +142,14 @@ test('v1 upgrade rolls back DDL on failure then retains old exits and cancels le
   const {create,raw,open} = fixture(t); const store = await create();
   const {source,id,material,publish} = catalog(store); publish('next'); store.beginRefresh(source); store.close();
   const db = raw();
-  db.exec('ALTER TABLE sources DROP COLUMN owner; PRAGMA user_version=1'); // index collision forces rollback
+  db.exec('ALTER TABLE sources DROP COLUMN owner; ALTER TABLE revisions DROP COLUMN metadata; PRAGMA user_version=1'); // index collision forces rollback
   await assert.rejects(open(),/already exists/);
   assert.equal(db.query('PRAGMA user_version').get().user_version,1);
   assert.ok(!db.query('PRAGMA table_info(sources)').all().some(r=>r.name==='owner'));
   assert.equal(db.query('SELECT status FROM sources').get().status,'fetching');
   db.exec('DROP INDEX exits_snapshot');
   const copy = await open();
-  assert.equal(db.query('PRAGMA user_version').get().user_version,2);
+  assert.equal(db.query('PRAGMA user_version').get().user_version,3);
   assert.deepEqual(copy.material(id,1),material);
   assert.equal(copy.view().sources[0].last_error,'INTERRUPTED');
   assert.equal(copy.view().sources[0].revision,2);

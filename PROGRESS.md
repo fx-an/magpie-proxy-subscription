@@ -71,3 +71,51 @@ bash test/manifest.sh
 
 - 按用户要求，将 P1 两批实现、测试与文档一并提交，连同 P0-G/H 的 `1198879` 推送到 `origin/main`。目录迁移前先核对远端分支与本地 HEAD。
 - 新的本地工作目录约定为 `~/Project/magpie-proxy-subscription`。`.cache/`、`.tools/`、`runtime/` 等本地文件随目录保留，不纳入提交。迁移核验记录保存在本机 `runtime/project-move.log`。
+
+### 2026-12-15 · P2 第一批 · 离线订阅解析与分组校验
+
+- 基于 `4c3d45b` 开始，原 27 项测试通过。新增[解析器](plugin/src/subscription.mjs)和[版本目录校验](plugin/src/catalog.mjs)，从 `publishSubscription` 进入已有刷新事务。仅使用合成输入和临时配置。具体字段、限制及返回值见[离线订阅导入](docs/v0.1.0-plan.md#离线订阅导入)。
+- Bun 1.4.2 内置 YAML 在重复键样例中保留了后一个值。项目固定 `yaml@2.9.1` 并保留 npm 锁文件，在语法树转换前拒绝重复键、标签和别名。支持 YAML、JSON、URI 列表及其标准 Base64 包装。节点暂限 HTTP、SOCKS5，分组暂限 `select`。
+- schema v3 将组图和解析器版本加密存入相应目录。备份和恢复会校验历史组图。用 `git archive 4c3d45b plugin` 导出的旧代码生成 v2 原库和备份，分别通过直接升级和恢复副本验证，刷新后原出口材料均未改变。
+- 负例覆盖循环、歧义、无效凭据、重复身份、额外配置、过期请求、事务失败及密文调换。另测多来源隔离、5000 节点和 256 层组链。错误不回显输入，普通视图不返回连接参数。
+
+| 验证范围 | 结果 | 日志位于 `runtime/` |
+| --- | --- | --- |
+| P1 与 P2 联合测试 | 连续三轮，每轮 41/41 | `p2-offline-final-1.log` 至 `p2-offline-final-3.log` |
+| 独立目录按锁文件离线安装依赖后复跑 | 14/14 | `p2-clean.log` |
+| 上一提交的原库和备份升级 | 两条路径通过 | `p2-compat.log` |
+| 固定 Magpie 源码清单识别 | 1/1 | `p2-manifest.log` |
+| P0 控制与租约 | 沙箱内 14 项回环监听失败，放行后 23/23 | `p2-runtime.log`、`p2-runtime-retry.log` |
+
+从仓库根目录复跑。第一条命令仅在需要准备项目依赖时执行，最后一条需要允许临时回环监听。
+
+```sh
+npm ci --prefix plugin --ignore-scripts --no-audit --no-fund
+BUN_INSTALL_AUTO=disable .tools/bun-1.4.2/bun test ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs
+bash test/manifest.sh
+.tools/bun-1.4.2/bun test ./spikes/p0/runtime/control.test.mjs ./spikes/p0/runtime/lease.test.mjs
+```
+
+**下一步**用本地假服务接入显式抓取，先验证体积上限、超时、重定向每一跳的目的地限制、错误脱敏和慢请求过期。尚未接入真实订阅、分组出口、托管内核或账号写入。没有安装到日常 Magpie 或发布。
+
+### 2026-12-16 · P2 第二批 · 显式订阅抓取
+
+- 新增[受限抓取器](plugin/src/fetch.mjs)，接入 `store.refreshSource`。读取订阅地址与签发票据共用一个事务。网络等待不持有数据库写锁，成功复用既有解析及发布事务。失败、过期结果和来源编辑均保留现有快照。
+- 本地探针发现 Bun 1.4.2 的 `fetch` 在传入 `proxy: false`、空值等选项时仍使用环境代理。改用本机验证过的 `node:https` 接口。正式测试在独立子进程设置 HTTP、HTTPS 和 ALL_PROXY 变量，代理服务收到零请求，本地 HTTPS 目标收到一次请求。
+- 每一跳重新检查 DNS 结果，再固定已检查地址连接。保留原域名的 Host、SNI 及证书校验。首批支持 HTTPS 域名来源、最多三次同源重定向、4 MiB 正文、16 KiB 响应头和默认 15 秒总超时。拒绝混合 DNS、特殊地址、跨源跳转和压缩响应。详细范围见[显式订阅抓取](docs/v0.1.0-plan.md#显式订阅抓取)。
+- 首轮 14 项中，超限流销毁连接时的中断事件抢先返回通用错误。改为先保存确定的失败结果，再销毁响应，避免覆盖 `RESPONSE_TOO_LARGE`。随后补齐环境代理、截断、头部超限、源编辑删除、事务原子性与选项校验，共 19 项抓取测试。
+
+| 验证范围 | 结果 | 日志位于 `runtime/` |
+| --- | --- | --- |
+| P1、P2 和 P0 控制及租约联合回归 | 83/83，0 失败 | `p2-fetch-final.log` |
+| 固定 Magpie 源码清单识别 | 1/1 | `p2-fetch-manifest.log` |
+| 抓取首轮诊断 | 沙箱内监听失败。放行监听后 13/14，修正流销毁错误后 17/17，最终扩展至 19 项 | `p2-fetch-first.log`、`p2-fetch-local.log`、`p2-fetch-verified.log` |
+
+抓取测试仅监听临时 127.0.0.1 端口，通过受信后台注入将合成地址映射到该服务。证书在临时目录生成，只作为测试请求的 CA。DNS、公私网拒绝、TLS 域名错误及不受信证书、重定向、流量上限、超时、取消和并发过期均有覆盖。
+
+```sh
+BUN_INSTALL_AUTO=disable .tools/bun-1.4.2/bun test ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs ./test/fetch.test.mjs ./spikes/p0/runtime/control.test.mjs ./spikes/p0/runtime/lease.test.mjs
+bash test/manifest.sh
+```
+
+尚未接入定时刷新、私网或 HTTP 来源授权、分组出口和托管内核。生产路径当前只尝试第一个已检查的 DNS 地址，未做多地址重试。真实订阅及真实 DNS 的端到端链路未验证。本批未操作真实账号、日常 Magpie、系统代理或系统信任，未提交或推送。

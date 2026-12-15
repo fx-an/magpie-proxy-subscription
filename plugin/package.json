@@ -1,0 +1,8 @@
+{
+  "name": "magpie-proxy-subscription",
+  "version": "0.1.0-dev.1",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "magpie": { "page": { "title": "代理订阅", "file": "page/index.html" } }
+}

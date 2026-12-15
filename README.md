@@ -6,13 +6,15 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 ## Status / 当前状态
 
+**v0.1.0 已完成 P1 两批隔离开发。** 目录、快照、迁移和加密备份恢复已通过本地回归。系统钥匙串仅用替身验证。 [本地进度](PROGRESS.md) · [实施计划](docs/v0.1.0-plan.md)
+
 **P0-A through P0-H cover native bootstrap, core lifecycle, synthetic account edits and recovery after interrupted writes. Production writes remain unverified. No usable plugin release is available yet.**
 
 P0-G 已在六组合成配置中验证改绑后恢复原代理。P0-H 验证了插件写锁与中断核对，管理接口联合回归每轮 170 个用例，连续三轮通过。正式管理 API 的最小保存与并发写入风险已复现，尚不能开放真实账号写入。当前没有可用插件，也没有经过验证的安装命令；实验代码不应安装到日常使用的 Magpie 中。
 
 This is an independent project, not an official Magpie product. No affiliation or endorsement is implied.
 
-Requirements and confirmed decisions: [docs/requirements.md](docs/requirements.md). The revised design direction is approved for isolated P0 experiments, not unrestricted implementation or release.
+Requirements and confirmed decisions: [docs/requirements.md](docs/requirements.md). P1 is approved for local development. Installation and release require separate approval.
 
 - [Domain model / 领域模型](docs/domain-model.md)
 - [First-release design proposal / 首版设计提案](docs/design.md)
@@ -41,9 +43,9 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 - Lossless binding requests using only public Management API data, and an honest external-concurrency contract.
 - Real Magpie page authorization bootstrap, cross-process ownership and restart recovery.
 - The approved managed-core direction still needs an installer, integrity checks, platform tests and license review.
-- Subscription refresh, stable identities, immutable snapshots and failure behavior need implementation and verification.
+- P1 stores normalized node revisions and frozen snapshots. Network fetching, format parsing, groups and live switching remain pending.
 
-Current code is throwaway P0 evidence only. Product implementation remains behind the unresolved feasibility gates and a detailed implementation plan.
+The experiments under `spikes/` are throwaway P0 evidence. P1 development is underway in `plugin/`. Live account writes, installation and release remain gated.
 
 ## Security / 安全
 

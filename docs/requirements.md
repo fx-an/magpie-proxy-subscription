@@ -1,6 +1,6 @@
 # Requirements and decisions
 
-Status: **design direction approved for isolated P0 validation on 2026-12-14; production implementation/release gates remain open**.
+Status: **design direction approved for isolated P0 validation on 2026-12-14; P1 development approved on 2026-12-15, live writes and release remain gated**.
 
 ## Confirmed by the project owner
 
@@ -19,6 +19,7 @@ Status: **design direction approved for isolated P0 validation on 2026-12-14; pr
 13. Asked which account types the first release should bind, the owner expects all types (“应该所有类型都可以把”), not a Codex-only product. Record this as the intended type-agnostic outcome, not permission to ignore preservation rules, claim unvalidated coverage or allow Claude client-environment side effects. Whether a release with restricted write coverage would be acceptable remains unconfirmed; existing official entry points must first be audited and any real gap explained.
 14. On 2026-12-15 the owner accepted stock Magpie synchronizing the managed Claude Code proxy environment, including removal of managed variables on final unbind. Disclose the effect. This does not authorize direct client-file edits, changing isolation mode or writes to a live profile.
 15. On 2026-12-15 the owner accepted a shared cross-process plugin write lock, fresh configuration checks before and after saving, and a warning to avoid editing the same provider elsewhere. The stock API still permits external lost updates. Unknown outcomes must never trigger automatic retries or rollbacks.
+16. On 2026-12-15 the owner approved local P0-G/H commits, the v0.1.0 implementation plan and starting P1, with progress recorded in local files.
 
 Upstream use case: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
@@ -65,4 +66,4 @@ This project adds network proxy management. It must not imply that choosing an e
 
 ## Approval gate
 
-The project owner approved the revised design direction and P0 experiments, not an unrestricted production implementation. The P0 findings must be resolved before opening real binding writes. Any changed product guarantees need review; publishing a usable release, an npm package, or installing it into the owner's live Magpie profile requires a separate explicit decision. P0 must not silently fall back to manual association or direct configuration-file writes.
+The project owner approved P0 experiments and starting P1 local development. The P0 findings must be resolved before opening real binding writes. Any changed product guarantees need review; publishing a usable release, an npm package, or installing it into the owner's live Magpie profile requires a separate explicit decision. P0 must not silently fall back to manual association or direct configuration-file writes.

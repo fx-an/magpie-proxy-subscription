@@ -17,3 +17,10 @@ data/
 *.key
 *.pem
 *.log
+
+# Managed profiles and encrypted snapshots
+profile.sqlite*
+key.ref
+refresh-*.lock
+*.mps
+*.mps.partial

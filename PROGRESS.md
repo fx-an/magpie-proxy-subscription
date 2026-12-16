@@ -232,3 +232,9 @@ bash test/manifest.sh
 - Windows CI 增加导入器单元测试。双进程夹具使用 90 秒进程上限及 120 秒测试上限，保留原有争用和旧预览拒绝断言。
 - 本机导入单元测试 13/13，联合回归 137/137，固定宿主清单测试 1/1。六份真实官方归档均通过产品导入，本机选择的内核额外通过离线配置校验。日志为 `runtime/core-import-review-unit.log`、`runtime/core-import-review-full.log`、`runtime/core-import-review-manifest.log` 和 `runtime/core-import-review-official.log`。
 - 本轮将离线导入实现、测试、CI 入口及说明作为同一批提交推送，随后独立核对六平台结果。尚未接入页面、真实宿主安装、出口监听或代理转发，未操作真实订阅或账号。
+
+#### 离线导入原生验证完成
+
+实现和测试已提交为 `61d5567` 并推送至 `origin/main`。[本轮 CI](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/49697528496)六项任务全部成功。四个 macOS/Linux 任务各通过 114 项测试，两个 Windows 任务各通过 21 项测试，均包含 13 项导入器测试。六个平台都通过产品入口导入自己的官方归档，在临时注册表显式选择后再通过四组离线配置校验。完整日志保存在 `runtime/core-import-ci-all.log`，最终任务状态保存在 `runtime/core-import-ci-result.json`。
+
+本轮完成后台离线导入与选择，不自动获取、不启动真实出口。后续运行器仍需实现并验证进程所有权、端口持有、失败清理和退出恢复，再接宿主与页面。当前正式内核版本仍只有 v1.19.35，磁盘写满与物理断电、真实凭据服务、宿主安装映射和代理转发均未验收。

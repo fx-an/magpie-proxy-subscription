@@ -8,19 +8,20 @@ const platforms = new Set(['darwin','linux','win32']);
 const aclScript = `
 $ErrorActionPreference='Stop'
 try {
-  $item=Get-Item -LiteralPath $env:MPS_PRIVATE_PATH -Force
-  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'reparse' }
+  $attributes=[IO.File]::GetAttributes($env:MPS_PRIVATE_PATH)
+  $directory=[IO.Directory]::Exists($env:MPS_PRIVATE_PATH)
+  if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'reparse' }
   $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
   if ($env:MPS_PROTECT_DIRECTORY -eq '1') {
-    if (-not $item.PSIsContainer) { throw 'directory' }
+    if (-not $directory) { throw 'directory' }
     $security=[Security.AccessControl.DirectorySecurity]::new()
     $security.SetOwner($sid)
     $security.SetAccessRuleProtection($true,$false)
     $rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::FullControl,[Security.AccessControl.InheritanceFlags]3,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow)
     $security.AddAccessRule($rule)
-    Set-Acl -LiteralPath $env:MPS_PRIVATE_PATH -AclObject $security
+    [IO.Directory]::SetAccessControl($env:MPS_PRIVATE_PATH,$security)
   }
-  $acl=Get-Acl -LiteralPath $env:MPS_PRIVATE_PATH
+  $acl=if ($directory) { [IO.Directory]::GetAccessControl($env:MPS_PRIVATE_PATH) } else { [IO.File]::GetAccessControl($env:MPS_PRIVATE_PATH) }
   if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @($sid.Value,'S-1-5-18','S-1-5-32-544')) { throw 'owner' }
   $ownerRule=$false
   foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
@@ -28,7 +29,7 @@ try {
       if ($rule.IdentityReference.Value -notin @($sid.Value,'S-1-5-18','S-1-5-32-544')) { throw 'public' }
       if ($rule.IdentityReference.Value -eq $sid.Value -and
           ($rule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::FullControl) -eq [Security.AccessControl.FileSystemRights]::FullControl) {
-        if (-not $item.PSIsContainer -or ($rule.InheritanceFlags -band 3) -eq 3) { $ownerRule=$true }
+        if (-not $directory -or ($rule.InheritanceFlags -band 3) -eq 3) { $ownerRule=$true }
       }
     }
   }

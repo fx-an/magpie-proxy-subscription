@@ -39,6 +39,9 @@ jobs:
         if: matrix.platform == 'win32'
         shell: powershell
         run: ./test/windows-acl-probe.ps1
+      - name: Bun Windows ACL invocation regression probe
+        if: matrix.platform == 'win32'
+        run: bun test/windows-acl-probe.mjs
       - name: Windows ACL, profile, owner lock and schedule tests
         run: bun test ./test/platform.test.mjs
         if: matrix.platform == 'win32'

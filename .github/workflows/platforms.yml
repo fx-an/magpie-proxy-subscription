@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, bun_asset: bun-darwin-aarch64.zip, platform: darwin, arch: arm64 }
+          - { runner: macos-26, bun_asset: bun-darwin-aarch64.zip, platform: darwin, arch: arm64 }
           - { runner: macos-15-intel, bun_asset: bun-darwin-x64-baseline.zip, platform: darwin, arch: x64 }
           - { runner: ubuntu-24.04, bun_asset: bun-linux-x64-baseline.zip, platform: linux, arch: x64 }
           - { runner: ubuntu-24.04-arm, bun_asset: bun-linux-aarch64.zip, platform: linux, arch: arm64 }

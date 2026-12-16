@@ -35,6 +35,10 @@ jobs:
       - name: Cross-platform profile, owner lock and schedule tests
         run: bun test ./test/platform.test.mjs ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs ./test/fetch.test.mjs ./test/scheduler.test.mjs ./test/core-config.test.mjs
         if: matrix.platform != 'win32'
+      - name: Windows ACL script regression probe
+        if: matrix.platform == 'win32'
+        shell: powershell
+        run: ./test/windows-acl-probe.ps1
       - name: Windows ACL, profile, owner lock and schedule tests
         run: bun test ./test/platform.test.mjs
         if: matrix.platform == 'win32'

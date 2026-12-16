@@ -40,4 +40,5 @@ try {
  const {executable:binary}=registry.resolveActive();
  process.stdout.write(`native ${release.platform}/${release.arch} archive and executable verified\n`);
  execFileSync(process.execPath,[fileURLToPath(new URL('./core-offline.mjs',import.meta.url)),binary],{stdio:'inherit',timeout:90000});
+ execFileSync(process.execPath,[fileURLToPath(new URL('./core-runtime-native.mjs',import.meta.url)),root],{stdio:'inherit',timeout:90000});
 } finally {registry?.close();rmSync(root,{recursive:true,force:true});}

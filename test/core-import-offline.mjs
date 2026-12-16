@@ -1,9 +1,11 @@
 // Explicit local integration using already cached official archives only.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {temporaryPrivateDirectory} from '../plugin/src/filesystem.mjs';
 import {coreReleases,coreRelease} from '../plugin/src/core-releases.mjs';
 import {openCoreRegistry} from '../plugin/src/core-install.mjs';
@@ -29,4 +31,5 @@ try {
  const plan=buildCoreConfig('http',JSON.stringify({server:'proxy.invalid',port:80}),{port:31118,auth:randomBytes(32).toString('base64url')});
  assert.equal((await checkCoreConfig(plan,{executable:active.executable,directory:root})).valid,true);
  process.stdout.write('6/6 official imports passed; active native core passed offline configuration check\n');
+ execFileSync(process.execPath,[fileURLToPath(new URL('./core-runtime-native.mjs',import.meta.url)),root],{stdio:'inherit',timeout:90000});
 }finally{store?.close();rmSync(root,{recursive:true,force:true});}

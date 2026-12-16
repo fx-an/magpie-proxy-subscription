@@ -31,3 +31,7 @@ refresh-*.owner.sqlite*
 # Managed offline core registry
 core-registry.sqlite*
 core-import-*/
+
+# Backend runtime ownership and private work directories
+runtime.owner/
+core-runtime-*/

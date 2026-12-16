@@ -1,0 +1,50 @@
+// Explicit bounded native lifecycle test. Uses an existing imported core and
+// synthetic profiles. No SOCKS CONNECT or external destination is requested.
+import assert from 'node:assert/strict';
+import { createConnection, createServer } from 'node:net';
+import { readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { coreBackend, openProfile } from '../plugin/index.mjs';
+import { temporaryPrivateDirectory, createPrivateDirectory } from '../plugin/src/filesystem.mjs';
+const [registryDirectory] = process.argv.slice(2);
+if (!registryDirectory) throw new Error('EXPECTED_IMPORTED_CORE_REGISTRY');
+const { openCoreRegistry, openExitRuntime } = await coreBackend();
+const root = temporaryPrivateDirectory(tmpdir(), 'runtime-native-'), directory = join(root, 'runtime');
+createPrivateDirectory(directory);
+let registry, store, runtime;
+async function reserve(port = 0) {
+  const server = createServer();
+  await new Promise((yes, no) => { server.once('error', no); server.listen(port, '127.0.0.1', yes); });
+  return server;
+}
+try {
+  registry = openCoreRegistry(resolve(registryDirectory));
+  registry.resolveActive();
+  store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(23));
+  const source = store.addSource('Synthetic', 'https://example.invalid/list');
+  store.publishSubscription(store.beginRefresh(source), 'socks5://192.0.2.1:1080#Synthetic');
+  const node = store.view().nodes[0], reservation = await reserve(), port = reservation.address().port;
+  await new Promise(yes => reservation.close(yes));
+  const id = store.createExit('Synthetic runtime', { source, revision: node.revision, node: node.id }, port);
+  store.setEnabled(id, 1, true);
+  runtime = openExitRuntime({ directory, store, registry });
+  assert.deepEqual(runtime.status(), []); assert.deepEqual(readdirSync(directory), []);
+  for (let i = 0; i < 2; i++) {
+    const running = await runtime.start(id, 2); assert.equal(running.state, 'running');
+    assert.equal(running.ingress, 'rejecting');
+    const socket = createConnection({ host: '127.0.0.1', port });
+    socket.on('error', () => {}); let bytes = 0;
+    socket.setTimeout(2000, () => socket.destroy());
+    socket.on('data', data => bytes += data.length);
+    await new Promise(yes => socket.once('close', yes)); assert.equal(bytes, 0);
+    assert.equal((await runtime.stop(id, 2)).state, 'stopped');
+    assert.equal(readdirSync(directory).filter(name => name.startsWith('core-runtime-')).length, 0);
+    await assert.rejects(reserve(port), error => error.code === 'EADDRINUSE');
+  }
+  await runtime.close(); assert.deepEqual(readdirSync(directory), []);
+  const available = await reserve(port); await new Promise(yes => available.close(yes));
+  process.stdout.write(`native ${process.platform}/${process.arch} runtime: two authenticated starts, rejecting ingress, stop and close passed\n`);
+} finally {
+  await runtime?.close(); registry?.close(); store?.close(); rmSync(root, { recursive: true, force: true });
+}

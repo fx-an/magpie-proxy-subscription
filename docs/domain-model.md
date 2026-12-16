@@ -61,7 +61,7 @@ Magpie 账号代理设置 --指向--> Exit 的回环入口
 
 - 订阅：`idle → fetching → validating → ready`；失败为 `error`，但最后成功目录可继续存在。
 - 内核安装：`absent → acquiring → verifying → installed`；失败版本不能成为 active。
-- 出口：期望状态 `enabled/disabled`；运行状态 `stopped/starting/running/error`，独立记录 `needsReview`。
+- 出口：期望状态 `enabled/disabled`；运行状态 `stopped/starting/running/stopping/error`，独立记录 `needsReview`。
 - 检测：`idle/running/succeeded/failed/cancelled`，结果绑定快照摘要而非只有节点名。
 - 账号关联候选：`draft/applying/configObserved/conflict/error/unknown`；非健康公开快照读回符合预期时只显示“配置已核对”，不称为真实流量已应用。健康与 CLI 路由另记；重启或授权撤销后不能沿用过期成功状态。
 - 每出口启动 single-flight；订阅刷新使用版本比较提交，旧请求不能覆盖后发请求；慢 I/O 不持有全局状态锁。

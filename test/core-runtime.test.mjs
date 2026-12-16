@@ -1,0 +1,244 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createConnection, createServer } from 'node:net';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { once } from 'node:events';
+import initialize, { coreBackend, openProfile } from '../plugin/index.mjs';
+import { coreRuntime } from '../plugin/src/core-runtime.mjs';
+import { requireGeneratedConfig } from '../plugin/src/core-config.mjs';
+import { acquireRuntimeOwner } from '../plugin/src/runtime-owner.mjs';
+import { createPrivateDirectory, temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const usedPorts = new Set();
+async function until(predicate) {
+  const end = Date.now() + 10000;
+  while (!predicate()) { if (Date.now() > end) throw new Error('TEST_WAIT_TIMEOUT'); await wait(25); }
+}
+async function freePort() {
+  while (true) {
+    const server = createServer(); server.listen(0, '127.0.0.1'); await once(server, 'listening');
+    const port = server.address().port; await new Promise(resolve => server.close(resolve));
+    if (!usedPorts.has(port)) { usedPorts.add(port); return port; }
+  }
+}
+async function occupied(port) {
+  const server = createServer();
+  try {
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
+    await new Promise(resolve => server.close(resolve)); return false;
+  } catch (error) { if (error.code === 'EADDRINUSE') return true; throw error; }
+}
+async function rejected(port) {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port }); let bytes = 0;
+    socket.setTimeout(2000, () => { socket.destroy(); reject(new Error('TEST_SOCKET_TIMEOUT')); });
+    socket.on('data', chunk => bytes += chunk.length);
+    socket.on('error', error => { if (error.code !== 'ECONNRESET') reject(error); });
+    socket.once('connect', () => socket.write('GET http://never.invalid/ HTTP/1.1\r\nHost: never.invalid\r\n\r\n'));
+    socket.once('close', () => resolve(bytes === 0));
+  });
+}
+async function fixture(t, { mode = 'ok', check, startupMs = 10000 } = {}) {
+  const root = temporaryPrivateDirectory(tmpdir(), 'core-runtime-test-'), directory = join(root, 'runtime');
+  createPrivateDirectory(directory);
+  const store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(11));
+  const source = store.addSource('Synthetic', 'https://example.invalid/list');
+  store.publishSubscription(store.beginRefresh(source), 'http://synthetic:synthetic-node-secret@proxy.invalid:80#Synthetic');
+  const node = store.view().nodes[0], port = await freePort();
+  const id = store.createExit('Synthetic exit', { source, revision: node.revision, node: node.id }, port);
+  store.setEnabled(id, 1, true);
+  const children = [], launches = [], configs = [], runtimes = [];
+  const open = () => {
+    const runtime = coreRuntime({
+      startupMs,
+      check: check ?? (async plan => { requireGeneratedConfig(plan); return { valid: true }; }),
+      launch(binary, args, options) {
+        assert.equal(binary, process.execPath);
+        launches.push(options); configs.push(JSON.parse(readFileSync(args[3], 'utf8')));
+        const child = spawn(binary, [fileURLToPath(new URL('./core-runtime-fake.mjs', import.meta.url)), mode, ...args], options);
+        children.push(child); return child;
+      },
+    })({ directory, store, registry: { resolveActive: () => ({ executable: process.execPath }) } });
+    runtimes.push(runtime); return runtime;
+  };
+  t.after(async () => {
+    for (const runtime of runtimes) await runtime.close().catch(() => {});
+    store.close(); rmSync(root, { recursive: true, force: true });
+  });
+  return { root, directory, store, id, port, children, launches, configs, open };
+}
+
+test('loading and opening a runtime acquires no lease and starts no listener', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  assert.deepEqual(await initialize(), {});
+  assert.equal(typeof (await coreBackend()).openExitRuntime, 'function');
+  const runtime = f.open(); assert.deepEqual(runtime.status(), []);
+  assert.deepEqual(readdirSync(f.directory), []); assert.equal(await occupied(f.port), false);
+  assert.equal(f.children.length, 0);
+  await runtime.close(); await assert.rejects(runtime.start(f.id, 2), /RUNTIME_CLOSED/);
+});
+
+test('stale and disabled exits fail before any runtime ownership or process creation', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  await assert.rejects(runtime.start(f.id, 1), /STALE_EXIT/);
+  f.store.setEnabled(f.id, 2, false);
+  await assert.rejects(runtime.start(f.id, 3), /EXIT_DISABLED/);
+  assert.deepEqual(readdirSync(f.directory), []); assert.equal(f.children.length, 0);
+});
+
+test('start is single-flight, stop retains a rejecting port and close releases it', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  const first = runtime.start(f.id, 2); assert.equal(runtime.start(f.id, 2), first);
+  const status = await first;
+  assert.deepEqual(status, { exit: f.id, generation: 2, state: 'running', last_error: null, ingress: 'rejecting' });
+  assert.equal(f.children.length, 1); assert.equal(await rejected(f.port), true);
+  await assert.rejects(runtime.stop(f.id, 1), /STALE_EXIT/);
+  const child = f.children[0];
+  assert.equal((await runtime.stop(f.id, 2)).state, 'stopped');
+  assert.ok(child.exitCode !== null || child.signalCode !== null);
+  assert.equal(await occupied(f.port), true); assert.equal(await rejected(f.port), true);
+  assert.equal(readdirSync(f.directory).filter(x => x.startsWith('core-runtime-')).length, 0);
+  assert.equal((await runtime.start(f.id, 2)).state, 'running'); assert.equal(f.children.length, 2);
+  await runtime.close(); assert.equal(await occupied(f.port), false);
+  assert.deepEqual(readdirSync(f.directory), []);
+});
+
+test('an occupied stable port never starts or terminates an unrelated listener', { timeout: 120000 }, async t => {
+  const f = await fixture(t), blocker = createServer(socket => socket.end('unrelated'));
+  blocker.listen(f.port, '127.0.0.1'); await once(blocker, 'listening');
+  t.after(() => new Promise(resolve => blocker.close(resolve)));
+  const runtime = f.open();
+  await assert.rejects(runtime.start(f.id, 2), /^Error: PORT_IN_USE$/);
+  assert.equal(f.children.length, 0); assert.equal(blocker.listening, true);
+  await runtime.close(); assert.equal(blocker.listening, true);
+});
+
+test('failed configuration checks return fixed errors and never launch a core', { timeout: 120000 }, async t => {
+  const f = await fixture(t, { check: async () => { throw new Error('synthetic-node-secret private path'); } });
+  const runtime = f.open();
+  await assert.rejects(runtime.start(f.id, 2), /^Error: RUNTIME_START_FAILED$/);
+  assert.equal(f.children.length, 0);
+  assert.equal(JSON.stringify(runtime.status()).includes('synthetic-node-secret'), false);
+  assert.equal(await occupied(f.port), true);
+});
+
+for (const mode of ['silent', 'wrong-auth', 'exit', 'flood']) {
+  test(`a ${mode} core cannot become ready and its owned process is reaped`, { timeout: 120000 }, async t => {
+    const f = await fixture(t, { mode, startupMs: process.platform === 'win32' ? 10000 : 1500 }), runtime = f.open();
+    await assert.rejects(runtime.start(f.id, 2), /^Error: RUNTIME_(START_TIMEOUT|START_FAILED|OUTPUT_LIMIT)$/);
+    assert.equal(runtime.status()[0].state, 'error');
+    assert.equal(f.children.length, 1);
+    assert.ok(f.children.every(child => child.exitCode !== null || child.signalCode !== null));
+    assert.equal(readdirSync(f.directory).filter(x => x.startsWith('core-runtime-')).length, 0);
+    assert.equal(JSON.stringify(runtime.status()).includes('synthetic-private-diagnostic'), false);
+  });
+}
+
+test('a changed exit during startup cannot publish a stale running instance', { timeout: 120000 }, async t => {
+  let release, checked;
+  const checking = new Promise(resolve => checked = resolve);
+  const f = await fixture(t, { check: async () => { checked(); await new Promise(resolve => release = resolve); } });
+  const runtime = f.open(), start = runtime.start(f.id, 2); await checking;
+  f.store.setEnabled(f.id, 2, false); release();
+  await assert.rejects(start, /STALE_EXIT/); assert.equal(f.children.length, 0);
+});
+
+test('a later disable or core exit stops the instance and keeps ingress rejecting', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  await runtime.start(f.id, 2); f.store.setEnabled(f.id, 2, false);
+  await until(() => runtime.status()[0].state === 'error');
+  assert.equal(runtime.status()[0].last_error, 'STALE_EXIT');
+  assert.equal(await rejected(f.port), true);
+  f.store.setEnabled(f.id, 3, true); await runtime.start(f.id, 4);
+  f.children.at(-1).kill('SIGKILL');
+  await until(() => runtime.status()[0].state === 'error');
+  assert.equal(runtime.status()[0].last_error, 'RUNTIME_EXITED');
+  assert.equal(await rejected(f.port), true);
+});
+
+test('another controller is refused until the original owner fully closes', { timeout: 120000 }, async t => {
+  const f = await fixture(t), first = f.open(), second = f.open();
+  await first.start(f.id, 2);
+  await assert.rejects(second.start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
+  await first.stop(f.id, 2);
+  await assert.rejects(second.start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
+  await first.close(); assert.equal((await second.start(f.id, 2)).state, 'running');
+});
+
+test('runtime environment, configuration and status keep secrets inside the backend', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  await runtime.start(f.id, 2);
+  const options = f.launches[0], config = f.configs[0];
+  assert.equal(options.detached, false);
+  assert.deepEqual(Object.keys(options.env).sort(), (process.platform === 'win32'
+    ? ['HOME', 'USERPROFILE', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'SystemRoot', 'TEMP', 'TMP']
+    : ['HOME', 'USERPROFILE', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME']).sort());
+  assert.equal(config['bind-address'], '127.0.0.1'); assert.deepEqual(config.rules, ['MATCH,selected']);
+  assert.notEqual(config.authentication[0], `magpie:${f.store.material(f.id, 2).auth}`);
+  const status = JSON.stringify(runtime.status());
+  for (const secret of ['synthetic-node-secret', config.authentication[0], options.cwd, f.children[0].pid.toString()])
+    assert.equal(status.includes(secret), false);
+});
+
+test('unexpected lease contents are preserved and never recursively deleted', { timeout: 120000 }, async t => {
+  const f = await fixture(t), owner = acquireRuntimeOwner(f.directory);
+  writeFileSync(join(f.directory, 'runtime.owner', 'unknown'), 'preserve me', { mode: 0o600 });
+  assert.throws(() => owner.release(), /RUNTIME_OWNERSHIP_LOST/);
+  assert.equal(existsSync(join(f.directory, 'runtime.owner', 'owner.json')), true);
+  assert.equal(readFileSync(join(f.directory, 'runtime.owner', 'unknown'), 'utf8'), 'preserve me');
+  await assert.rejects(f.open().start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
+});
+
+test('an independent owner blocks startup both while alive and after a crash', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  const worker = spawn(process.execPath, [fileURLToPath(new URL('./runtime-owner-worker.mjs', import.meta.url)), f.directory],
+    { env: { ...process.env, BUN_INSTALL_AUTO: 'disable' }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
+  const done = new Promise(resolve => worker.once('close', resolve));
+  t.after(async () => { if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL'); await done; });
+  const [output] = await Promise.race([once(worker.stdout, 'data'), done.then(() => { throw new Error('EARLY_OWNER_EXIT'); })]);
+  assert.equal(output.toString(), 'ready\n');
+  const record = join(f.directory, 'runtime.owner', 'owner.json'), before = readFileSync(record);
+  const runtime = f.open();
+  await assert.rejects(runtime.start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
+  worker.kill('SIGKILL'); await done;
+  await assert.rejects(runtime.start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
+  assert.deepEqual(readFileSync(record), before); assert.equal(f.children.length, 0);
+});
+
+test('five exits use independent children and one selected executable', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open(), ids = [f.id], node = f.store.view().nodes[0];
+  for (let i = 1; i < 5; i++) {
+    const id = f.store.createExit(`Synthetic ${i}`, { source: node.source, revision: node.revision, node: node.id }, await freePort());
+    f.store.setEnabled(id, 1, true); ids.push(id);
+  }
+  await Promise.all(ids.map(id => runtime.start(id, 2)));
+  assert.equal(f.children.length, 5); assert.equal(new Set(f.children.map(child => child.pid)).size, 5);
+  assert.equal(new Set(f.configs.map(config => config.authentication[0])).size, 5);
+  assert.equal(new Set(f.configs.map(config => config['mixed-port'])).size, 5);
+  assert.ok(runtime.status().every(status => status.state === 'running'));
+  await runtime.stop(ids[0], 2);
+  assert.equal(runtime.status().filter(status => status.state === 'running').length, 4);
+});
+
+test('stop escalates only its own unresponsive child and close is idempotent', { timeout: 120000 }, async t => {
+  const f = await fixture(t, { mode: 'ignore-term' }), runtime = f.open();
+  await runtime.start(f.id, 2);
+  await runtime.stop(f.id, 2);
+  assert.ok(f.children[0].exitCode !== null || f.children[0].signalCode !== null);
+  const first = runtime.close(); assert.equal(runtime.close(), first); await first;
+  assert.equal(await occupied(f.port), false);
+});
+
+test('closing during startup cancels publication and cleans its temporary state', { timeout: 120000 }, async t => {
+  const f = await fixture(t, { mode: 'silent' }), runtime = f.open();
+  const start = runtime.start(f.id, 2);
+  const outcome = assert.rejects(start, /RUNTIME_STOPPED/);
+  await until(() => f.children.length === 1);
+  await runtime.close(); await outcome;
+  assert.deepEqual(readdirSync(f.directory), []); assert.equal(await occupied(f.port), false);
+});

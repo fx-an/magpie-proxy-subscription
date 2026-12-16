@@ -1,0 +1,226 @@
+import { randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createConnection, createServer } from 'node:net';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { assertPrivateDirectory, temporaryPrivateDirectory } from './filesystem.mjs';
+import { checkCoreConfig } from './core-check.mjs';
+import { acquireRuntimeOwner } from './runtime-owner.mjs';
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const codes = new Set(['RUNTIME_OWNER_UNAVAILABLE', 'RUNTIME_OWNERSHIP_LOST', 'PORT_IN_USE',
+  'EXIT_DISABLED', 'STALE_EXIT', 'STOP_REQUIRED', 'RUNTIME_CLOSED', 'RUNTIME_STOPPED',
+  'RUNTIME_START_TIMEOUT', 'RUNTIME_START_FAILED', 'RUNTIME_EXITED', 'RUNTIME_OUTPUT_LIMIT',
+  'RUNTIME_CLEANUP_FAILED',
+  'PROFILE_UNAVAILABLE', 'CORE_UNAVAILABLE', 'CORE_INSTALLATION_DAMAGED', 'NO_ACTIVE_CORE',
+  'CORE_CHECK_FAILED', 'CORE_CHECK_CANCELLED', 'UNSUPPORTED_CORE']);
+const codeFor = error => codes.has(error?.message) ? error.message : 'RUNTIME_START_FAILED';
+const view = entry => Object.freeze({ exit: entry.id, generation: entry.generation,
+  state: entry.state, last_error: entry.error, ingress: 'rejecting' });
+const closeServer = server => new Promise(resolve => {
+  if (!server?.listening) return resolve();
+  server.close(() => resolve());
+});
+
+async function listen(port) {
+  const server = createServer(socket => { socket.on('error', () => {}); socket.destroy(); });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
+        server.removeListener('error', reject); resolve();
+      });
+    });
+    // A stopped runtime's rejecting listener must not keep an idle host alive.
+    server.unref();
+    return server;
+  } catch { await closeServer(server); throw new Error('PORT_IN_USE'); }
+}
+
+// RFC 1928/1929 authentication only. No CONNECT command or destination is sent.
+function authenticate(port, password, signal) {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port });
+    let data = Buffer.alloc(0), step = 0, done = false;
+    const abort = () => finish(false);
+    const finish = ok => {
+      if (done) return;
+      done = true; signal.removeEventListener('abort', abort); socket.destroy();
+      if (ok) resolve(); else reject(new Error('RUNTIME_NOT_READY'));
+    };
+    socket.setTimeout(400, () => finish(false));
+    socket.on('error', () => finish(false)); socket.on('close', () => finish(false));
+    socket.once('connect', () => socket.write(Buffer.from([5, 1, 2])));
+    socket.on('data', chunk => {
+      data = Buffer.concat([data, chunk]);
+      if (data.length > 2) return finish(false);
+      if (data.length < 2) return;
+      if (!step) {
+        if (data[0] !== 5 || data[1] !== 2) return finish(false);
+        step = 1; data = Buffer.alloc(0);
+        const user = Buffer.from('magpie'), secret = Buffer.from(password);
+        socket.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([secret.length]), secret]));
+      } else finish(data[0] === 1 && data[1] === 0);
+    });
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+  });
+}
+
+// Trusted backend dependencies only. Page DTOs cannot select launchers,
+// executables, raw configurations, directories or timeout policies.
+export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs = 10000 } = {}) {
+  if (!Number.isInteger(startupMs) || startupMs < 100 || startupMs > 30000) throw new Error('INVALID_RUNTIME_OPTIONS');
+  return function openExitRuntime({ directory, store, registry }) {
+    assertPrivateDirectory(directory);
+    const entries = new Map();
+    let lease, closing, closed = false, monitor;
+    function current(id, generation) {
+      let row;
+      try { row = store.view().exits.find(item => item.id === id); }
+      catch { throw new Error('PROFILE_UNAVAILABLE'); }
+      if (!row || row.generation !== generation) throw new Error('STALE_EXIT');
+      if (!row.enabled) throw new Error('EXIT_DISABLED');
+      return row;
+    }
+    async function finish(entry) {
+      if (entry.cleanup) return entry.cleanup;
+      entry.cleanup = (async () => {
+        clearTimeout(entry.timer);
+        entry.controller?.abort();
+        if (entry.child && !entry.exited) {
+          entry.child.kill('SIGTERM');
+          const kill = setTimeout(() => entry.child.kill('SIGKILL'), 1000);
+          try { await entry.childClosed; } finally { clearTimeout(kill); }
+        }
+        if (entry.stage) {
+          rmSync(entry.stage, { recursive: true });
+          entry.stage = null;
+        }
+        entry.state = entry.error ? 'error' : 'stopped';
+      })().catch(() => {
+        entry.error = 'RUNTIME_CLEANUP_FAILED'; entry.state = 'error';
+        throw new Error('RUNTIME_CLEANUP_FAILED');
+      });
+      return entry.cleanup;
+    }
+    function invalidate(entry, code) {
+      entry.error = code; entry.state = 'stopping'; entry.controller?.abort();
+      void finish(entry).catch(() => { entry.error = 'RUNTIME_CLEANUP_FAILED'; entry.state = 'error'; });
+    }
+    function own() {
+      if (lease) return;
+      lease = acquireRuntimeOwner(directory);
+      monitor = setInterval(() => {
+        for (const entry of entries.values()) if (entry.state === 'running') {
+          try { current(entry.id, entry.generation); }
+          catch (error) { invalidate(entry, codeFor(error)); }
+        }
+      }, 250);
+      monitor.unref();
+    }
+    async function run(entry) {
+      try {
+        if (entry.previousCleanup) await entry.previousCleanup;
+        if (closed || entry.stopping) throw new Error('RUNTIME_STOPPED');
+        current(entry.id, entry.generation); own();
+        if (!entry.server) {
+          entry.server = await listen(current(entry.id, entry.generation).port);
+          entry.server.on('error', () => invalidate(entry, 'PORT_IN_USE'));
+        }
+        if (closed || entry.stopping) throw new Error('RUNTIME_STOPPED');
+        entry.controller = new AbortController();
+        entry.timer = setTimeout(() => { entry.error = 'RUNTIME_START_TIMEOUT'; entry.controller.abort(); }, startupMs);
+        const signal = entry.controller.signal;
+        const probe = await listen(0), port = probe.address().port;
+        await closeServer(probe);
+        const auth = randomBytes(32).toString('base64url');
+        const prepared = store.prepareCoreConfig(entry.id, entry.generation, { port, auth });
+        const active = registry.resolveActive();
+        await check(prepared.plan, { executable: active.executable, directory, signal });
+        current(entry.id, entry.generation);
+        if (signal.aborted || entry.stopping || closed) throw new Error('RUNTIME_STOPPED');
+        entry.stage = temporaryPrivateDirectory(directory, 'core-runtime-');
+        const home = join(entry.stage, 'home'), temporary = join(entry.stage, 'tmp'), file = join(entry.stage, 'config.json');
+        mkdirSync(home, { mode: 0o700 }); mkdirSync(temporary, { mode: 0o700 });
+        writeFileSync(file, prepared.plan.text, { flag: 'wx', mode: 0o600 });
+        entry.child = launch(active.executable, ['-d', entry.stage, '-f', file], {
+          cwd: entry.stage, env: { HOME: home, USERPROFILE: home, TMPDIR: temporary,
+            XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, XDG_DATA_HOME: home,
+            ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot || 'C:\\Windows', TEMP: temporary, TMP: temporary } : {}) },
+          stdio: ['ignore', 'pipe', 'pipe'], detached: false,
+        });
+        entry.exited = false;
+        entry.childClosed = new Promise(resolve => entry.child.once('close', () => {
+          entry.exited = true; resolve();
+          if (!entry.stopping && entry.state === 'running') invalidate(entry, 'RUNTIME_EXITED');
+        }));
+        entry.child.on('error', () => { entry.error = 'RUNTIME_START_FAILED'; entry.controller.abort(); });
+        let bytes = 0;
+        const discard = chunk => {
+          bytes += chunk.length;
+          if (bytes > 65536) invalidate(entry, 'RUNTIME_OUTPUT_LIMIT');
+        };
+        entry.child.stdout.on('data', discard); entry.child.stderr.on('data', discard);
+        while (true) {
+          if (signal.aborted || entry.stopping || closed || entry.exited) throw new Error(entry.error || 'RUNTIME_START_FAILED');
+          try { await authenticate(port, auth, signal); break; }
+          catch { await pause(20); }
+        }
+        current(entry.id, entry.generation);
+        if (signal.aborted || entry.stopping || closed || entry.exited) throw new Error(entry.error || 'RUNTIME_STOPPED');
+        clearTimeout(entry.timer); entry.state = 'running';
+        return view(entry);
+      } catch (error) {
+        entry.error ||= entry.stopping ? null : codeFor(error);
+        await finish(entry);
+        throw new Error(entry.stopping ? 'RUNTIME_STOPPED' : entry.error);
+      }
+    }
+    return Object.freeze({
+      start(id, generation) {
+        if (closed) return Promise.reject(new Error('RUNTIME_CLOSED'));
+        try { current(id, generation); } catch (error) { return Promise.reject(error); }
+        let entry = entries.get(id);
+        if (entry?.state === 'stopping') return Promise.reject(new Error('STOP_REQUIRED'));
+        if (entry?.state === 'starting' || entry?.state === 'running') {
+          if (entry.generation !== generation || entry.stopping) return Promise.reject(new Error('STOP_REQUIRED'));
+          return entry.job;
+        }
+        if (!entry) { entry = { id, server: null }; entries.set(id, entry); }
+        Object.assign(entry, { generation, state: 'starting', error: null, stopping: false,
+          previousCleanup: entry.cleanup, cleanup: null, child: null, stage: null, controller: null });
+        entry.job = run(entry);
+        return entry.job;
+      },
+      async stop(id, generation) {
+        const entry = entries.get(id);
+        if (!entry) return;
+        if (entry.generation !== generation) throw new Error('STALE_EXIT');
+        entry.stopping = true; entry.error = null; entry.controller?.abort();
+        entry.state = 'stopping';
+        await entry.job?.catch(() => {});
+        await finish(entry);
+        entry.state = 'stopped';
+        return view(entry);
+      },
+      status() { return Object.freeze([...entries.values()].map(view)); },
+      close() {
+        if (closing) return closing;
+        closed = true; clearInterval(monitor);
+        closing = (async () => {
+          for (const entry of entries.values()) {
+            entry.stopping = true; entry.error = null; entry.controller?.abort();
+          }
+          await Promise.all([...entries.values()].map(async entry => {
+            await entry.job?.catch(() => {}); await finish(entry); await closeServer(entry.server);
+          }));
+          lease?.release();
+        })();
+        return closing;
+      },
+    });
+  };
+}
+
+export const openExitRuntime = coreRuntime();

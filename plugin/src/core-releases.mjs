@@ -69,6 +69,7 @@ const records = [
     "sha256": "91252a65f22b21fe9185872f38b58e793c994bd2a3749df2327612c827eef292",
     "archive": {
       "name": "mihomo-windows-amd64-v1-v1.19.35.zip",
+      "entry": "mihomo-windows-amd64-v1.exe",
       "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-v1-v1.19.35.zip",
       "size": 22436760,
       "sha256": "41c6bb95874d4975a4438e7afbebbb148cfc3167bf81d421a7243ceb9a338962",
@@ -84,6 +85,7 @@ const records = [
     "sha256": "3e673a3fe151bc27648a04a48067512fc51cf2995703869d4d0ce4045b9a4d16",
     "archive": {
       "name": "mihomo-windows-arm64-v1.19.35.zip",
+      "entry": "mihomo-windows-arm64.exe",
       "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-arm64-v1.19.35.zip",
       "size": 20084978,
       "sha256": "1c97ca17a867bad9a5052cb3a3e2773c7ae6da814acb662c6047549ed7c243d2",
@@ -95,8 +97,8 @@ const records = [
 export const coreReleases = Object.freeze(records.map(record => Object.freeze({
   ...record, archive: Object.freeze(record.archive),
 })));
-export function coreRelease(platform = process.platform, arch = process.arch) {
-  const record = coreReleases.find(item => item.platform === platform && item.arch === arch);
+export function coreRelease(platform = process.platform, arch = process.arch, version = '1.19.35') {
+  const record = coreReleases.find(item => item.platform === platform && item.arch === arch && item.version === version);
   if (!record) throw new Error('UNSUPPORTED_CORE');
   return record;
 }

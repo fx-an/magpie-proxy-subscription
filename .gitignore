@@ -27,3 +27,7 @@ refresh-*.lock
 
 # Cross-platform refresh owner databases
 refresh-*.owner.sqlite*
+
+# Managed offline core registry
+core-registry.sqlite*
+core-import-*/

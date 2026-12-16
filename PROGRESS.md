@@ -188,3 +188,47 @@ bash test/manifest.sh
 | 固定 Magpie 清单识别 | 1/1 | `platform-manifest.log` |
 
 本机 Docker 客户端存在但 daemon 未运行，没有可用的 Windows/Linux 原生执行环境。因此这些平台的 ACL、凭据服务、原生配置和宿主行为仍待 CI 或测试机验证。Rosetta 只验证 Intel 内核的离线解析，不等于 Intel 原生后台和宿主已验收。所有新增改动仍在工作区，未提交或推送。
+
+### 2026-12-16 · 提交、推送与原生 CI 修正
+
+- 按用户要求将调度、配置生成、离线校验和六平台适配提交为 `98b7a29` 并推送至 `origin/main`。后续只将 CI 回归探针及 Windows 修正分别提交并推送为 `1d3b208`、`77201de`、`4aa66e8`，下一轮导入功能保持独立工作区改动。
+- 首轮 CI 的 Windows 两种架构在 ACL 调用失败。空目录 PowerShell 探针通过，换用直接 .NET ACL 调用后产品权限检查通过，未放宽 ACL 条件。
+- 接着发现 Windows 托管配置测试超过 Bun 默认五秒时限，清理影响了仍在执行的测试。Windows 测试时限调整到 120 秒。持有者夹具改为由活动回调保留存储句柄，避免等待期间资源被回收。
+- 刷新锁自检不再对已持有的 SQLite 文件使用外部描述符打开后关闭，补上同进程自检再由独立进程核对的回归。该新增反例在原 Darwin 版本没有复现失败，修正用于避免依赖平台描述符关闭行为，不把这一点单独认定为 Windows 失败的根因。
+- 回归运行见 `runtime/windows-lock-fix-local.log`，38/38。本机另保留诊断日志，原始 CI 历史失败继续保留，未用后续成功覆盖其记录。
+
+### 2026-12-16 · P2 第五批 · 官方归档离线导入与选择
+
+- 新增[受限归档解包](plugin/src/core-archive.mjs)和[独立内核注册表](plugin/src/core-install.mjs)。先核对官方归档大小和 SHA-256，再检查 gzip/单文件 ZIP 的结构、CRC、精确展开大小及二进制摘要。归档条目名不参与目标路径生成。产品实现使用 Bun 内置 SQLite 与 Node zlib，不调用系统解包工具。
+- 通过 `coreBackend()` 显式打开后台指定的私有根目录，导入后保留按版本、平台、架构和完整摘要命名的不可覆盖目录。导入不启用，不启动内核。启用只允许当前平台，使用预览代次防止旧请求覆盖新选择；使用前重新校验已登记文件。
+- 两个独立进程同时导入同一合成资产，只有一个新发布，只有一个以旧预览进行的启用成功。坏包、损坏目录、失败改选和过期预览均保留旧选择。模拟目录已发布但注册表插入失败，后续显式导入核对后登记，未知文件不删除或覆盖。
+- 正式清单仍只有 v1.19.35。测试的第二个版本是合成夹具，只证明选择事务与失败回滚机制。离线导入不涉及真实 Magpie 安装或代理转发。
+
+| 验证范围 | 结果 | 日志位于 `runtime/` |
+| --- | --- | --- |
+| 导入与受限解包单元、双进程测试 | 11/11，含未知注册表保护 | `core-import-final-unit.log` |
+| 本机最终联合回归 | 135/135，0 失败 | `core-import-final.log` |
+| 六份官方归档的产品导入 | 6/6，本机激活选择后额外通过离线配置检查 | `core-import-official.log` |
+| 仅解包与二进制摘要 | 六个平台全部通过 | `core-import-decode.log` |
+
+调用方式和限制见[离线导入说明](docs/core-offline-import.md)。六平台原生入口已在工作区改为使用产品导入器，再执行四组离线配置检查，这一入口修改尚未推送。注册表与目录发布通过后续核对处理进程中断，不承诺尚未验证的磁盘写满或断电恢复。当前没有在线获取、卸载或运行中切换。
+
+```sh
+.tools/bun-1.4.2/bun test ./test/core-install.test.mjs
+.tools/bun-1.4.2/bun test/core-import-offline.mjs "$PWD/runtime/platform-cores"
+```
+
+#### 本轮结束时的 CI 状态
+
+[原生基线 CI](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/49690177560)中的 Windows x64/ARM64、Linux x64/ARM64 和 Intel Mac 均通过。Mac ARM64 首轮与单独重试均在等待约十五分钟后被取消，GitHub 注释明确说明托管 ARM64 运行器容量不足，多次分配均未成功。两次都没有执行步骤，整轮结果为失败。诊断保存在 `runtime/platform-ci-arm64-capacity.json` 和 `runtime/platform-ci-arm64-capacity-retry.json`，首轮任务结果保存在 `runtime/platform-ci-attempt1.json`。该平台已有前轮原生 CI 及本机最终 135 项回归证据。本轮新导入功能及相关 CI 入口修改尚未提交或推送。
+
+#### ARM64 运行器调整
+
+核对 GitHub 官方 `actions/runner-images` 清单后，将 ARM64 任务从 `macos-15` 切到标准 `macos-26` 镜像，保留 Bun 1.4.2、固定内核资产、架构断言和全部原有测试。仅提交这一行 CI 调整为 `d24e155` 并推送至 `origin/main`，离线导入功能保持未提交。[新一轮原生基线 CI](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/49695540294)已成功完成，macOS、Windows 和 Linux 的 x64/ARM64 六项任务全部通过。最终结果保存在 `runtime/platform-ci-macos26-result.json`，ARM64 Mac 原生日志保存在 `runtime/platform-ci-macos26-arm64.raw.log`。当前 macOS ARM64 的 CI 镜像为 macOS 26，Intel 镜像仍为 macOS 15。工作区新增离线导入器尚未进入这次原生基线验证。
+
+### 2026-12-16 · 离线导入复核与提交准备
+
+- 基于已通过六平台基线的 `d24e155` 复核离线导入实现。新增两项测试先复现问题，再修正注册表初始化及当前选择校验。带其他应用标识的空 SQLite 文件保持原样，损坏的当前选择记录不能返回外平台的内核路径。
+- Windows CI 增加导入器单元测试。双进程夹具使用 90 秒进程上限及 120 秒测试上限，保留原有争用和旧预览拒绝断言。
+- 本机导入单元测试 13/13，联合回归 137/137，固定宿主清单测试 1/1。六份真实官方归档均通过产品导入，本机选择的内核额外通过离线配置校验。日志为 `runtime/core-import-review-unit.log`、`runtime/core-import-review-full.log`、`runtime/core-import-review-manifest.log` 和 `runtime/core-import-review-official.log`。
+- 本轮将离线导入实现、测试、CI 入口及说明作为同一批提交推送，随后独立核对六平台结果。尚未接入页面、真实宿主安装、出口监听或代理转发，未操作真实订阅或账号。

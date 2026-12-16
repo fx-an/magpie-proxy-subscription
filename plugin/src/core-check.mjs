@@ -34,8 +34,8 @@ function verifyArtifact(path, target) {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
-export function inspectCoreExecutable(path, {platform, arch} = {}) {
-  const target = coreRelease(platform, arch);
+export function inspectCoreExecutable(path, {platform, arch, version} = {}) {
+  const target = coreRelease(platform, arch, version);
   verifyArtifact(path, target);
   return target;
 }

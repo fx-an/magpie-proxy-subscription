@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, readdirSync, unlinkSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
 import { assertPrivateFile } from './filesystem.mjs';
@@ -11,9 +11,15 @@ const application = 0x4d50534c;
 function lock(path, create) {
   let created=false, db;
   try {
-    const fd=openSync(path,constants.O_RDWR | constants.O_NOFOLLOW | (create ? constants.O_CREAT|constants.O_EXCL : 0),0o600);
-    created=create;
-    try {assertPrivateFile(path,fstatSync(fd));} finally {closeSync(fd);}
+    if (create) {
+      const fd=openSync(path,constants.O_RDWR|constants.O_NOFOLLOW|constants.O_CREAT|constants.O_EXCL,0o600);
+      created=true;
+      try {assertPrivateFile(path,fstatSync(fd));} finally {closeSync(fd);}
+    } else {
+      // Never open+close an external descriptor for an already held SQLite
+      // file. POSIX close can release that process's fcntl locks on the inode.
+      assertPrivateFile(path,lstatSync(path));
+    }
     db=new Database(path,{strict:true,readwrite:true,create:false});
     db.exec('PRAGMA busy_timeout=0; PRAGMA trusted_schema=OFF;');
     if (create) db.exec(`PRAGMA journal_mode=DELETE; CREATE TABLE lease(id INTEGER PRIMARY KEY CHECK(id=1)); INSERT INTO lease VALUES(1); PRAGMA application_id=${application};`);

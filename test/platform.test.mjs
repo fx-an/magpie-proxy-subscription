@@ -114,3 +114,15 @@ test('corrupt SQLite owner markers fail closed without being replaced',async t=>
  await assert.rejects(f.open());
  assert.equal(readFileSync(path,'utf8'),'corrupt synthetic marker');
 });
+
+
+test('checking an active owner in the same process preserves its lock against another process',{timeout:120000},async t=>{
+ const f=await fixture(t);f.store.beginRefresh(f.source);
+ assert.equal(f.store.recoverRefreshes(),0);
+ const worker=spawn(process.execPath,[fileURLToPath(new URL('./platform-worker.mjs',import.meta.url)),join(f.root,'main'),f.source,'inspect'],
+  {env:{...process.env,BUN_INSTALL_AUTO:'disable',PLATFORM_FIXTURE_KEY:[...f.keys.values()][0]},stdio:['ignore','pipe','pipe'],timeout:90000});
+ const done=once(worker,'close');let output='';worker.stdout.on('data',chunk=>output+=chunk);
+ t.after(async()=>{if(worker.exitCode===null&&worker.signalCode===null)worker.kill();await done;});
+ assert.equal((await done)[0],0);
+ assert.deepEqual(JSON.parse(output),{status:'fetching',recovered:0});
+});

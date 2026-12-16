@@ -22,6 +22,7 @@ Status: **design direction approved for isolated P0 validation on 2026-12-14; P1
 16. On 2026-12-15 the owner approved local P0-G/H commits, the v0.1.0 implementation plan and starting P1, with progress recorded in local files.
 
 17. On 2026-12-16 the owner clarified that Windows, Linux and Intel Mac must be supported. Platform and architecture coverage must remain an implementation target, with native validation recorded separately from artifact verification or Rosetta checks.
+18. On 2026-12-16 the owner selected the MIT License for this project's original code and documentation. Third-party materials and separately managed proxy cores retain their own licenses and distribution requirements.
 
 Upstream use case: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 

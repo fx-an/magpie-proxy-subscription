@@ -42,7 +42,7 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
 - Lossless binding requests using only public Management API data, and an honest external-concurrency contract.
 - Real Magpie page authorization bootstrap, cross-process ownership and restart recovery.
-- [Frozen-node configurations](docs/v0.1.0-plan.md#固定节点配置与离线校验) pass offline checks with the ARM64 macOS core and the Intel core under Rosetta. Six platform artifacts and backend adapters are registered in the [platform matrix](docs/platform-support.md). The [offline registry](docs/core-offline-import.md) verifies and retains registered official artifacts. The [backend runtime](docs/core-runtime.md) owns child processes and rejecting loopback listeners. [Host exit handling](docs/core-host-lifecycle.md) is tested with the pinned macOS source; interrupted hosts retain their leases and refuse takeover. Online acquisition, forwarding, page integration, automatic crash recovery, further platform tests and license review remain pending.
+- [Frozen-node configurations](docs/v0.1.0-plan.md#固定节点配置与离线校验) pass offline checks with the ARM64 macOS core and the Intel core under Rosetta. Six platform artifacts and backend adapters are registered in the [platform matrix](docs/platform-support.md). The [offline registry](docs/core-offline-import.md) verifies and retains registered official artifacts. The [backend runtime](docs/core-runtime.md) owns child processes and rejecting loopback listeners. [Host exit handling](docs/core-host-lifecycle.md) is tested with the pinned macOS source; interrupted hosts retain their leases and refuse takeover. Online acquisition, forwarding, page integration, automatic crash recovery, further platform tests and third-party license review remain pending.
 - The [offline importer](docs/v0.1.0-plan.md#离线订阅导入) validates inline YAML/JSON and plain or Base64 URI lists. [Explicit fetching](docs/v0.1.0-plan.md#显式订阅抓取) is tested against synthetic local HTTPS services. [Scheduled refresh](docs/v0.1.0-plan.md#定时订阅刷新) is opt-in and requires an explicitly started backend scheduler. Group-based exits and live switching remain pending.
 
 The experiments under `spikes/` are throwaway P0 evidence. Product development is underway in `plugin/`. Live account writes, installation and release remain gated.
@@ -55,4 +55,6 @@ The experiments under `spikes/` are throwaway P0 evidence. Product development i
 
 ## Licensing / 许可
 
-No project license has been selected yet. An open-source license will be chosen before release. Any third-party proxy core will require a separate license and distribution review.
+The original code and documentation in this project are licensed under the [MIT License](LICENSE), copyright © 2026 FelixAn.
+
+本项目自主编写的代码与文档采用 [MIT 许可证](LICENSE)。第三方依赖、Magpie 与单独管理的代理内核保留各自的许可；本项目的 MIT 声明不替代它们的许可或再分发要求。内核分发审查仍属于发布前的工作。

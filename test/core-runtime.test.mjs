@@ -12,6 +12,8 @@ import { coreRuntime } from '../plugin/src/core-runtime.mjs';
 import { requireGeneratedConfig } from '../plugin/src/core-config.mjs';
 import { acquireRuntimeOwner } from '../plugin/src/runtime-owner.mjs';
 import { createPrivateDirectory, temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
+import { hostRuntime } from '../plugin/src/host-lifecycle.mjs';
+import { EventEmitter } from 'node:events';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const usedPorts = new Set();
@@ -67,7 +69,9 @@ async function fixture(t, { mode = 'ok', check, startupMs = 10000 } = {}) {
     runtimes.push(runtime); return runtime;
   };
   t.after(async () => {
-    for (const runtime of runtimes) await runtime.close().catch(() => {});
+    for (const runtime of runtimes) { runtime.interrupt(); await runtime.close().catch(() => {}); }
+    await Promise.all(children.map(child => child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve() : once(child, 'close')));
     store.close(); rmSync(root, { recursive: true, force: true });
   });
   return { root, directory, store, id, port, children, launches, configs, open };
@@ -75,7 +79,7 @@ async function fixture(t, { mode = 'ok', check, startupMs = 10000 } = {}) {
 
 test('loading and opening a runtime acquires no lease and starts no listener', { timeout: 120000 }, async t => {
   const f = await fixture(t);
-  assert.deepEqual(await initialize(), {});
+  assert.deepEqual(await initialize.server(), {});
   assert.equal(typeof (await coreBackend()).openExitRuntime, 'function');
   const runtime = f.open(); assert.deepEqual(runtime.status(), []);
   assert.deepEqual(readdirSync(f.directory), []); assert.equal(await occupied(f.port), false);
@@ -241,4 +245,63 @@ test('closing during startup cancels publication and cleans its temporary state'
   await until(() => f.children.length === 1);
   await runtime.close(); await outcome;
   assert.deepEqual(readdirSync(f.directory), []); assert.equal(await occupied(f.port), false);
+});
+
+test('host exit interrupts owned children and keeps its lease and private material for review', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open(), host = new EventEmitter();
+  const session = hostRuntime({ host })(runtime);
+  await session.start(f.id, 2);
+  const record = join(f.directory, 'runtime.owner', 'owner.json'), before = readFileSync(record);
+  host.emit('exit', 0);
+  await until(() => f.children.every(child => child.exitCode !== null || child.signalCode !== null));
+  assert.equal(runtime.status()[0].last_error, 'RUNTIME_INTERRUPTED');
+  assert.deepEqual(readFileSync(record), before);
+  assert.equal(readdirSync(f.directory).filter(x => x.startsWith('core-runtime-')).length, 1);
+  await assert.rejects(session.close(), /RUNTIME_INTERRUPTED/);
+  await assert.rejects(session.start(f.id, 2), /RUNTIME_CLOSED/);
+  await assert.rejects(f.open().start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
+  assert.equal(f.children.length, 1);
+});
+
+test('an interruption during graceful close never releases the lease after the child exits', { timeout: 120000 }, async t => {
+  const f = await fixture(t, { mode: 'ignore-term' }), runtime = f.open();
+  await runtime.start(f.id, 2);
+  const closing = runtime.close(), outcome = assert.rejects(closing, /RUNTIME_INTERRUPTED/);
+  await Promise.resolve(); runtime.interrupt(); await outcome;
+  assert.equal(existsSync(join(f.directory, 'runtime.owner', 'owner.json')), true);
+  assert.equal(runtime.status()[0].last_error, 'RUNTIME_INTERRUPTED');
+});
+
+test('interrupting an in-flight configuration check cancels it and cannot launch a late core', { timeout: 120000 }, async t => {
+  let ready, aborted = false;
+  const checking = new Promise(resolve => ready = resolve);
+  const f = await fixture(t, { check: async (_plan, { signal }) => {
+    ready();
+    await new Promise(resolve => signal.addEventListener('abort', () => { aborted = true; resolve(); }, { once: true }));
+  } }), runtime = f.open();
+  const start = runtime.start(f.id, 2), outcome = assert.rejects(start, /RUNTIME_INTERRUPTED/);
+  await checking; runtime.interrupt(); await outcome;
+  assert.equal(aborted, true); assert.equal(f.children.length, 0);
+  assert.equal(existsSync(join(f.directory, 'runtime.owner', 'owner.json')), true);
+});
+
+test('an immediate interruption cannot leave a late stable listener behind', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  const start = runtime.start(f.id, 2), outcome = assert.rejects(start, /RUNTIME_INTERRUPTED/);
+  runtime.interrupt(); await outcome;
+  assert.equal(await occupied(f.port), false); assert.equal(f.children.length, 0);
+  assert.equal(existsSync(join(f.directory, 'runtime.owner', 'owner.json')), true);
+});
+
+test('interrupt never signals an unrelated process in the same host', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  const unrelated = spawn(process.execPath, ['-e', 'process.stdout.write("ready\\n");setInterval(()=>{},1000)'],
+    { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, BUN_INSTALL_AUTO: 'disable' } });
+  const done = once(unrelated, 'close');
+  t.after(async () => { unrelated.kill('SIGKILL'); await done; });
+  await once(unrelated.stdout, 'data'); await runtime.start(f.id, 2);
+  runtime.interrupt();
+  await until(() => f.children.every(child => child.exitCode !== null || child.signalCode !== null));
+  assert.equal(unrelated.exitCode, null); assert.equal(unrelated.signalCode, null);
+  assert.equal(unrelated.killed, false);
 });

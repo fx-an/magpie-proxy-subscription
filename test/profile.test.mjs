@@ -32,7 +32,7 @@ async function fixture(t) {
 }
 
 test('host starts inert and the private manifest references real assets', async () => {
-  assert.deepEqual(await initialize(), {});
+  assert.deepEqual(await initialize.server(), {});
   const manifest = JSON.parse(readFileSync(new URL('../plugin/package.json', import.meta.url)));
   assert.equal(manifest.private, true);
   assert.equal(manifest.magpie.page.service, undefined);

@@ -11,7 +11,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const codes = new Set(['RUNTIME_OWNER_UNAVAILABLE', 'RUNTIME_OWNERSHIP_LOST', 'PORT_IN_USE',
   'EXIT_DISABLED', 'STALE_EXIT', 'STOP_REQUIRED', 'RUNTIME_CLOSED', 'RUNTIME_STOPPED',
   'RUNTIME_START_TIMEOUT', 'RUNTIME_START_FAILED', 'RUNTIME_EXITED', 'RUNTIME_OUTPUT_LIMIT',
-  'RUNTIME_CLEANUP_FAILED',
+  'RUNTIME_CLEANUP_FAILED', 'RUNTIME_INTERRUPTED',
   'PROFILE_UNAVAILABLE', 'CORE_UNAVAILABLE', 'CORE_INSTALLATION_DAMAGED', 'NO_ACTIVE_CORE',
   'CORE_CHECK_FAILED', 'CORE_CHECK_CANCELLED', 'UNSUPPORTED_CORE']);
 const codeFor = error => codes.has(error?.message) ? error.message : 'RUNTIME_START_FAILED';
@@ -74,7 +74,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
   return function openExitRuntime({ directory, store, registry }) {
     assertPrivateDirectory(directory);
     const entries = new Map();
-    let lease, closing, closed = false, monitor;
+    let lease, closing, closed = false, interrupted = false, monitor;
     function current(id, generation) {
       let row;
       try { row = store.view().exits.find(item => item.id === id); }
@@ -84,6 +84,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
       return row;
     }
     async function finish(entry) {
+      if (interrupted) return;
       if (entry.cleanup) return entry.cleanup;
       entry.cleanup = (async () => {
         clearTimeout(entry.timer);
@@ -93,6 +94,9 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
           const kill = setTimeout(() => entry.child.kill('SIGKILL'), 1000);
           try { await entry.childClosed; } finally { clearTimeout(kill); }
         }
+        // An exit-time termination request cannot prove the child has ended.
+        // Preserve the lease even if an already-running cleanup settles later.
+        if (interrupted) return;
         if (entry.stage) {
           rmSync(entry.stage, { recursive: true });
           entry.stage = null;
@@ -105,6 +109,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
       return entry.cleanup;
     }
     function invalidate(entry, code) {
+      if (interrupted) return;
       entry.error = code; entry.state = 'stopping'; entry.controller?.abort();
       void finish(entry).catch(() => { entry.error = 'RUNTIME_CLEANUP_FAILED'; entry.state = 'error'; });
     }
@@ -127,6 +132,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         if (!entry.server) {
           entry.server = await listen(current(entry.id, entry.generation).port);
           entry.server.on('error', () => invalidate(entry, 'PORT_IN_USE'));
+          if (interrupted && entry.server.listening) entry.server.close();
         }
         if (closed || entry.stopping) throw new Error('RUNTIME_STOPPED');
         entry.controller = new AbortController();
@@ -155,7 +161,9 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
           entry.exited = true; resolve();
           if (!entry.stopping && entry.state === 'running') invalidate(entry, 'RUNTIME_EXITED');
         }));
-        entry.child.on('error', () => { entry.error = 'RUNTIME_START_FAILED'; entry.controller.abort(); });
+        entry.child.on('error', () => {
+          if (!interrupted) { entry.error = 'RUNTIME_START_FAILED'; entry.controller.abort(); }
+        });
         let bytes = 0;
         const discard = chunk => {
           bytes += chunk.length;
@@ -174,7 +182,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
       } catch (error) {
         entry.error ||= entry.stopping ? null : codeFor(error);
         await finish(entry);
-        throw new Error(entry.stopping ? 'RUNTIME_STOPPED' : entry.error);
+        throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : entry.stopping ? 'RUNTIME_STOPPED' : entry.error);
       }
     }
     return Object.freeze({
@@ -194,6 +202,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         return entry.job;
       },
       async stop(id, generation) {
+        if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
         const entry = entries.get(id);
         if (!entry) return;
         if (entry.generation !== generation) throw new Error('STALE_EXIT');
@@ -201,11 +210,28 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         entry.state = 'stopping';
         await entry.job?.catch(() => {});
         await finish(entry);
+        if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
         entry.state = 'stopped';
         return view(entry);
       },
       status() { return Object.freeze([...entries.values()].map(view)); },
+      interrupt() {
+        if (interrupted) return;
+        interrupted = true; closed = true; clearInterval(monitor);
+        for (const entry of entries.values()) {
+          clearTimeout(entry.timer);
+          entry.stopping = true; entry.error = 'RUNTIME_INTERRUPTED'; entry.state = 'error';
+          // Abort listeners synchronously terminate an owned in-flight -t
+          // check. No async close or filesystem deletion is scheduled here.
+          entry.controller?.abort();
+          if (entry.child && !entry.exited && entry.child.exitCode === null && entry.child.signalCode === null) {
+            try { entry.child.kill('SIGKILL'); } catch { /* Keep the lease on uncertainty. */ }
+          }
+          if (entry.server?.listening) entry.server.close();
+        }
+      },
       close() {
+        if (interrupted) return Promise.reject(new Error('RUNTIME_INTERRUPTED'));
         if (closing) return closing;
         closed = true; clearInterval(monitor);
         closing = (async () => {
@@ -215,6 +241,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
           await Promise.all([...entries.values()].map(async entry => {
             await entry.job?.catch(() => {}); await finish(entry); await closeServer(entry.server);
           }));
+          if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
           lease?.release();
         })();
         return closing;

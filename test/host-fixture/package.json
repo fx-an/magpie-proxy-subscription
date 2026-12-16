@@ -1,0 +1,6 @@
+{
+  "name": "isolated-product-host-fixture",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs"
+}

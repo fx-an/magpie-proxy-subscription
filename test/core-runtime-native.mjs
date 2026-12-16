@@ -9,7 +9,8 @@ import { coreBackend, openProfile } from '../plugin/index.mjs';
 import { temporaryPrivateDirectory, createPrivateDirectory } from '../plugin/src/filesystem.mjs';
 const [registryDirectory] = process.argv.slice(2);
 if (!registryDirectory) throw new Error('EXPECTED_IMPORTED_CORE_REGISTRY');
-const { openCoreRegistry, openExitRuntime } = await coreBackend();
+const { openCoreRegistry, openExitRuntime, attachHostRuntime } = await coreBackend();
+const exitListeners = process.listenerCount('exit');
 const root = temporaryPrivateDirectory(tmpdir(), 'runtime-native-'), directory = join(root, 'runtime');
 createPrivateDirectory(directory);
 let registry, store, runtime;
@@ -28,7 +29,8 @@ try {
   await new Promise(yes => reservation.close(yes));
   const id = store.createExit('Synthetic runtime', { source, revision: node.revision, node: node.id }, port);
   store.setEnabled(id, 1, true);
-  runtime = openExitRuntime({ directory, store, registry });
+  runtime = attachHostRuntime(openExitRuntime({ directory, store, registry }));
+  assert.equal(process.listenerCount('exit'), exitListeners + 1);
   assert.deepEqual(runtime.status(), []); assert.deepEqual(readdirSync(directory), []);
   for (let i = 0; i < 2; i++) {
     const running = await runtime.start(id, 2); assert.equal(running.state, 'running');
@@ -43,8 +45,9 @@ try {
     await assert.rejects(reserve(port), error => error.code === 'EADDRINUSE');
   }
   await runtime.close(); assert.deepEqual(readdirSync(directory), []);
+  assert.equal(process.listenerCount('exit'), exitListeners);
   const available = await reserve(port); await new Promise(yes => available.close(yes));
-  process.stdout.write(`native ${process.platform}/${process.arch} runtime: two authenticated starts, rejecting ingress, stop and close passed\n`);
+  process.stdout.write(`native ${process.platform}/${process.arch} runtime: two authenticated starts, rejecting ingress, stop and close passed; host attachment released\n`);
 } finally {
   await runtime?.close(); registry?.close(); store?.close(); rmSync(root, { recursive: true, force: true });
 }

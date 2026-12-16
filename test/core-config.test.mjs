@@ -190,7 +190,7 @@ test('unavailable, modified and symlink executables are rejected without executi
   truncateSync(path,coreRelease().size); // Exact-size corruption must fail the SHA check.
   assert.throws(()=>verifyCoreExecutable(path),/CORE_UNAVAILABLE/);
   await assert.rejects(coreConfigChecker()(build(),{directory:join(f.root,'missing'),executable:path}),/UNSAFE_CHECK_DIRECTORY/);
-  assert.deepEqual(await initialize(),{});
+  assert.deepEqual(await initialize.server(),{});
   const backend=await coreBackend();
   assert.equal(typeof backend.checkCoreConfig,'function');
   assert.equal(backend.checkedCore.version,'1.19.35');

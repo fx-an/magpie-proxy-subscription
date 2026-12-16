@@ -1,7 +1,11 @@
 // Loading the plugin, including from a CLI host, must not activate a profile.
-export default async function initialize() {
+async function initialize() {
   return {};
 }
+
+// Stock otherwise invokes every exported function as a plugin initializer,
+// including the backend helpers below. Its explicit server form selects one.
+export default Object.freeze({ server: initialize });
 
 // Backend-only entry. The host adapter must supply a trusted directory and key.
 export async function openProfile(directory, key) {

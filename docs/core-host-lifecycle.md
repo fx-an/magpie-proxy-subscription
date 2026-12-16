@@ -17,6 +17,20 @@
 
 `coreBackend()` 增加后台专用的 `attachHostRuntime(runtime)`。调用方先显式创建运行器，再附加宿主退出监听，后续经返回句柄执行 `start`、`stop`、`status` 和 `close`。导入接口本身不附加监听。受信后台负责稳定配置映射、控制鉴权和关闭其他资源，页面不能提供这些依赖。
 
+```js
+const { openExitRuntime, attachHostRuntime } = await coreBackend();
+const session = attachHostRuntime(openExitRuntime({
+  directory: trustedRuntimeDirectory,
+  store,
+  registry,
+}));
+try {
+  await session.start(exitId, generation); // 仅在明确的后台启动请求中调用
+} finally {
+  await session.close(); // 关闭后台时等待完成，再关闭 store 和 registry
+}
+```
+
 新增 `runtime.interrupt()` 为终止性的同步中断，不释放租约，不声称完成异步清理，也不允许恢复启用。正常 `close()` 期间收到中断，同样不得在稍后的 Promise 完成时释放租约。
 
 验证依次覆盖明确关闭与退出监听、启动中及关闭中的中断、仅终止自有句柄，以及实际 stock 加载、options replacement、EndHosts 和宿主强制退出。真实内核只执行现有官方资产的本地认证握手，稳定入口继续拒绝连接。未确认的跨平台真实宿主行为和自动恢复保留待验状态。
@@ -32,4 +46,10 @@
 bash test/host-lifecycle.sh
 ```
 
-该脚本限当前已准备的 macOS ARM64 开发环境，只使用已有源码、工具链和归档，不下载依赖。六平台 CI 已增加宿主适配及运行器中断测试；其他平台的实际 Magpie 宿主集成仍待独立验证。产品页面仍未注册服务或开放控制请求，`attachHostRuntime` 的调用方必须先有受信后台与稳定目录映射。
+该脚本限当前已准备的 macOS ARM64 开发环境，只使用已有源码、工具链和归档，不下载依赖。其他平台的实际 Magpie 宿主集成仍待独立验证。产品页面仍未注册服务或开放控制请求，`attachHostRuntime` 的调用方必须先有受信后台与稳定目录映射。
+
+## 六平台后台验证
+
+实现提交 `f79590f` 的[六平台 CI](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/49729257870)全部通过。四个 macOS/Linux 任务各通过 142 项后台测试，两个 Windows 任务各通过 49 项，均包含 23 项运行器测试和 5 项宿主适配测试。每个平台还通过官方内核的四组离线配置及两轮认证启停，确认宿主包装明确关闭后退出监听已移除。
+
+这覆盖六个平台的后台适配、中断逻辑和原生内核明确启停。实际 stock 宿主替换、EndHosts 与强杀的集成证据仍限本机固定源码的 macOS ARM64；没有将原生内核检查扩大为六平台 Magpie 宿主集成。

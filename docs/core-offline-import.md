@@ -1,6 +1,6 @@
 # 官方内核归档的离线导入
 
-当前为后台隔离实现，尚未连接页面、真实宿主或出口运行器。产品目录只登记 Mihomo v1.19.35 的六个平台构建。导入和启用分开，不自动下载或执行程序。
+当前为后台隔离实现，已由[出口运行器](core-runtime.md)使用，尚未连接页面或真实宿主。产品目录只登记 Mihomo v1.19.35 的六个平台构建。导入和启用分开，不自动下载或执行程序。
 
 ## 后台入口
 
@@ -16,7 +16,7 @@ try {
   const preview = registry.active();
   registry.activate(imported.id, preview.generation);
   const { executable, release } = registry.resolveActive();
-  // 后续运行器另行核对生命周期和端口，并明确启动。
+  // 运行器另行核对生命周期和端口，并由后台明确启动。
 } finally {
   registry.close();
 }

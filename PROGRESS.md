@@ -248,3 +248,16 @@ bash test/manifest.sh
 - 首轮 14 项测试有一项发现停机退出事件覆盖原错误码。修正状态转换后扩展到 18 项，包括五出口、独立进程持锁与崩溃后拒绝接管、强制停止及启动中关闭。最终本机联合回归 155/155，宿主清单测试 1/1，六份真实归档导入和 ARM64 官方内核的两轮认证启停通过。
 - 日志分别保存在 `runtime/core-runtime-first.log`、`runtime/core-runtime-second.log`、`runtime/core-runtime-full.log`、`runtime/core-runtime-manifest.log` 和 `runtime/core-runtime-official.log`。六平台 CI 新增运行器单元与官方内核生命周期入口，提交推送后独立核对。
 - 本批未操作真实订阅、账号、日常 Magpie、系统代理或 TUN。实际宿主集成、稳定入口转发、切换和异常退出恢复仍待后续实现与验收。
+
+#### 后台运行器六平台验证完成
+
+实现和测试已提交为 `cab2bb9` 并推送至 `origin/main`。[本轮 CI](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/49700874777)六项任务全部成功，已逐项核对任务状态和实际日志：
+
+| 平台 | 后台测试 | 其中运行器测试 | 官方内核验证 |
+| --- | --- | --- | --- |
+| macOS ARM64、macOS x64、Linux ARM64、Linux x64 | 各 132/132，0 失败 | 各 18/18 | 各通过归档导入、4 组离线配置和两轮认证启停 |
+| Windows ARM64、Windows x64 | 各 39/39，0 失败 | 各 18/18 | 各通过归档导入、4 组离线配置和两轮认证启停 |
+
+每个平台的原生生命周期检查均确认稳定端口拒绝连接、停止后继续占用端口、临时配置清理，以及整体关闭后端口和租约释放。最终状态、完整日志和核对摘要分别保存在 `runtime/core-runtime-ci-result.json`、`runtime/core-runtime-ci-all.log` 和 `runtime/core-runtime-ci-summary.json`。
+
+本批后台运行器验证已完成。下一批先接固定 Magpie 宿主的生命周期与所有权：验证正常关闭、宿主替换和异常退出下的自有进程清理及新实例拒绝接管，再推进稳定入口转发与切换。当前目录租约仍不支持异常退出自动恢复，六平台后台测试不代表真实宿主、账号绑定或代理转发已经验收。

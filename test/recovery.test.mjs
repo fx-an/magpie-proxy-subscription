@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { Database } from 'bun:sqlite';
 import { openProfile, profileBackend } from '../plugin/index.mjs';
 import { vault } from '../plugin/src/vault.mjs';
-const { createManagedProfile, openManagedProfile, backupProfile, restoreProfile, macOSKeys } = await profileBackend();
+const { createManagedProfile, openManagedProfile, backupProfile, restoreProfile, systemKeys } = await profileBackend();
 const url = 'https://example.invalid/secret-fixture';
 const key = new Uint8Array(32).fill(7);
 function fixture(t) {
@@ -18,7 +18,7 @@ function fixture(t) {
   const track = store => { handles.push(store); return store; };
   t.after(() => { for (const h of handles) h.close(); rmSync(base, { recursive: true }); });
   const keys = new Map();
-  const provider = macOSKeys({
+  const provider = systemKeys({
     async get({name}) { return keys.get(name) ?? null; },
     async set({name,value}) { assert.ok(!keys.has(name)); keys.set(name,value); },
   });
@@ -142,14 +142,14 @@ test('v1 upgrade rolls back DDL on failure then retains old exits and cancels le
   const {create,raw,open} = fixture(t); const store = await create();
   const {source,id,material,publish} = catalog(store); publish('next'); store.beginRefresh(source); store.close();
   const db = raw();
-  db.exec('ALTER TABLE sources DROP COLUMN owner; ALTER TABLE revisions DROP COLUMN metadata; PRAGMA user_version=1'); // index collision forces rollback
+  db.exec('ALTER TABLE sources DROP COLUMN owner; DROP INDEX sources_refresh_due; ALTER TABLE sources DROP COLUMN refresh_interval_ms; ALTER TABLE sources DROP COLUMN next_refresh_at; ALTER TABLE sources DROP COLUMN scheduled_attempt; ALTER TABLE revisions DROP COLUMN metadata; PRAGMA user_version=1'); // index collision forces rollback
   await assert.rejects(open(),/already exists/);
   assert.equal(db.query('PRAGMA user_version').get().user_version,1);
   assert.ok(!db.query('PRAGMA table_info(sources)').all().some(r=>r.name==='owner'));
   assert.equal(db.query('SELECT status FROM sources').get().status,'fetching');
   db.exec('DROP INDEX exits_snapshot');
   const copy = await open();
-  assert.equal(db.query('PRAGMA user_version').get().user_version,3);
+  assert.equal(db.query('PRAGMA user_version').get().user_version,5);
   assert.deepEqual(copy.material(id,1),material);
   assert.equal(copy.view().sources[0].last_error,'INTERRUPTED');
   assert.equal(copy.view().sources[0].revision,2);

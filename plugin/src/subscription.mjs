@@ -1,3 +1,4 @@
+import { canonicalConnection } from './connection.mjs';
 import { isIP } from 'node:net';
 import { isMap, isScalar, isSeq, Lexer, parseDocument } from 'yaml';
 
@@ -23,29 +24,13 @@ function name(value) {
   check(!reserved.test(text), 'RESERVED_MEMBER');
   return text;
 }
-function server(value) {
-  check(typeof value === 'string' && value.length > 0 && value.length <= 253 &&
-    /^[a-zA-Z0-9.:-]+$/.test(value), 'INVALID_SERVER');
-  const ip = isIP(value);
-  if (ip === 6) return new URL(`http://[${value}]/`).hostname.slice(1, -1);
-  if (ip === 4) return value;
-  const host = value.toLowerCase();
-  check(host.split('.').every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)) &&
-    !/(^|\.)(?:[0-9]+|0x[0-9a-f]*)$/.test(host), 'INVALID_SERVER');
-  return host;
-}
 function normalize(record) {
   fields(record, ['name', 'type', 'server', 'port', 'username', 'password']);
-  const { type, port, username, password } = record;
-  check(type === 'http' || type === 'socks5', 'UNSUPPORTED_PROTOCOL');
-  check(Number.isInteger(port) && port > 0 && port <= 65535, 'INVALID_PORT');
-  const connection = { server: server(record.server), port };
-  if (username !== undefined || password !== undefined) {
-    check([username, password].every(v => typeof v === 'string' && v.length &&
-      !controls.test(v) && Buffer.byteLength(v) <= 255) && !username.includes(':'), 'INVALID_CREDENTIALS');
-    Object.assign(connection, { username, password });
-  }
-  return { name: name(record.name), protocol: type, connection: JSON.stringify(connection) };
+  const { name: label, type: protocol, ...data } = record;
+  let connection;
+  try { connection = canonicalConnection(protocol, data); }
+  catch (error) { throw new Invalid(error.message); }
+  return { name: name(label), protocol, connection: JSON.stringify(connection) };
 }
 
 // Parse the authority directly. URL would silently drop explicit default ports,

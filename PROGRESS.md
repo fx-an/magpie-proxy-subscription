@@ -119,3 +119,72 @@ bash test/manifest.sh
 ```
 
 尚未接入定时刷新、私网或 HTTP 来源授权、分组出口和托管内核。生产路径当前只尝试第一个已检查的 DNS 地址，未做多地址重试。真实订阅及真实 DNS 的端到端链路未验证。本批未操作真实账号、日常 Magpie、系统代理或系统信任，未提交或推送。
+
+### 2026-12-16 · P2 提交与推送
+
+- 按用户要求，将离线订阅解析及显式抓取的实现、测试和文档提交为 `aa70c85`，已推送至 `origin/main`。推送前 `git fetch origin` 核对本地与远端无分歧。推送成功后开始下一批定时刷新开发。
+
+### 2026-12-16 · P2 第三批 · 可关闭的定时刷新
+
+- 新增后台显式启动的[调度器](plugin/src/scheduler.mjs)和 `configureRefresh`。每来源计划默认关闭，间隔暂设 1 分钟至 7 天。schema v4 保存间隔、下次时间和定时尝试标记。设置采用来源代次检查，重新打开配置不会自行启动调度器。
+- 在 SQLite 即时事务内选择并领取到期来源、捕获订阅地址、登记持有者。每句柄单批执行，单批最多十个任务。两个独立 Bun 进程争用一个到期来源，只有一个执行抓取。
+- 手动刷新可取代定时任务。关闭计划撤销未提交的定时票据，跨进程的迟到结果被拒绝。同句柄可立即取消网络。停止调度器保留计划，关闭配置会停止它。定时器不阻止宿主退出。
+- 成功或失败后，从结束时间再等待完整间隔。进程被 SIGKILL 后通过文件锁识别中断，保留下次时间，避免重复补跑。故障与解析失败保留最近成功的目录和固定出口。使用本地 HTTPS 服务验证定时任务复用已有抓取限制，并在超时后推迟重试。
+- 16 项调度测试通过。备份恢复保留计划且不启动调度。另用 `git archive aa70c85 plugin` 导出的实际 v3 代码生成原库和备份，两条升级路径均保持既有目录、出口认证和默认关闭的计划。模拟迁移中索引冲突，新增列及版本整体回滚。
+
+| 验证范围 | 结果 | 日志位于 `runtime/` |
+| --- | --- | --- |
+| P1、P2、调度及 P0 控制与租约联合回归 | 100/100，0 失败 | `p2-schedule-final.log` |
+| 实际 v3 原库和备份升级 | 两条路径通过 | `p2-schedule-compat.log` |
+| 固定 Magpie 源码清单识别 | 1/1 | `p2-schedule-manifest.log` |
+| 调度首轮与补测 | 15/15，补慢请求结束计时后 16/16 | `p2-schedule-first.log`、`p2-schedule-second.log` |
+
+```sh
+BUN_INSTALL_AUTO=disable .tools/bun-1.4.2/bun test ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs ./test/fetch.test.mjs ./test/scheduler.test.mjs ./spikes/p0/runtime/control.test.mjs ./spikes/p0/runtime/lease.test.mjs
+bash test/manifest.sh
+```
+
+后台调用和限制见[定时订阅刷新](docs/v0.1.0-plan.md#定时订阅刷新)。来源计划与调度器启动尚未接入页面或真实宿主。时间调整会影响到期判断，原配置和恢复副本不能同时启用。下一批可推进固定节点的内核配置生成与离线校验，再接明确安装和运行的验证门禁。本批仅用临时配置和合成服务，新增调度改动尚未提交或推送。
+
+### 2026-12-16 · P2 第四批 · 固定节点配置生成与离线校验
+
+- 新增[连接字段校验](plugin/src/connection.mjs)，由订阅导入和快照消费共用，保持原有节点规范化规则。新增[配置生成器](plugin/src/core-config.mjs)与 `store.prepareCoreConfig`，只从当前出口代次的冻结节点生成一条固定出站和明确的匹配规则。刷新、来源改址和重开不会改变原快照的配置。
+- 内核内部端口与出口保留端口分开检查，内部认证不允许复用出口认证。配置不用订阅或出口名称，不合并任意订阅配置、分组或规则。关闭额外监听、控制器、DNS 服务、TUN、NTP、嗅探、外部资源更新和持久选择。生成的配置与计划只留后台，普通视图不增加敏感字段。
+- 新增[离线校验器](plugin/src/core-check.mjs)和显式 `coreBackend()` 入口。默认仅接受校验过大小和 SHA-256 的固定官方 v1.19.35 macOS ARM64 文件，使用临时私有目录、环境白名单及 `-t`。每次五秒，诊断输出合计最多 16 KiB，退出后清理。错误不携带底层诊断或配置内容。
+- 16 项配置与校验器测试通过，覆盖旧快照保持、显式替换、端口及认证冲突、密文损坏、未知/歧义字段、不可变计划、环境隔离、失败、输出超限、取消、超时、执行失败和同大小坏二进制拒绝。产品代码不导入 `spikes/` 或本地缓存。
+- 使用已经缓存的固定官方二进制，在沙箱内运行[显式离线集成脚本](test/core-offline.mjs)。HTTP 无认证、HTTP 认证、SOCKS5 IPv6、SOCKS5 认证四组合成配置均通过。每次执行前重新核对官方二进制摘要。未重复下载、安装或启用代理转发。
+
+| 验证范围 | 结果 | 日志位于 `runtime/` |
+| --- | --- | --- |
+| P1、P2、调度、配置及 P0 控制与租约联合回归 | 116/116，0 失败 | `p2-config-final.log` |
+| 显式后台入口补充后定向回归 | 16/16 | `p2-config-entry.log` |
+| 固定官方内核离线配置检查 | 4/4 | `p2-config-official.log` |
+| 固定 Magpie 源码清单识别 | 1/1 | `p2-config-manifest.log` |
+
+```sh
+BUN_INSTALL_AUTO=disable .tools/bun-1.4.2/bun test ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs ./test/fetch.test.mjs ./test/scheduler.test.mjs ./test/core-config.test.mjs ./spikes/p0/runtime/control.test.mjs ./spikes/p0/runtime/lease.test.mjs
+bash test/manifest.sh
+# 显式使用已经存在且摘要匹配的官方文件，不会自动获取。
+.tools/bun-1.4.2/bun test/core-offline.mjs "$PWD/spikes/p0/real-core/.cache/mihomo-v1.19.35"
+```
+
+后台调用和限制见[固定节点配置与离线校验](docs/v0.1.0-plan.md#固定节点配置与离线校验)。本批只验证生成内容和解析结果，未分配端口、安装内核、启动实际出口或验证转发。下一批可实现官方归档的受控离线导入与不可变安装，再继续运行实例所有权和端口门禁。调度及本批新增改动均尚未提交或推送。
+
+### 2026-12-16 · 平台范围扩展
+
+- 用户明确要求 Windows、Linux 和 Intel Mac。当前版本仍为 Mihomo v1.19.35，目标覆盖三种系统的 x64、ARM64 六个组合。范围与门禁见[平台支持](docs/platform-support.md)。
+- 通过 GitHub 发布 API 核对六份官方归档的名称、大小和 SHA-256，下载到忽略的 `runtime/platform-cores/`，核对后计算解包文件的大小与摘要。新增[平台资产清单](plugin/src/core-releases.mjs)，按平台及架构选择，未知组合拒绝。没有执行 Windows 或 Linux 二进制。
+- 新增[文件权限适配](plugin/src/filesystem.mjs)。POSIX 检查所有者与权限，Windows 检查原生 DACL 和重解析点，新目录显式保护。新 `systemKeys` 接口覆盖系统凭据 API，保留 `macOSKeys` 旧入口。测试仅用内存替身，不操作真实系统凭据。
+- 刷新持有者改为独立 SQLite 数据库长期写事务，消除 Darwin FFI。schema v5 撤销升级前的未完成票据，保留旧标记文件。必须停旧宿主升级。补测活动持有者、子进程强制退出、损坏标记拒绝、旧票据迁移和计划争用。
+- 新增[六平台 CI](.github/workflows/platforms.yml)，固定 Bun 和 action SHA。原生平台在 CI 中核对自己的归档与二进制并跑四组离线配置。工作流尚未提交或触发，不能据矩阵声明已完成 Windows/Linux 原生验证。
+
+| 验证范围 | 结果 | 日志位于 `runtime/` |
+| --- | --- | --- |
+| 本机联合回归 | 121/121，0 失败 | `platform-final.log` |
+| 补齐迁移及损坏标记的平台定向测试 | 7/7 | `platform-compat.log` |
+| 六个平台归档与二进制摘要 | 六份全部一致 | `platform-assets.log`、`platform-inspection.log` |
+| ARM Mac 官方内核离线配置 | 4/4 | `platform-arm-offline.log` |
+| Intel 官方内核经 Rosetta 离线配置 | 4/4 | `platform-intel-offline.log` |
+| 固定 Magpie 清单识别 | 1/1 | `platform-manifest.log` |
+
+本机 Docker 客户端存在但 daemon 未运行，没有可用的 Windows/Linux 原生执行环境。因此这些平台的 ACL、凭据服务、原生配置和宿主行为仍待 CI 或测试机验证。Rosetta 只验证 Intel 内核的离线解析，不等于 Intel 原生后台和宿主已验收。所有新增改动仍在工作区，未提交或推送。

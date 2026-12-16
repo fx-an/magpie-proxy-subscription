@@ -6,7 +6,7 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 ## Status / 当前状态
 
-**v0.1.0 已完成 P2 订阅解析与显式抓取的隔离实现。** 后台支持 HTTP、SOCKS5 节点和嵌套手选组。抓取已通过本地 HTTPS 服务测试。定时刷新、分组出口和运行中切换尚未接入。系统钥匙串仅用替身验证。 [本地进度](PROGRESS.md) · [实施计划](docs/v0.1.0-plan.md)
+**v0.1.0 已完成 P2 订阅刷新、固定节点配置生成与离线校验的隔离实现。** 后台支持 HTTP、SOCKS5 节点和嵌套手选组。刷新计划默认关闭。托管安装、实际出口监听、分组出口和运行中切换尚未接入。系统凭据服务仅用替身验证。六个平台的适配范围和待验项见[平台支持](docs/platform-support.md)。 [本地进度](PROGRESS.md) · [实施计划](docs/v0.1.0-plan.md)
 
 **P0-A through P0-H cover native bootstrap, core lifecycle, synthetic account edits and recovery after interrupted writes. Production writes remain unverified. No usable plugin release is available yet.**
 
@@ -42,8 +42,8 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
 - Lossless binding requests using only public Management API data, and an honest external-concurrency contract.
 - Real Magpie page authorization bootstrap, cross-process ownership and restart recovery.
-- The approved managed-core direction still needs an installer, integrity checks, platform tests and license review.
-- The [offline importer](docs/v0.1.0-plan.md#离线订阅导入) validates inline YAML/JSON and plain or Base64 URI lists. [Explicit fetching](docs/v0.1.0-plan.md#显式订阅抓取) is tested against synthetic local HTTPS services. Scheduled refresh, group-based exits and live switching remain pending.
+- [Frozen-node configurations](docs/v0.1.0-plan.md#固定节点配置与离线校验) pass offline checks with the ARM64 macOS core and the Intel core under Rosetta. Six platform artifacts and backend adapters are registered in the [platform matrix](docs/platform-support.md). Managed acquisition, installation, listener ownership, forwarding, further platform tests and license review remain pending.
+- The [offline importer](docs/v0.1.0-plan.md#离线订阅导入) validates inline YAML/JSON and plain or Base64 URI lists. [Explicit fetching](docs/v0.1.0-plan.md#显式订阅抓取) is tested against synthetic local HTTPS services. [Scheduled refresh](docs/v0.1.0-plan.md#定时订阅刷新) is opt-in and requires an explicitly started backend scheduler. Group-based exits and live switching remain pending.
 
 The experiments under `spikes/` are throwaway P0 evidence. Product development is underway in `plugin/`. Live account writes, installation and release remain gated.
 

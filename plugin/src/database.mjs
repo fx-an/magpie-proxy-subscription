@@ -1,6 +1,7 @@
+import { assertPrivateDirectory, assertPrivateFile } from './filesystem.mjs';
 import { Database } from 'bun:sqlite';
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, realpathSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { closeSync, constants, fstatSync, openSync } from 'node:fs';
+import { join } from 'node:path';
 
 const schema = `
 CREATE TABLE meta (check_value TEXT NOT NULL);
@@ -26,13 +27,7 @@ CREATE TABLE exits (
 );
 PRAGMA user_version = 1;`;
 
-export function privateDirectory(root, create = false) {
-  if (process.platform !== 'darwin' || !isAbsolute(root)) throw new Error('UNSUPPORTED_PROFILE');
-  if (create) mkdirSync(root, { mode: 0o700, recursive: true });
-  const dir = lstatSync(root);
-  if (!dir.isDirectory() || realpathSync(root) !== root || dir.uid !== process.getuid() || (dir.mode & 0o777) !== 0o700)
-    throw new Error('UNSAFE_DIRECTORY');
-}
+export const privateDirectory = assertPrivateDirectory;
 
 export function openDatabase(root, secrets, existing = false) {
   privateDirectory(root, !existing);
@@ -40,8 +35,7 @@ export function openDatabase(root, secrets, existing = false) {
   const fd = openSync(path, (existing ? 0 : constants.O_CREAT) | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
   try {
     const st = fstatSync(fd);
-    if (!st.isFile() || st.uid !== process.getuid() || st.nlink !== 1 || (st.mode & 0o777) !== 0o600)
-      throw new Error('UNSAFE_DATABASE');
+    try { assertPrivateFile(path,st); } catch { throw new Error('UNSAFE_DATABASE'); }
   } finally { closeSync(fd); }
   const db = new Database(path, { strict: true, readwrite: true, create: false });
   try {
@@ -52,7 +46,7 @@ export function openDatabase(root, secrets, existing = false) {
         if (db.query('SELECT 1 FROM sqlite_master LIMIT 1').get()) throw new Error('UNKNOWN_DATABASE');
         db.exec(schema);
         db.query('INSERT INTO meta VALUES (?)').run(secrets.seal('profile', 'v1'));
-      } else if (version !== 1 && version !== 2 && version !== 3) throw new Error('UNSUPPORTED_SCHEMA');
+      } else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw new Error('UNSUPPORTED_SCHEMA');
       const check = db.query('SELECT check_value FROM meta').get();
       if (secrets.open('profile', check?.check_value) !== 'v1') throw new Error('PROFILE_MISMATCH');
       // Verify the old key before any migration. Upgrade with v1 hosts stopped.
@@ -65,6 +59,18 @@ export function openDatabase(root, secrets, existing = false) {
       if (version < 3) db.exec(`
         ALTER TABLE revisions ADD COLUMN metadata TEXT;
         PRAGMA user_version=3;
+      `);
+      if (version < 4) db.exec(`
+        ALTER TABLE sources ADD COLUMN refresh_interval_ms INTEGER NOT NULL DEFAULT 0
+          CHECK(refresh_interval_ms=0 OR refresh_interval_ms BETWEEN 60000 AND 604800000);
+        ALTER TABLE sources ADD COLUMN next_refresh_at INTEGER CHECK(next_refresh_at>=0);
+        ALTER TABLE sources ADD COLUMN scheduled_attempt INTEGER;
+        CREATE INDEX sources_refresh_due ON sources(next_refresh_at) WHERE refresh_interval_ms>0;
+        PRAGMA user_version=4;
+      `);
+      if (version < 5) db.exec(`
+        UPDATE sources SET status='error',last_error='INTERRUPTED',owner=NULL,scheduled_attempt=NULL WHERE status='fetching';
+        PRAGMA user_version=5;
       `);
     }).immediate();
     return db;

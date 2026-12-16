@@ -24,3 +24,6 @@ key.ref
 refresh-*.lock
 *.mps
 *.mps.partial
+
+# Cross-platform refresh owner databases
+refresh-*.owner.sqlite*

@@ -1,68 +1,59 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { dlopen, FFIType } from 'bun:ffi';
+import { Database } from 'bun:sqlite';
+import { assertPrivateFile } from './filesystem.mjs';
+const pattern = /^refresh-[a-f0-9-]{36}\.owner\.sqlite$/;
+const application = 0x4d50534c;
 
-// Darwin flock lifetime follows the open file description. Each store has a
-// unique owner. Never recycle a pathname or guess liveness from PID or age.
-const libc = dlopen('/usr/lib/libSystem.B.dylib', {
-  flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
-});
-const pattern = /^refresh-[a-f0-9-]{36}\.lock$/;
+// A dedicated SQLite connection holds BEGIN IMMEDIATE for the owner's lifetime.
+// OS file locks release on process exit on all supported SQLite platforms.
 function lock(path, create) {
-  const flags = constants.O_RDWR | constants.O_NOFOLLOW | (create ? constants.O_CREAT | constants.O_EXCL : 0);
-  const fd = openSync(path, flags, 0o600);
+  let created=false, db;
   try {
-    const st = fstatSync(fd);
-    if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid() || (st.mode & 0o777) !== 0o600)
+    const fd=openSync(path,constants.O_RDWR | constants.O_NOFOLLOW | (create ? constants.O_CREAT|constants.O_EXCL : 0),0o600);
+    created=create;
+    try {assertPrivateFile(path,fstatSync(fd));} finally {closeSync(fd);}
+    db=new Database(path,{strict:true,readwrite:true,create:false});
+    db.exec('PRAGMA busy_timeout=0; PRAGMA trusted_schema=OFF;');
+    if (create) db.exec(`PRAGMA journal_mode=DELETE; CREATE TABLE lease(id INTEGER PRIMARY KEY CHECK(id=1)); INSERT INTO lease VALUES(1); PRAGMA application_id=${application};`);
+    if (db.query('PRAGMA application_id').get().application_id!==application || !db.query('SELECT 1 FROM lease WHERE id=1').get())
       throw new Error('UNSAFE_REFRESH_LOCK');
-    if (libc.symbols.flock(fd, 2 | 4) === 0) return fd; // LOCK_EX | LOCK_NB
-  } catch (error) { closeSync(fd); throw error; }
-  closeSync(fd);
-  return null; // Busy or indeterminate. Never cancel on this evidence.
+    try {db.exec('BEGIN IMMEDIATE');}
+    catch(error) {if (error.code==='SQLITE_BUSY' || error.errno===5) {db.close();return null;}throw error;}
+    return db;
+  } catch(error) {
+    db?.close();
+    if (created) unlinkSync(path);
+    throw error;
+  }
 }
-
-// Call under BEGIN IMMEDIATE, as with creation of a new owner. A missing
-// marker is conclusive only within this private, cooperative profile directory.
 export function recoverRefreshes(db, directory) {
-  const owners = new Set(db.query("SELECT DISTINCT owner FROM sources WHERE status='fetching'").all().map(r => r.owner));
-  for (const name of readdirSync(directory)) if (pattern.test(name)) owners.add(name);
-  let recovered = 0;
-  for (const owner of owners) {
-    if (!pattern.test(owner)) throw new Error('INVALID_REFRESH_OWNER');
-    const path = join(directory, owner);
-    let fd;
-    try { fd = lock(path, false); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (fd === null) continue;
+  const owners=new Set(db.query("SELECT DISTINCT owner FROM sources WHERE status='fetching'").all().map(r=>r.owner));
+  for(const name of readdirSync(directory)) if(pattern.test(name))owners.add(name);
+  let recovered=0;
+  for(const owner of owners) {
+    if(!pattern.test(owner))throw new Error('INVALID_REFRESH_OWNER');
+    const path=join(directory,owner);
+    let held;
+    try {held=lock(path,false);} catch(error) {if(error.code!=='ENOENT')throw error;}
+    if(held===null)continue;
     try {
-      recovered += db.query(`UPDATE sources SET status='error',last_error='INTERRUPTED',owner=NULL
+      recovered+=db.query(`UPDATE sources SET status='error',last_error='INTERRUPTED',owner=NULL,scheduled_attempt=NULL
         WHERE status='fetching' AND owner=?`).run(owner).changes;
-      if (fd !== undefined) unlinkSync(path);
-    } finally { if (fd !== undefined) closeSync(fd); }
+    } finally {held?.close();}
+    // Windows requires closing the descriptor before removing the file. The
+    // profile writer transaction prevents another cooperative owner reusing it.
+    if(held)unlinkSync(path);
   }
   return recovered;
 }
-
 export function refreshOwner(directory) {
-  const name = `refresh-${randomUUID()}.lock`;
-  const path = join(directory, name);
-  let fd;
+  const name=`refresh-${randomUUID()}.owner.sqlite`,path=join(directory,name);
+  let held;
   return {
     name,
-    acquire() {
-      if (fd === undefined) {
-        const handle = lock(path, true);
-        if (handle === null) throw new Error('REFRESH_LOCK_UNAVAILABLE');
-        fd = handle;
-      }
-      return name;
-    },
-    close() {
-      if (fd === undefined) return;
-      // Only the serialized recovery pass removes released markers.
-      closeSync(fd);
-      fd = undefined;
-    },
+    acquire() {if(!held){held=lock(path,true);if(!held)throw new Error('REFRESH_LOCK_UNAVAILABLE');}return name;},
+    close() {held?.close();held=undefined;},
   };
 }

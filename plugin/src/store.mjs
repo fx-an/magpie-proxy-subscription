@@ -1,4 +1,6 @@
+import { buildCoreConfig } from './core-config.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { refreshScheduler } from './scheduler.mjs';
 import { fetchSubscription } from './fetch.mjs';
 import { parseSubscription } from './subscription.mjs';
 import { readCatalog, sealCatalog } from './catalog.mjs';
@@ -52,6 +54,7 @@ export function openStore(directory, key, existing = false) {
   const run = (sql, ...args) => db.query(sql).run(...args);
   const write = fn => db.transaction(fn).immediate();
   const downloads = new Map();
+  let scheduler;
   function pending({ source, attempt }) {
     const row = one('SELECT attempt, status, owner FROM sources WHERE id=?', source);
     requireState(row?.status === 'fetching' && row.attempt === attempt && row.owner === owner.name, 'STALE_REFRESH');
@@ -59,7 +62,9 @@ export function openStore(directory, key, existing = false) {
   function fail(ticket, code) {
     write(() => {
       pending(ticket);
-      run("UPDATE sources SET status='error', owner=NULL, last_error=? WHERE id=?", code, ticket.source);
+      run(`UPDATE sources SET status='error', owner=NULL, scheduled_attempt=NULL, last_error=?,
+        next_refresh_at=CASE WHEN refresh_interval_ms>0 THEN ?+refresh_interval_ms ELSE NULL END
+        WHERE id=?`, code, Date.now(), ticket.source);
     });
   }
   function publish(ticket, prepare) {
@@ -78,7 +83,10 @@ export function openStore(directory, key, existing = false) {
           source, revision, catalog.digest, catalog.metadata);
         const insert = db.query('INSERT INTO nodes VALUES (?,?,?,?,?,?)');
         for (const { id, name, protocol, payload } of catalog.rows) insert.run(source, revision, id, name, protocol, payload);
-        run("UPDATE sources SET revision=?,status='ready',owner=NULL,succeeded=?,last_error=NULL WHERE id=?", revision, Date.now(), source);
+        const finished = Date.now();
+        run(`UPDATE sources SET revision=?,status='ready',owner=NULL,scheduled_attempt=NULL,succeeded=?,last_error=NULL,
+          next_refresh_at=CASE WHEN refresh_interval_ms>0 THEN ?+refresh_interval_ms ELSE NULL END
+          WHERE id=?`, revision, finished, finished, source);
         return revision;
       });
     } catch (error) {
@@ -88,14 +96,43 @@ export function openStore(directory, key, existing = false) {
       throw new Error('STORAGE_FAILED');
     }
   }
-  function begin(source, includeURL = false) {
-    return write(() => {
-      const row = one(`UPDATE sources SET attempt=attempt+1, attempted=?, status='fetching', owner=?, last_error=NULL
-        WHERE id=? RETURNING attempt,url`, Date.now(), owner.acquire(), source);
-      requireState(row, 'UNKNOWN_SOURCE');
-      return { ticket: Object.freeze({ source, attempt: row.attempt }),
-        url: includeURL ? secrets.open(`url/${source}`, row.url) : undefined };
-    });
+  function beginRow(source, includeURL, now = Date.now(), scheduled = false) {
+    const row = one(`UPDATE sources SET attempt=attempt+1, attempted=?, status='fetching', owner=?, last_error=NULL,
+      scheduled_attempt=CASE WHEN ? THEN attempt+1 ELSE NULL END,
+      next_refresh_at=CASE WHEN refresh_interval_ms>0 THEN ?+refresh_interval_ms ELSE NULL END
+      WHERE id=? RETURNING attempt,url`, now, owner.acquire(), Number(scheduled), now, source);
+    requireState(row, 'UNKNOWN_SOURCE');
+    return { ticket: Object.freeze({ source, attempt: row.attempt }),
+      url: includeURL ? secrets.open(`url/${source}`, row.url) : undefined };
+  }
+  function begin(source, includeURL = false) { return write(() => beginRow(source, includeURL)); }
+  function fetchOptions(options, fetcher) {
+    requireState(options && typeof options === 'object' &&
+      (options.timeoutMs === undefined || Number.isInteger(options.timeoutMs) && options.timeoutMs >= 1 && options.timeoutMs <= 60000) &&
+      (options.signal === undefined || options.signal instanceof AbortSignal) && typeof fetcher === 'function', 'INVALID_FETCH_OPTIONS');
+  }
+  async function downloadRefresh({url, ticket}, options, fetcher, scheduled = false) {
+    const { source } = ticket;
+    downloads.get(source)?.abort();
+    const job = new AbortController();
+    job.scheduled = scheduled;
+    downloads.set(source, job);
+    const signal = options.signal ? AbortSignal.any([job.signal, options.signal]) : job.signal;
+    let bytes;
+    try {
+      bytes = await fetcher(url, { timeoutMs: options.timeoutMs, signal });
+    } catch (error) {
+      if (!db) throw new Error('PROFILE_CLOSED');
+      const known = ['FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED', 'REDIRECT_BLOCKED',
+        'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED'];
+      const code = known.includes(error?.message) ? error.message : 'FETCH_FAILED';
+      fail(ticket, code);
+      throw new Error(code);
+    } finally {
+      if (downloads.get(source) === job) downloads.delete(source);
+    }
+    if (!db) throw new Error('PROFILE_CLOSED');
+    return publish(ticket, () => parseSubscription(bytes));
   }
   function selection({ source, revision, node }) {
     const current = one('SELECT revision FROM sources WHERE id=?', source);
@@ -107,9 +144,18 @@ export function openStore(directory, key, existing = false) {
     requireState(row && row.generation === generation, 'STALE_EXIT');
     return row;
   }
+  function material(row) {
+    const { source, revision, node } = row;
+    const data = one('SELECT payload,protocol FROM nodes WHERE source=? AND revision=? AND id=?', source, revision, node);
+    requireState(data, 'SNAPSHOT_UNAVAILABLE');
+    const connection = secrets.open(`node/${source}/${revision}/${node}`, data.payload);
+    requireState(secrets.digest(JSON.stringify([source, data.protocol, connection])) === node, 'SNAPSHOT_UNAVAILABLE');
+    return { connection, protocol: data.protocol, auth: secrets.open(`exit/${row.id}`, row.auth) };
+  }
   return {
     close() {
       if (!db) return;
+      void scheduler?.stop();
       for (const job of downloads.values()) job.abort();
       downloads.clear();
       try { owner.close(); } finally { db.close(); db = null; secrets.destroy(); }
@@ -140,7 +186,9 @@ export function openStore(directory, key, existing = false) {
         // A changed URL invalidates outstanding tickets but never replaces a frozen snapshot.
         if (changed) {
           run(`UPDATE sources SET name=?,url=?,generation=generation+1,attempt=attempt+1,revision=0,status='idle',owner=NULL,
-            attempted=NULL,succeeded=NULL,last_error=NULL WHERE id=?`, label(name), secrets.seal(`url/${id}`, next), id);
+            attempted=NULL,succeeded=NULL,last_error=NULL,scheduled_attempt=NULL,
+            next_refresh_at=CASE WHEN refresh_interval_ms>0 THEN ?+refresh_interval_ms ELSE NULL END
+            WHERE id=?`, label(name), secrets.seal(`url/${id}`, next), Date.now(), id);
         } else run('UPDATE sources SET name=?,generation=generation+1 WHERE id=?', label(name), id);
       });
     },
@@ -166,29 +214,51 @@ export function openStore(directory, key, existing = false) {
     beginRefresh(source) { return begin(source).ticket; },
     failRefresh(ticket) { fail(ticket, 'FETCH_FAILED'); },
     async refreshSource(source, options = {}, fetcher = fetchSubscription) {
-      requireState(options && typeof options === 'object' &&
-        (options.timeoutMs === undefined || Number.isInteger(options.timeoutMs) && options.timeoutMs >= 1 && options.timeoutMs <= 60000) &&
-        (options.signal === undefined || options.signal instanceof AbortSignal) && typeof fetcher === 'function', 'INVALID_FETCH_OPTIONS');
-      const { url, ticket } = begin(source, true);
-      downloads.get(source)?.abort();
-      const job = new AbortController();
-      downloads.set(source, job);
-      const signal = options.signal ? AbortSignal.any([job.signal, options.signal]) : job.signal;
-      let bytes;
-      try {
-        bytes = await fetcher(url, { timeoutMs: options.timeoutMs, signal });
-      } catch (error) {
-        if (!db) throw new Error('PROFILE_CLOSED');
-        const known = ['FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED', 'REDIRECT_BLOCKED',
-          'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED'];
-        const code = known.includes(error?.message) ? error.message : 'FETCH_FAILED';
-        fail(ticket, code); // A newer ticket must keep its own status.
-        throw new Error(code);
-      } finally {
-        if (downloads.get(source) === job) downloads.delete(source);
-      }
-      if (!db) throw new Error('PROFILE_CLOSED');
-      return publish(ticket, () => parseSubscription(bytes));
+      fetchOptions(options, fetcher);
+      return downloadRefresh(begin(source, true), options, fetcher);
+    },
+    configureRefresh(source, generation, intervalMs) {
+      requireState(Number.isInteger(intervalMs) && (intervalMs === 0 || intervalMs >= 60000 && intervalMs <= 604800000), 'INVALID_REFRESH_INTERVAL');
+      write(() => {
+        const row = one('SELECT generation,attempt,scheduled_attempt,status,revision FROM sources WHERE id=?', source);
+        requireState(row && row.generation === generation, 'STALE_SOURCE');
+        // Changing a plan invalidates its running ticket across every process.
+        // A manual request is independent and may finish under the new plan.
+        if (row.status === 'fetching' && row.scheduled_attempt === row.attempt)
+          run(`UPDATE sources SET attempt=attempt+1,scheduled_attempt=NULL,owner=NULL,last_error=NULL,
+            status=CASE WHEN revision>0 THEN 'ready' ELSE 'idle' END WHERE id=?`, source);
+        run(`UPDATE sources SET generation=generation+1,refresh_interval_ms=?,next_refresh_at=? WHERE id=?`,
+          intervalMs, intervalMs ? Date.now() + intervalMs : null, source);
+      });
+      if (downloads.get(source)?.scheduled) downloads.get(source).abort();
+    },
+    startScheduler({pollMs = 1000, timeoutMs = 15000} = {}, fetcher = fetchSubscription) {
+      requireState(db, 'PROFILE_CLOSED');
+      requireState(!scheduler || !scheduler.status.running && !scheduler.status.busy, 'SCHEDULER_RUNNING');
+      fetchOptions({timeoutMs}, fetcher);
+      scheduler = refreshScheduler(async signal => {
+        if (signal.aborted || !db) return false;
+        const started = write(() => {
+          recoverRefreshes(db, directory);
+          const now = Date.now();
+          const due = one(`SELECT id FROM sources WHERE refresh_interval_ms>0 AND next_refresh_at<=?
+            AND status<>'fetching' ORDER BY next_refresh_at,rowid LIMIT 1`, now);
+          return due ? beginRow(due.id, true, now, true) : null;
+        });
+        if (!started) return false;
+        try { await downloadRefresh(started, {timeoutMs, signal}, fetcher, true); }
+        catch (error) {
+          // Refresh errors have already been stored or superseded. Unexpected
+          // failures stop this batch and surface only a fixed scheduler code.
+          const handled = ['STALE_REFRESH','PROFILE_CLOSED','FETCH_FAILED','FETCH_TIMEOUT','FETCH_CANCELLED',
+            'DESTINATION_BLOCKED','REDIRECT_BLOCKED','REDIRECT_LIMIT','RESPONSE_TOO_LARGE','UNSUPPORTED_ENCODING',
+            'HTTP_FAILED','STORAGE_FAILED'];
+          const row = db && one('SELECT status,attempt FROM sources WHERE id=?', started.ticket.source);
+          if (!handled.includes(error.message) && row?.status === 'fetching' && row.attempt === started.ticket.attempt) throw error;
+        }
+        return true;
+      }, {pollMs});
+      return scheduler;
     },
     // P1 normalized-record fixtures and untrusted subscription bytes share
     // the same ticket checks, atomic publication and rollback path.
@@ -233,14 +303,17 @@ export function openStore(directory, key, existing = false) {
     },
     // Private backend material. Never expose to the page or log the result.
     material(id, generation) {
+      return db.transaction(() => material(exit(id, generation)))();
+    },
+    prepareCoreConfig(id, generation, { port, auth } = {}) {
       return db.transaction(() => {
         const row = exit(id, generation);
-        const { source, revision, node } = row;
-        const data = one('SELECT payload,protocol FROM nodes WHERE source=? AND revision=? AND id=?', source, revision, node);
-        requireState(data, 'SNAPSHOT_UNAVAILABLE');
-        const connection = secrets.open(`node/${source}/${revision}/${node}`, data.payload);
-        requireState(secrets.digest(JSON.stringify([source, data.protocol, connection])) === node, 'SNAPSHOT_UNAVAILABLE');
-        return { connection, protocol: data.protocol, auth: secrets.open(`exit/${id}`, row.auth) };
+        requireState(Number.isInteger(port) && port >= 1024 && port <= 65535, 'INVALID_INTERNAL_PORT');
+        requireState(!one('SELECT 1 FROM exits WHERE port=? UNION ALL SELECT 1 FROM retired_ports WHERE port=?', port, port), 'PORT_RESERVED');
+        const { protocol, connection, auth: exitAuth } = material(row);
+        requireState(auth !== exitAuth, 'INTERNAL_AUTH_REUSE');
+        return Object.freeze({ exit: id, generation, snapshot: row.node,
+          plan: buildCoreConfig(protocol, connection, {port, auth}) });
       })();
     },
     view() {
@@ -256,7 +329,7 @@ export function openStore(directory, key, existing = false) {
           ON s.id=r.source AND s.revision=r.revision ORDER BY r.rowid`).all()
           .flatMap(row => readCatalog(secrets, row, bySource.get(row.source) ?? []));
         return {
-          sources: db.query('SELECT id,name,status,generation,attempt,revision,last_error,attempted,succeeded FROM sources ORDER BY rowid').all(),
+          sources: db.query('SELECT id,name,status,generation,attempt,revision,last_error,attempted,succeeded,refresh_interval_ms,next_refresh_at FROM sources ORDER BY rowid').all(),
           nodes, groups,
           exits: db.query(`SELECT e.id,e.name,e.source,e.revision,e.node,e.generation,e.port,e.enabled,n.name AS nodeName,
             NOT EXISTS(SELECT 1 FROM nodes cur WHERE cur.source=e.source AND cur.revision=s.revision AND cur.id=e.node) AS needsReview

@@ -13,3 +13,8 @@ export async function openProfile(directory, key) {
 export async function profileBackend() {
   return import('./src/managed.mjs');
 }
+
+// Loading this API does not locate, download, install or execute a core.
+export async function coreBackend() {
+  return import('./src/core-check.mjs');
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:https';
 import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { subscriptionFetcher, publicAddress } from '../plugin/src/fetch.mjs';
@@ -23,9 +23,9 @@ async function fixture(t, handler = (req, res) => res.end(body)) {
     if (server?.listening) await new Promise(resolve => server.close(resolve));
     rmSync(root, { recursive: true });
   });
+  writeFileSync(join(root,'cert.cnf'), '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN=fixture.invalid\n[ext]\nsubjectAltName=DNS:fixture.invalid\n', {mode:0o600});
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
-    '-nodes', '-days', '1', '-keyout', 'key', '-out', 'cert', '-subj', '/CN=fixture.invalid',
-    '-addext', 'subjectAltName=DNS:fixture.invalid'], { cwd: root, stdio: 'ignore' });
+    '-nodes', '-days', '1', '-keyout', 'key', '-out', 'cert', '-config', 'cert.cnf'], { cwd: root, stdio: 'ignore' });
   const ca = readFileSync(join(root, 'cert'));
   server = createServer({ key: readFileSync(join(root, 'key')), cert: ca }, (req, res) => {
     requests.push({ path: req.url, headers: req.headers, method: req.method });
@@ -299,4 +299,26 @@ test('resolver errors are redacted and invalid refresh options do not leave a pe
     await assert.rejects(f.store.refreshSource(f.source,options,f.fetcher), /INVALID_FETCH_OPTIONS/);
   assert.deepEqual(f.store.view(),before);
   assert.equal(f.requests.length,0);
+});
+
+test('scheduled jobs use the bounded HTTPS fetch path and postpone a timed-out retry', async t => {
+  let stall = false;
+  const f = await fixture(t, (_, res) => { if (!stall) res.end(body); });
+  const { Database } = await import('bun:sqlite');
+  const raw = new Database(join(f.root,'profile','profile.sqlite'));
+  const due = () => raw.query('UPDATE sources SET next_refresh_at=? WHERE id=?').run(Date.now()-1,f.source);
+  f.store.configureRefresh(f.source,1,60000);
+  due();
+  const scheduler = f.store.startScheduler({pollMs:60000,timeoutMs:100},f.fetcher);
+  try {
+    assert.equal(await scheduler.runOnce(),1);
+    assert.equal(f.store.view().sources[0].status,'ready');
+    const nodes=f.store.view().nodes;
+    stall=true;due();
+    assert.equal(await scheduler.runOnce(),1);
+    assert.equal(f.store.view().sources[0].last_error,'FETCH_TIMEOUT');
+    assert.deepEqual(f.store.view().nodes,nodes);
+    assert.equal(await scheduler.runOnce(),0);
+    assert.equal(f.requests.length,2);
+  } finally { await scheduler.stop();raw.close(); }
 });

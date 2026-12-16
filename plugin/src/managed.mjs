@@ -1,3 +1,4 @@
+import { assertPrivateFile, createPrivateDirectory } from './filesystem.mjs';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, mkdirSync, mkdtempSync, openSync,
   readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,8 +15,8 @@ const service = 'magpie-proxy-subscription.profile.v1';
 
 // Only invoked by an explicit backend request. Each new profile owns a fresh
 // random account, independent of the human-readable directory name.
-export function macOSKeys(api = Bun.secrets) {
-  if (process.platform !== 'darwin') throw new Error('UNSUPPORTED_PROFILE');
+export function systemKeys(api = Bun.secrets) {
+  if (!['darwin','linux','win32'].includes(process.platform)) throw new Error('UNSUPPORTED_PROFILE');
   return {
     async read(name) {
       const value = await api.get({ service, name });
@@ -30,13 +31,19 @@ export function macOSKeys(api = Bun.secrets) {
   };
 }
 
+// Retained for callers that explicitly select the macOS adapter.
+export function macOSKeys(api = Bun.secrets) {
+  if (process.platform !== 'darwin') throw new Error('UNSUPPORTED_PROFILE');
+  return systemKeys(api);
+}
+
 function location(base, id) {
-  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw new Error('INVALID_PROFILE_ID');
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id)) throw new Error('INVALID_PROFILE_ID');
   privateDirectory(base);
   return join(base, id);
 }
 function reserve(path) {
-  try { mkdirSync(path, { mode: 0o700 }); }
+  try { createPrivateDirectory(path); }
   catch (error) { if (error.code === 'EEXIST') throw new Error('PROFILE_EXISTS'); throw error; }
 }
 function writeNew(path, bytes) {
@@ -47,8 +54,8 @@ function readPrivate(path, limit) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const st = fstatSync(fd);
-    if (!st.isFile() || st.uid !== process.getuid() || st.nlink !== 1 || (st.mode & 0o777) !== 0o600 || st.size > limit)
-      throw new Error('UNSAFE_PROFILE_FILE');
+    assertPrivateFile(path,st);
+    if (st.size > limit) throw new Error('UNSAFE_PROFILE_FILE');
     const bytes = readFileSync(fd);
     if (bytes.length !== st.size) throw new Error('FILE_CHANGED');
     return bytes;
@@ -158,7 +165,7 @@ export async function restoreProfile(base, id, provider, file) {
       db = openDatabase(stage, secrets, true);
       verify(db, secrets);
       // A restored copy has no live workers, even if the source is running.
-      db.exec("UPDATE sources SET owner=NULL,status='error',last_error='INTERRUPTED' WHERE status='fetching'");
+      db.exec("UPDATE sources SET owner=NULL,scheduled_attempt=NULL,status='error',last_error='INTERRUPTED' WHERE status='fetching'");
       db.close(); db = null;
       reserve(target);
       try {

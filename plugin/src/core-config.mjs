@@ -1,0 +1,50 @@
+import { createHash } from 'node:crypto';
+import { canonicalConnection } from './connection.mjs';
+const generated = new WeakSet();
+
+// Returns backend-only secret material. No labels, subscription options, group
+// graphs or raw profile fragments are copied into the generated configuration.
+export function buildCoreConfig(protocol, connection, { port, auth } = {}) {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('INVALID_INTERNAL_PORT');
+  if (typeof auth !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(auth) ||
+    Buffer.from(auth, 'base64url').toString('base64url') !== auth) throw new Error('INVALID_INTERNAL_AUTH');
+  let node;
+  try {
+    if (typeof connection !== 'string' || connection.length > 65536) throw new Error();
+    const value = canonicalConnection(protocol, JSON.parse(connection));
+    // Reject ambiguous or noncanonical legacy payloads, including duplicate keys.
+    if (JSON.stringify(value) !== connection) throw new Error();
+    node = { name: 'selected', type: protocol, ...value, udp: false };
+  } catch { throw new Error('INVALID_NODE_MATERIAL'); }
+  const config = {
+    port: 0, 'socks-port': 0, 'mixed-port': port, 'redir-port': 0, 'tproxy-port': 0,
+    'bind-address': '127.0.0.1', 'allow-lan': false, ipv6: false,
+    authentication: [`magpie:${auth}`], 'skip-auth-prefixes': [],
+    mode: 'rule', 'log-level': 'silent', 'find-process-mode': 'off',
+    'external-controller': '', 'external-controller-tls': '', 'external-controller-unix': '',
+    'external-controller-pipe': '', 'external-doh-server': '', secret: '',
+    'external-ui': '', 'external-ui-url': '', 'external-ui-name': '',
+    'external-controller-cors': { 'allow-origins': [], 'allow-private-network': false },
+    'geo-auto-update': false, 'geodata-mode': false,
+    'geox-url': { geoip: '', geosite: '', mmdb: '', asn: '' },
+    dns: { enable: false, listen: '', ipv6: false, nameserver: [], fallback: [],
+      'default-nameserver': ['127.0.0.1:1'], 'proxy-server-nameserver': [], 'direct-nameserver': [],
+      'nameserver-policy': {}, 'proxy-server-nameserver-policy': {}, 'enhanced-mode': 'redir-host',
+      'fake-ip-range': '', 'fake-ip-range6': '', 'fake-ip-filter': [], 'use-hosts': false,
+      'use-system-hosts': false, 'fallback-filter': { geoip: false, geosite: [], ipcidr: [], domain: [] } },
+    tun: { enable: false, 'auto-route': false, 'auto-detect-interface': false, 'dns-hijack': [] },
+    ntp: { enable: false, server: '', 'write-to-system': false }, iptables: { enable: false },
+    'tuic-server': { enable: false }, sniffer: { enable: false },
+    profile: { 'store-selected': false, 'store-fake-ip': false },
+    proxies: [node], 'proxy-groups': [], 'proxy-providers': {}, 'rule-providers': {},
+    listeners: [], tunnels: [], 'sub-rules': {}, rules: ['MATCH,selected'],
+  };
+  const text = JSON.stringify(config);
+  const plan = Object.freeze({ text, digest: createHash('sha256').update(text).digest('hex') });
+  generated.add(plan);
+  return plan;
+}
+
+export function requireGeneratedConfig(plan) {
+  if (!generated.has(plan)) throw new Error('INVALID_CORE_CONFIG');
+}

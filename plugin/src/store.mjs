@@ -189,7 +189,7 @@ export function openStore(directory, key, existing = false) {
     },
     updateSource(id, generation, name, url) {
       const next = sourceURL(url);
-      write(() => {
+      const changed = write(() => {
         const row = one('SELECT url, generation FROM sources WHERE id=?', id);
         requireState(row && row.generation === generation, 'STALE_SOURCE');
         const changed = secrets.open(`url/${id}`, row.url) !== next;
@@ -200,7 +200,9 @@ export function openStore(directory, key, existing = false) {
             next_refresh_at=CASE WHEN refresh_interval_ms>0 THEN ?+refresh_interval_ms ELSE NULL END
             WHERE id=?`, label(name), secrets.seal(`url/${id}`, next), Date.now(), id);
         } else run('UPDATE sources SET name=?,generation=generation+1 WHERE id=?', label(name), id);
+        return changed;
       });
+      if (changed) downloads.get(id)?.abort();
     },
     removeSource(id, generation) {
       write(() => {
@@ -215,6 +217,7 @@ export function openStore(directory, key, existing = false) {
         run('DELETE FROM revisions WHERE source=?', id);
         run('DELETE FROM sources WHERE id=?', id);
       });
+      downloads.get(id)?.abort();
     },
     sourceURL(id) {
       const row = one('SELECT url FROM sources WHERE id=?', id);

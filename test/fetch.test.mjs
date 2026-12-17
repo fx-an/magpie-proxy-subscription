@@ -274,6 +274,65 @@ test('source edits and deletion invalidate in-flight network results', async t =
   assert.deepEqual(f.store.view(),{sources:[],nodes:[],groups:[],exits:[]});
 });
 
+test('source rename preserves a local fetch while URL changes and deletion abort it', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'magpie-fetch-cancel-')));
+  const store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(9));
+  t.after(() => { store.close(); rmSync(root, { recursive: true }); });
+  const source = store.addSource('Demo', url);
+  function blockedFetch() {
+    const started = deferred(), release = deferred();
+    let signal;
+    const fetcher = async (_url, options) => {
+      signal = options.signal;
+      started.resolve();
+      await Promise.race([
+        release.promise,
+        new Promise((_, reject) => signal.addEventListener('abort', () => {
+          reject(new Error('FETCH_CANCELLED'));
+        }, { once: true })),
+      ]);
+      return body;
+    };
+    return { fetcher, started, release, get signal() { return signal; } };
+  }
+
+  const renamedFetch = blockedFetch();
+  const renamed = store.refreshSource(source, { generation: 1 }, renamedFetch.fetcher);
+  await renamedFetch.started.promise;
+  assert.throws(
+    () => store.updateSource(source, 99, 'Stale update', 'https://fixture.invalid/stale'),
+    /STALE_SOURCE/,
+  );
+  assert.equal(renamedFetch.signal.aborted, false);
+  store.updateSource(source, 1, 'Renamed', url);
+  assert.equal(renamedFetch.signal.aborted, false);
+  renamedFetch.release.resolve();
+  assert.equal(await renamed, 1);
+  assert.equal(store.view().sources[0].status, 'ready');
+  assert.equal(store.view().sources[0].generation, 2);
+
+  const changedFetch = blockedFetch();
+  const changed = assert.rejects(
+    store.refreshSource(source, { generation: 2 }, changedFetch.fetcher), /STALE_REFRESH/,
+  );
+  await changedFetch.started.promise;
+  store.updateSource(source, 2, 'Changed URL', 'https://fixture.invalid/new');
+  assert.equal(changedFetch.signal.aborted, true);
+  await changed;
+  assert.equal(store.view().sources[0].status, 'idle');
+  assert.equal(store.view().sources[0].generation, 3);
+
+  const deletedFetch = blockedFetch();
+  const deleted = assert.rejects(
+    store.refreshSource(source, { generation: 3 }, deletedFetch.fetcher), /STALE_REFRESH/,
+  );
+  await deletedFetch.started.promise;
+  store.removeSource(source, 3);
+  assert.equal(deletedFetch.signal.aborted, true);
+  await deleted;
+  assert.deepEqual(store.view(), { sources: [], nodes: [], groups: [], exits: [] });
+});
+
 test('source URL and refresh ticket are acquired under the same database write transaction', async t => {
   const f = await fixture(t);
   const { Database } = await import('bun:sqlite');

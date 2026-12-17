@@ -44,7 +44,11 @@ async function fixture(t, handler = (req, res) => res.end(body)) {
   handles.push(store);
   const source = store.addSource('Demo', url);
   const open = async () => { const h = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(7)); handles.push(h); return h; };
-  return { root, store, source, requests, connections, resolutions, fetcher, transport, resolve, ca, server, open };
+  const refresh = (options = {}, selectedFetcher = fetcher) => {
+    const generation = options?.generation ?? store.view().sources.find(row => row.id === source)?.generation;
+    return store.refreshSource(source, { ...options, generation }, selectedFetcher);
+  };
+  return { root, store, source, requests, connections, resolutions, fetcher, transport, resolve, ca, server, open, refresh };
 }
 
 // This assertion deliberately checks a fixed public-address policy without
@@ -72,7 +76,7 @@ test('unsafe sources and mixed DNS answers cannot reach the transport', async ()
 
 test('HTTPS uses a checked IP, original Host and verified TLS identity without URL secrets in output', async t => {
   const f = await fixture(t);
-  const revision = await f.store.refreshSource(f.source, {}, f.fetcher);
+  const revision = await f.refresh();
   assert.equal(revision, 1);
   assert.equal(f.store.view().sources[0].status, 'ready');
   assert.equal(f.connections[0].hostname, address.address);
@@ -168,12 +172,12 @@ test('HTTP and parsing failures preserve the full prior catalog and frozen exit'
     if (mode === 'status') {res.writeHead(503);res.end('synthetic-server-secret');}
     else res.end(mode === 'parse' ? 'invalid: synthetic-parse-secret' : body);
   });
-  await f.store.refreshSource(f.source, {}, f.fetcher);
+  await f.refresh();
   const selected = f.store.view().nodes[0];
   const id = f.store.createExit('A', {source:f.source,revision:1,node:selected.id}, 20555);
   const before = f.store.view(), material = f.store.material(id,1);
   for (mode of ['status','parse']) {
-    await assert.rejects(f.store.refreshSource(f.source, {}, f.fetcher), error =>
+    await assert.rejects(f.refresh(), error =>
       /^[A-Z_]+$/.test(error.message) && !error.stack.includes('synthetic-'));
     assert.deepEqual(f.store.view().nodes,before.nodes);
     assert.deepEqual(f.store.view().exits,before.exits);
@@ -185,7 +189,7 @@ test('HTTP and parsing failures preserve the full prior catalog and frozen exit'
 test('another connection can commit during a slow fetch and late success cannot overwrite it', async t => {
   const arrived = deferred(), release = deferred();
   const f = await fixture(t, async (_, res) => { arrived.resolve(); await release.promise; res.end(body); });
-  const pending = assert.rejects(f.store.refreshSource(f.source, {}, f.fetcher), /STALE_REFRESH/);
+  const pending = assert.rejects(f.refresh(), /STALE_REFRESH/);
   await arrived.promise;
   const other = await f.open();
   other.publishSubscription(other.beginRefresh(f.source),'socks5://other.invalid:1080#Latest');
@@ -198,7 +202,7 @@ test('another connection can commit during a slow fetch and late success cannot 
 test('a late fetch failure cannot change a newer successful catalog', async t => {
   const arrived = deferred(), release = deferred();
   const f = await fixture(t, async (_, res) => { arrived.resolve(); await release.promise; res.writeHead(503);res.end(); });
-  const pending = assert.rejects(f.store.refreshSource(f.source, {}, f.fetcher), /STALE_REFRESH/);
+  const pending = assert.rejects(f.refresh(), /STALE_REFRESH/);
   await arrived.promise;
   f.store.publishSubscription(f.store.beginRefresh(f.source), body);
   const before = f.store.view();
@@ -210,12 +214,12 @@ test('a newer refresh cancels an older job and close aborts outstanding work', a
   let calls=0;
   const arrived = deferred();
   const f = await fixture(t, (_, res) => {if (++calls===1) arrived.resolve(); else res.end(body);});
-  const first = assert.rejects(f.store.refreshSource(f.source, {}, f.fetcher), /STALE_REFRESH/);
+  const first = assert.rejects(f.refresh(), /STALE_REFRESH/);
   await arrived.promise;
-  await f.store.refreshSource(f.source, {}, f.fetcher);
+  await f.refresh();
   await first;
   assert.equal(f.store.view().sources[0].status, 'ready');
-  const closing = assert.rejects(f.store.refreshSource(f.source, {}, subscriptionFetcher({resolve:()=>new Promise(()=>{})})), /PROFILE_CLOSED/);
+  const closing = assert.rejects(f.refresh({}, subscriptionFetcher({resolve:()=>new Promise(()=>{})})), /PROFILE_CLOSED/);
   f.store.close();
   await closing;
 });
@@ -258,12 +262,12 @@ test('source edits and deletion invalidate in-flight network results', async t =
   const arrived = [deferred(),deferred()], release = [deferred(),deferred()];
   let index=0;
   const f = await fixture(t, async (_, res) => {const i=index++; arrived[i].resolve();await release[i].promise;res.end(body);});
-  let operation = assert.rejects(f.store.refreshSource(f.source, {}, f.fetcher), /STALE_REFRESH/);
+  let operation = assert.rejects(f.refresh(), /STALE_REFRESH/);
   await arrived[0].promise;
   f.store.updateSource(f.source,1,'Changed','https://fixture.invalid/new');
   release[0].resolve(); await operation;
   assert.equal(f.store.view().sources[0].status,'idle');
-  operation = assert.rejects(f.store.refreshSource(f.source, {}, f.fetcher), /STALE_REFRESH/);
+  operation = assert.rejects(f.refresh(), /STALE_REFRESH/);
   await arrived[1].promise;
   f.store.removeSource(f.source,2);
   release[1].resolve(); await operation;
@@ -277,7 +281,7 @@ test('source URL and refresh ticket are acquired under the same database write t
   try {
     db.exec(`CREATE TRIGGER reject_start BEFORE UPDATE OF attempt ON sources
       BEGIN SELECT RAISE(ABORT,'fixture'); END`);
-    await assert.rejects(f.store.refreshSource(f.source, {}, f.fetcher), /fixture/);
+    await assert.rejects(f.refresh(), /fixture/);
     assert.equal(f.requests.length,0);
     assert.equal(f.store.view().sources[0].attempt,0);
     assert.equal(f.store.view().sources[0].status,'idle');
@@ -285,7 +289,7 @@ test('source URL and refresh ticket are acquired under the same database write t
     // The fetch path must use the atomically captured private URL, even when
     // the separately exposed backend accessor is decorated by an adapter.
     f.store.sourceURL = () => { throw new Error('SEPARATE_READ'); };
-    await f.store.refreshSource(f.source, {}, f.fetcher);
+    await f.refresh();
     assert.equal(f.requests[0].path,'/list?token=synthetic-url-secret');
   } finally {db.close();}
 });
@@ -294,11 +298,27 @@ test('resolver errors are redacted and invalid refresh options do not leave a pe
   const f = await fixture(t);
   const broken = subscriptionFetcher({resolve:()=>{throw new Error('synthetic-dns-secret');},send:f.transport});
   await assert.rejects(broken(url), /^Error: FETCH_FAILED$/);
-  const before=f.store.view();
-  for (const options of [null, {timeoutMs:0}, {timeoutMs:60001}, {timeoutMs:1.5}, {signal:'secret'}])
+  const before=f.store.view(), generation=before.sources[0].generation;
+  for (const options of [null, {}, {generation,timeoutMs:0}, {generation,timeoutMs:60001},
+    {generation,timeoutMs:1.5}, {generation,signal:'secret'}])
     await assert.rejects(f.store.refreshSource(f.source,options,f.fetcher), /INVALID_FETCH_OPTIONS/);
   assert.deepEqual(f.store.view(),before);
   assert.equal(f.requests.length,0);
+});
+
+test('manual refresh rejects a stale source generation before starting network work', async t => {
+  const f=await fixture(t);
+  const staleGeneration=f.store.view().sources[0].generation;
+  const peer=await f.open();
+  peer.updateSource(f.source,staleGeneration,'Updated','https://fixture.invalid/updated');
+  let fetches=0;
+  await assert.rejects(
+    f.store.refreshSource(f.source,{generation:staleGeneration},async()=>{fetches++;return body;}),
+    /STALE_SOURCE/,
+  );
+  assert.equal(fetches,0);
+  assert.equal(f.store.view().sources[0].status,'idle');
+  assert.equal(f.store.view().sources[0].generation,staleGeneration+1);
 });
 
 test('scheduled jobs use the bounded HTTPS fetch path and postpone a timed-out retry', async t => {

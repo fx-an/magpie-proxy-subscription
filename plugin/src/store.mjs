@@ -105,10 +105,20 @@ export function openStore(directory, key, existing = false) {
     return { ticket: Object.freeze({ source, attempt: row.attempt }),
       url: includeURL ? secrets.open(`url/${source}`, row.url) : undefined };
   }
-  function begin(source, includeURL = false) { return write(() => beginRow(source, includeURL)); }
+  function begin(source, includeURL = false, expectedGeneration) {
+    return write(() => {
+      if (expectedGeneration !== undefined) {
+        const current = one('SELECT generation FROM sources WHERE id=?', source);
+        requireState(current, 'UNKNOWN_SOURCE');
+        requireState(current.generation === expectedGeneration, 'STALE_SOURCE');
+      }
+      return beginRow(source, includeURL);
+    });
+  }
   function fetchOptions(options, fetcher) {
     requireState(options && typeof options === 'object' &&
       (options.timeoutMs === undefined || Number.isInteger(options.timeoutMs) && options.timeoutMs >= 1 && options.timeoutMs <= 60000) &&
+      (options.generation === undefined || Number.isSafeInteger(options.generation) && options.generation >= 1) &&
       (options.signal === undefined || options.signal instanceof AbortSignal) && typeof fetcher === 'function', 'INVALID_FETCH_OPTIONS');
   }
   async function downloadRefresh({url, ticket}, options, fetcher, scheduled = false) {
@@ -215,7 +225,8 @@ export function openStore(directory, key, existing = false) {
     failRefresh(ticket) { fail(ticket, 'FETCH_FAILED'); },
     async refreshSource(source, options = {}, fetcher = fetchSubscription) {
       fetchOptions(options, fetcher);
-      return downloadRefresh(begin(source, true), options, fetcher);
+      requireState(Number.isSafeInteger(options.generation) && options.generation >= 1, 'INVALID_FETCH_OPTIONS');
+      return downloadRefresh(begin(source, true, options.generation), options, fetcher);
     },
     configureRefresh(source, generation, intervalMs) {
       requireState(Number.isInteger(intervalMs) && (intervalMs === 0 || intervalMs >= 60000 && intervalMs <= 604800000), 'INVALID_REFRESH_INTERVAL');

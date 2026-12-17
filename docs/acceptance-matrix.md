@@ -24,9 +24,10 @@
 | 保存结果与健康 | 仅排除审计过的只读 egress，严格比较其余公开快照；状态为配置已观察/健康未核验 | 页面不能合并成“流量已生效”；真实检测要绑定快照摘要和时间，失败不触发自动换路 |
 | 并发修改 | [P0-H](../spikes/p0/write-lock/README.md) 同配置互斥、过期预览拒写和中断后只读核对通过。外部修改仍可能被覆盖 | 统一真实宿主的配置目录，接入差异预览和明确确认。无法核对时暂停写入，提示避免同时在其他客户端编辑 |
 | Claude 客户端环境 | [P0-C](p0-c-findings.md) 普通保存可能同步 HTTP env；P0-E 已有 isolated=true 的独立合成登录状态中，客户端文件精确不变；外部翻 false 后正式 save 仍会同步 CLI 其他账号 | 已接受原版同步行为，保存与解绑前说明影响。普通模式仍须通过其他保存检查。隔离状态仍可能被外部修改。不得自动开模式或删除登录来取得准入，不把同步当 CLI 路由证明 |
-| web 认证引导 | 既有实际 Handler/bridge/options/Bun/service 与真实 Chromium 证据；schema v6 已用跨进程测试验证 profile 级加密控制身份 | 产品宿主/页面尚未接入该身份；首次双页面初始化、受限 bootstrap 路由、token 轮换撤销和有界重连仍须设计与端到端验收；旧固定 canary 在前端断言拼回，不作完整后台保管证明 |
+| web 认证引导 | 既有实际 Handler/bridge/options/Bun/service 与真实 Chromium 探针；schema v6 已用跨进程测试验证 profile 级加密控制身份 | 固定 bridge 没有只向当前插件 iframe 交付秘密的调用。不能以 `Origin: null`、opaque origin 或 loopback `Host` 替代认证。当前不接入或放行产品管理页面；等待受信 bootstrap 能力，再验证双页面与重连。旧固定 canary 在前端断言拼回，不作完整后台保管证明 |
+| options 并发与页面实例 | 固定 Magpie 在锁内重读配置，只替换目标插件的整个 options 对象，因此不会覆盖其他插件条目。真实双页面探针复现同一插件的旧快照回写会覆盖其兄弟字段 | 产品页面不得调用 `magpie.options.set`，运行态和用户设置写入 profile 数据库。单窗口 iframe 复用、`keepAlive` 与桌面单实例均不构成跨窗口独占保证；不以“用户只开一页”作为修复 |
 | web 失联恢复 | P0-D 旧页面显式重连，不重载 parent、不再写 options、不重放假内核启动 | 不是自动恢复或未知账号写入恢复；不得盲目重试可能已提交的操作 |
-| 原生桌面认证 | P0-E 真实隐藏 WKWebView/实际 parent/SDK/Bun 单页首次引导通过；2026-12-17 重复验证显式页面内重连再次读取 options，不重载主窗口、不重放启停；null HTTP Origin、无/错 key 拒绝、明确关闭有审计 | 仅固定源码 macOS 探针，仍使用 fixture 的 options token；不是产品新身份接线、发布版兼容、双页面并发或宿主重启恢复；旧轮次固定 canary 检查不作最终秘密隔离证据 |
+| 原生桌面认证 | P0-E 真实隐藏 WKWebView/实际 parent/SDK/Bun 单页首次引导通过；2026-12-17 fixture 显式重连会重新读取 options，不重载主窗口、不重放启停；null HTTP Origin、无/错 key 拒绝、明确关闭有审计 | 仅固定源码 macOS 探针，仍使用 fixture 的 options token；不是产品新身份接线或产品 native 重连，也未验证发布版兼容、双页面并发或宿主重启恢复；旧轮次固定 canary 检查不作最终秘密隔离证据 |
 | 进程唯一性与清理 | P0-E 保留目录锁残留反例；P0-F 在固定官方 Mihomo/Darwin 上独立见证父 FD 副本0+真实 child alive+Go flock busy，stock replacement/EndHosts 后退出同 inode 可重获 | 不推广到其他构建、全部 CLI/主进程/平台、内部重启或自动恢复；不能猜 PID/删未知锁；正式机制仍须设计批准 |
 | 稳定出口与快照切换 | [P1 验证](../PROGRESS.md) 已覆盖固定节点快照、显式改选、稳定端口记录和认证信息重开不变 | 固定入口/认证持久化、端口不跨出口复用、旧快照不随刷新替换、冲突失败关闭、切换与旧连接处理的测试 |
 | 订阅抓取与解析 | [P2 离线导入](v0.1.0-plan.md#离线订阅导入) 通过四种输入形式、两种节点协议、手选组、整批拒绝及旧目录保留测试 | [显式抓取](v0.1.0-plan.md#显式订阅抓取) 已有本地 HTTPS、大小限制、超时、DNS 及重定向限制、脱敏测试。[定时刷新](v0.1.0-plan.md#定时订阅刷新) 已验跨进程领取、关闭取消与崩溃恢复。后台显式启动及页面设置尚待宿主集成。私网及 HTTP 授权、跨源跳转和分组出口尚未实现，真实订阅未验 |

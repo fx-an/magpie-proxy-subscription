@@ -351,4 +351,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 | 六平台工作流中的 12 个后台测试文件加 profile manager | 164/164 通过 | `runtime/magpie-profile-regression.log` |
 | `git diff --check` | 通过 | 本机检查 |
 
-稳定映射和 profile 首次初始化门闩已实现，但尚未接入页面服务，未验证真实产品双页面或 native 产品重连。P0 仍未闭环。需先提供只对当前插件页面开放的受信宿主 bootstrap 能力，并为页面配置更新提供合并/版本语义，之后才能安全接线并实测双页面、替换旧后台和 native 重连。本轮未提交或推送。
+稳定映射和 profile 首次初始化门闩已实现，但尚未接入页面服务，未验证真实产品双页面或 native 产品重连。固定 bridge 缺少只对当前插件 iframe 开放的受信 bootstrap 能力。处置结论是产品页面不调用 `magpie.options.set`，运行身份、用户设置和运行态统一保存到 profile 数据库。这样不要求 Magpie 为本插件新增 options 合并语义，但不改变其整对象替换行为。产品页面在上游引导能力补齐前暂不接入。详见下方 P0 页面竞争处置。
+
+### 2026-12-17 · P0 页面竞争处置
+
+- 对照固定 Magpie 源码和真实双页面探针，确认冲突发生于同一插件的两个独立页面实例。锁内重读会保留其他插件条目，但 `options.set` 会替换本插件整个 options 对象，旧快照可能覆盖该插件的兄弟字段。每窗口复用一个 iframe、`keepAlive` 和桌面应用单实例都不能约束其他窗口。
+- 安全的产品策略是在页面接入后完全不写 Magpie options。profile 数据库是运行身份、状态和用户设置的唯一写入来源。该策略避免本插件生成 options 旧快照竞争，但不为上游 API 增加合并、CAS 或全局单实例能力。
+- 现有 bridge 无可信页面专属秘密引导 API。`Origin: null`、opaque origin、loopback `Host` 和公开的 `magpie.service` 路由不能证明本机服务请求来自当前插件页面，因此不实现匿名 token bootstrap。已有 native 显式重连仅验证 fixture，不记作产品通过。
+- P0 调查和架构决策在当前限制内收敛。P0 产品验收仍未通过，管理页面暂不接入。重新启动页面集成需先具备 web/native 共享的受信 iframe bootstrap，再通过双窗口共享 profile、旧页面显式重连和 native 宿主重启恢复测试。仅限制单个 Magpie 窗口中的页面实例不能替代此条件。
+- 更新实施计划、设计提案、P0 记录和验收矩阵以固定此范围。代码没有变化。本轮是文档与固定源码核对，未重跑产品测试；沿用 profile manager 17/17 聚焦和 164/164 联合回归作为先前后台实现证据，不扩大为页面集成验收。

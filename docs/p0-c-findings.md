@@ -95,3 +95,25 @@ A 完成初始化后，B 在一秒限流间隔以外提交其旧空快照，实�
 换代理时，现有接口更像“保存整张设置表”，而不是“只改代理这一格”。待确认的是：能否接受保留当前有效设置、但允许 Magpie 按自身规则整理旧内部记录；还是要求连未公开的历史记录也绝不能变。接受前者也不等于允许修改模型选择、重置限额、覆盖其他账号代理或改动 Claude 客户端环境；已知会影响有效设置的状态仍不能放行。
 
 获得明确答复前未开始正式绑定实现或修改用户实际环境。答复后继续的 P0-D 仍是可丢弃隔离探针：首次空 map 绑定、孤立代理键保留、配置与健康核对分离、旧页面显式重连。最终支持范围、正式设计与实施计划仍需确认。
+
+## 8. 2026-12-17 页面竞争的处置结论
+
+本轮将冲突范围核对到固定 Magpie 源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，结论如下。
+
+- `SetPageOptions` 在锁内读取最新 `plugins.json`，只替换目标插件条目的整个 `Options` 对象。因此不同插件之间的 options 更新会保留彼此的数据，这不是跨插件覆盖问题。
+- 同一插件的两个独立页面实例若各自读取旧 `Options` 对象，再先后调用 `options.set`，后写入会替换该插件对象中的兄弟字段。真实双页面探针已复现这个旧快照竞争。每秒一次的写入限制只是节流，不提供合并或比较交换。
+- 每个 parent document 只复用自己窗口中的页面 iframe。另一个浏览器标签页或窗口有独立的 parent 和页面状态。`keepAlive`、隐藏 Magpie 导航和桌面应用的单实例设置都不能提供跨窗口页面独占。
+- 固定 SDK 没有面向当前插件 iframe 的秘密引导方法。Magpie 可把 `Origin: null` 或 opaque origin 用于 iframe 传输和 CORS，但它们不能证明请求来自本插件页面。loopback `Host` 也不能认证客户端。因此不能用只检查这些值的路由向页面发放后台控制 token。
+
+固定源码的相关实现可直接复核：
+
+- [`SetPageOptions`](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/plugin/page.go#L384-L424) 锁内读取最新配置，再只替换目标插件的 `Options`。
+- [页面 options API](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/pluginpage.go#L661-L704) 接收整份 options 对象，[每秒写入限制](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/pluginpage.go#L707-L721)只做节流。
+- [父页面 iframe 复用](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/assets/pluginpages.js#L89-L114)以当前 document 的页面状态为范围。
+- [SDK bridge](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/gui/pagebridge.js#L206-L237)提供 options、read 和 theme 等调用，没有秘密 bootstrap 方法；[页面 read 权限清单](https://github.com/yetone/magpie/blob/d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf/internal/plugin/page.go#L98-L100)也声明当前可读项不携带秘密。
+
+现有限制内的产品策略是把 profile 数据库作为运行身份、运行状态和用户设置的唯一写入来源，产品页面不调用 `magpie.options.set`，也不把 token 放进 options。这样可以避免本插件制造旧 options 快照写竞争，但不会改变 Magpie API 对其他调用方的整对象替换行为。单窗口页面复用只能作为宿主已有行为，不能作为全局单实例保证。
+
+**P0 处置结论。** profile 映射和首次身份选举的后台工作已通过既有测试。P0 调查和架构决策在现有范围内收敛。固定上游没有安全页面引导能力，所以当前不接入或放行产品管理页面。P0 产品验收仍未通过，双窗口产品接线、产品 native 重连和宿主重启恢复均未验证。已有 native fixture 的显式重连结果只属于探针证据。
+
+重新打开页面集成的门槛是 Magpie 提供并在 web 与 native 验证只对已识别 iframe 交付的受信 bootstrap 能力。产品接线后还须通过两个独立页面读取同一 profile 身份、无 options 写入、旧页面明确重连以及 native 宿主重启恢复测试。只有在产品另有“同一 profile 同时只允许一个控制页面”的需求时，才需要再设计带过期与 fencing 语义的共享租约；单页约定不能替代它。

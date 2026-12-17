@@ -40,6 +40,8 @@ Magpie 账号代理设置 --指向--> Exit 的回环入口
 
 用户在插件中完成真实账号与出口的关联。后台使用用户明确授权的正式 Management API；不绕过页面沙箱，不直接改供应商文件。管理 API 的无损保存能力和并发边界必须先经过 P0 验证，不能仅有一个插件内部映射就宣称生效。
 
+纯后台合成策略核对器见[账号绑定策略](account-binding-policy.md)。它只评估已规范化的观察值并产生不含代理值的提议结果，不是 Management API 写入准入、CAS 或账号兼容认证。
+
 当前原生候选只能按 provider/agent 与完整公开 User 的 lower+trim 定位 Magpie 自身的代理键；这不是永久凭据 ID。不得截断组织/workspace 后缀、按显示名猜测迁移，或把未来的其他 KeyID 来源当作已经支持。真实多 workspace 发现仍未验证。
 
 ## 3. 必须成立的约束

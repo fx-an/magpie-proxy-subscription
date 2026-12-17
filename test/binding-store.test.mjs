@@ -239,7 +239,11 @@ test('restored profile bindings require a fresh matching read before further sta
   // Use a real managed profile for the copy because managed restore verifies
   // the encrypted snapshot and intentionally creates a new control authority.
   const managedRoot = realpathSync(mkdtempSync(join(tmpdir(), 'magpie-bindings-backup-')));
-  t.after(() => rmSync(managedRoot, { recursive: true }));
+  const handles = [];
+  t.after(() => {
+    for (const handle of handles) handle.close();
+    rmSync(managedRoot, { recursive: true });
+  });
   const { createManagedProfile, openManagedProfile, systemKeys: makeSystemKeys } = await profileBackend();
   const keyStore = new Map();
   const managedProvider = makeSystemKeys({
@@ -247,7 +251,7 @@ test('restored profile bindings require a fresh matching read before further sta
     async set({ name, value }) { keyStore.set(name, value); },
   });
   const managed = await createManagedProfile(managedRoot, 'source', managedProvider);
-  t.after(() => managed.close());
+  handles.push(managed);
   const src = managed.addSource('Synthetic', 'https://example.invalid/catalog');
   managed.publish(managed.beginRefresh(src), [{
     name: 'Synthetic node', protocol: 'socks5', connection: 'managed-node-secret',
@@ -267,7 +271,7 @@ test('restored profile bindings require a fresh matching read before further sta
   const backup = await backupProfile(managedRoot, 'source', managedProvider, managedRoot);
   await restoreProfile(managedRoot, 'restored', managedProvider, backup);
   const restored = await openManagedProfile(managedRoot, 'restored', managedProvider);
-  t.after(() => restored.close());
+  handles.push(restored);
   const loaded = restored.getBinding(record.id);
   assert.equal(loaded.phase, 'unknown');
   assert.equal(loaded.needsReview, true);
@@ -292,14 +296,18 @@ test('restored confirmed bindings require a matching review before another propo
   const { backupProfile, restoreProfile, createManagedProfile, openManagedProfile, systemKeys } =
     await profileBackend();
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'magpie-binding-review-')));
-  t.after(() => rmSync(root, { recursive: true }));
+  const handles = [];
+  t.after(() => {
+    for (const handle of handles) handle.close();
+    rmSync(root, { recursive: true });
+  });
   const keyStore = new Map();
   const provider = systemKeys({
     async get({ name }) { return keyStore.get(name) ?? null; },
     async set({ name, value }) { keyStore.set(name, value); },
   });
   const sourceProfile = await createManagedProfile(root, 'source', provider);
-  t.after(() => sourceProfile.close());
+  handles.push(sourceProfile);
   const source = sourceProfile.addSource('Synthetic', 'https://example.invalid/catalog');
   sourceProfile.publish(sourceProfile.beginRefresh(source), [{
     name: 'Synthetic node', protocol: 'socks5', connection: 'managed-node-secret',
@@ -325,7 +333,7 @@ test('restored confirmed bindings require a matching review before another propo
   const backup = await backupProfile(root, 'source', provider, root);
   await restoreProfile(root, 'copy', provider, backup);
   const copy = await openManagedProfile(root, 'copy', provider);
-  t.after(() => copy.close());
+  handles.push(copy);
   const loaded = copy.getBinding(record.id);
   assert.equal(loaded.phase, 'configObserved');
   assert.equal(loaded.needsReview, true);

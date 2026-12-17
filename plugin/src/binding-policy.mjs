@@ -53,7 +53,7 @@ function sameValue(left, right) {
 function baseDecision(input, allowDesiredValue = false) {
   const keys = [
     'identity', 'reviewedScope', 'currentScope', 'currentValue',
-    'originalValue', 'lastAppliedValue',
+    'originalValue', 'expectedValue', 'lastAppliedValue',
   ];
   if (allowDesiredValue) keys.push('desiredValue');
   if (!isRecord(input, keys))
@@ -82,8 +82,9 @@ function baseDecision(input, allowDesiredValue = false) {
 
   const current = proxyValue(input.currentValue);
   const original = proxyValue(input.originalValue);
+  const expected = proxyValue(input.expectedValue);
   const lastApplied = proxyValue(input.lastAppliedValue);
-  if (!current || !original || !lastApplied)
+  if (!current || !original || !expected || !lastApplied)
     return decision('unknown', 'INVALID_VALUE_STATE',
       { identityChanged: false, scopeChanged: false, targetChanged: null });
   if (current.kind === 'unknown')
@@ -92,11 +93,14 @@ function baseDecision(input, allowDesiredValue = false) {
   if (original.kind === 'unknown')
     return decision('unknown', 'ORIGINAL_VALUE_UNKNOWN',
       { identityChanged: false, scopeChanged: false, targetChanged: null });
+  if (expected.kind === 'unknown')
+    return decision('unknown', 'EXPECTED_VALUE_UNKNOWN',
+      { identityChanged: false, scopeChanged: false, targetChanged: null });
   if (lastApplied.kind === 'unknown')
     return decision('unknown', 'LAST_APPLIED_VALUE_UNKNOWN',
       { identityChanged: false, scopeChanged: false, targetChanged: null });
 
-  return { current, original, lastApplied, differences: EQUAL_DIFFERENCES };
+  return { current, original, expected, lastApplied, differences: EQUAL_DIFFERENCES };
 }
 
 /**
@@ -119,11 +123,7 @@ export function evaluateBindingChange(input) {
     return decision('unknown', 'DESIRED_VALUE_UNKNOWN',
       { identityChanged: false, scopeChanged: false, targetChanged: null });
 
-  if (base.lastApplied.kind === 'untracked') {
-    if (!sameValue(base.current, base.original))
-      return decision('conflict', 'TARGET_CHANGED',
-        { identityChanged: false, scopeChanged: false, targetChanged: true });
-  } else if (!sameValue(base.current, base.lastApplied)) {
+  if (!sameValue(base.current, base.expected)) {
     return decision('conflict', 'TARGET_CHANGED',
       { identityChanged: false, scopeChanged: false, targetChanged: true });
   }
@@ -141,14 +141,15 @@ export function evaluateBindingRestore(input) {
   const base = baseDecision(input);
   if (base.status) return base;
 
+  if (sameValue(base.current, base.original))
+    return decision('already_matches', 'ALREADY_RESTORED', base.differences);
+
   if (base.lastApplied.kind === 'untracked')
     return decision('conflict', 'NO_MANAGED_BINDING',
       { identityChanged: false, scopeChanged: false, targetChanged: null });
 
-  if (sameValue(base.current, base.original))
-    return decision('already_matches', 'ALREADY_RESTORED', base.differences);
-
-  if (!sameValue(base.current, base.lastApplied))
+  if (!sameValue(base.current, base.expected) ||
+      !sameValue(base.expected, base.lastApplied))
     return decision('conflict', 'TARGET_CHANGED',
       { ...base.differences, targetChanged: true });
 

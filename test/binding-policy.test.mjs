@@ -10,26 +10,37 @@ const unknown = () => ({ kind: 'unknown' });
 const untracked = () => ({ kind: 'untracked' });
 const identity = (state = 'unique', selectable = true) => ({ state, selectable });
 
-const changeInput = overrides => ({
+function withExpectedValue(input, overrides) {
+  if (!Object.hasOwn(overrides, 'expectedValue')) {
+    input.expectedValue = input.lastAppliedValue.kind === 'untracked'
+      ? input.originalValue
+      : input.lastAppliedValue;
+  }
+  return input;
+}
+
+const changeInput = overrides => withExpectedValue({
   identity: identity(),
   reviewedScope: 'scope-a',
   currentScope: 'scope-a',
   currentValue: inherit(),
   originalValue: inherit(),
+  expectedValue: inherit(),
   lastAppliedValue: untracked(),
   desiredValue: proxy('socks5://127.0.0.1:18080'),
   ...overrides,
-});
+}, overrides);
 
-const restoreInput = overrides => ({
+const restoreInput = overrides => withExpectedValue({
   identity: identity(),
   reviewedScope: 'scope-a',
   currentScope: 'scope-a',
   currentValue: proxy('socks5://127.0.0.1:18080'),
   originalValue: proxy('http://original.invalid:8080'),
+  expectedValue: proxy('socks5://127.0.0.1:18080'),
   lastAppliedValue: proxy('socks5://127.0.0.1:18080'),
   ...overrides,
-});
+}, overrides);
 
 test('first binding is proposed only from the reviewed original value', () => {
   expect(evaluateBindingChange(changeInput({}))).toEqual({
@@ -40,6 +51,7 @@ test('first binding is proposed only from the reviewed original value', () => {
   expect(evaluateBindingChange(changeInput({
     currentValue: proxy('http://external.invalid:8080'),
     originalValue: inherit(),
+    expectedValue: inherit(),
   })).reason).toBe('TARGET_CHANGED');
 });
 
@@ -48,6 +60,7 @@ test('an already matching first binding does not request a write', () => {
   expect(evaluateBindingChange(changeInput({
     currentValue: target,
     originalValue: target,
+    expectedValue: target,
   })).status).toBe('already_matches');
 });
 
@@ -57,6 +70,7 @@ test('managed rebinding preserves its original baseline and requires the last ap
   const input = changeInput({
     currentValue: lastAppliedValue,
     originalValue,
+    expectedValue: lastAppliedValue,
     lastAppliedValue,
     desiredValue: proxy('http://127.0.0.1:18081'),
   });
@@ -72,6 +86,7 @@ test('external target edits conflict even when they happen to match the new desi
   expect(evaluateBindingChange(changeInput({
     currentValue: proxy('http://127.0.0.1:18081'),
     originalValue: proxy('http://original.invalid:8080'),
+    expectedValue: proxy('socks5://127.0.0.1:18080'),
     lastAppliedValue: proxy('socks5://127.0.0.1:18080'),
     desiredValue: proxy('http://127.0.0.1:18081'),
   })).reason).toBe('TARGET_CHANGED');
@@ -82,6 +97,7 @@ test('scope changes conflict before a proposal is returned', () => {
     currentScope: 'scope-b',
     currentValue: proxy('socks5://127.0.0.1:18080'),
     originalValue: proxy('socks5://127.0.0.1:18080'),
+    expectedValue: proxy('socks5://127.0.0.1:18080'),
   }));
   expect(result).toMatchObject({
     status: 'conflict',
@@ -121,6 +137,7 @@ test('unknown scope and proxy observations never produce a proposal', () => {
     originalValue: unknown(),
   })).reason).toBe('ORIGINAL_VALUE_UNKNOWN');
   expect(evaluateBindingChange(changeInput({
+    expectedValue: inherit(),
     lastAppliedValue: unknown(),
   })).reason).toBe('LAST_APPLIED_VALUE_UNKNOWN');
 });
@@ -158,6 +175,7 @@ test('restore rejects external target and full-scope changes', () => {
 test('restore without a managed baseline or known original value cannot proceed', () => {
   expect(evaluateBindingRestore(restoreInput({
     lastAppliedValue: untracked(),
+    expectedValue: proxy('socks5://127.0.0.1:18080'),
   })).reason).toBe('NO_MANAGED_BINDING');
   expect(evaluateBindingRestore(restoreInput({
     originalValue: unknown(),

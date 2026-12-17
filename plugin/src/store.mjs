@@ -1,5 +1,10 @@
 import { buildCoreConfig } from './core-config.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { evaluateBindingChange, evaluateBindingRestore } from './binding-policy.mjs';
+import {
+  bindingIdentityDigest, bindingValue, decodeBindingRow, managedBindingValue, sealBindingPayload,
+  validateBindingPayload,
+} from './binding-records.mjs';
 import { refreshScheduler } from './scheduler.mjs';
 import { fetchSubscription } from './fetch.mjs';
 import { parseSubscription } from './subscription.mjs';
@@ -162,7 +167,426 @@ export function openStore(directory, key, existing = false) {
     requireState(secrets.digest(JSON.stringify([source, data.protocol, connection])) === node, 'SNAPSHOT_UNAVAILABLE');
     return { connection, protocol: data.protocol, auth: secrets.open(`exit/${row.id}`, row.auth) };
   }
+  function exitBindingValue(row) {
+    requireState(row && !row.retired, 'UNKNOWN_EXIT');
+    return managedBindingValue(row.port, secrets.open(`exit/${row.id}`, row.auth));
+  }
+  function binding(id) {
+    requireState(typeof id === 'string' && id, 'INVALID_BINDING_ID');
+    const row = one('SELECT * FROM account_bindings WHERE id=?', id);
+    requireState(row, 'UNKNOWN_BINDING');
+    const decoded = decodeBindingRow(secrets, row);
+    requireState(sameBindingValue(decoded.managedValue, exitBindingValue(
+      one('SELECT * FROM exits WHERE id=?', row.exit_id),
+    )), 'BINDING_DATA_INVALID');
+    if (decoded.pending) {
+      const expectedPendingValue = decoded.pending.operation === 'restore'
+        ? decoded.originalValue
+        : exitBindingValue(one('SELECT * FROM exits WHERE id=?', decoded.pending.exitId));
+      requireState(sameBindingValue(decoded.pending.desiredValue, expectedPendingValue),
+        'BINDING_DATA_INVALID');
+    }
+    return decoded;
+  }
+  function bindingAtGeneration(id, generation) {
+    const row = binding(id);
+    requireState(Number.isSafeInteger(generation) && generation >= 1 &&
+      row.generation === generation, 'STALE_BINDING');
+    return row;
+  }
+  function saveBinding(row, { generation, phase, needsReview = row.needsReview, payload,
+    exitId = row.exitId, pendingExitId = payload.pending?.exitId ?? null }) {
+    const validated = validateBindingPayload(payload);
+    requireState(validated.exitId === exitId, 'INVALID_BINDING_DATA');
+    requireState(pendingExitId === (validated.pending?.exitId ?? null), 'INVALID_BINDING_DATA');
+    const nextGeneration = row.generation + 1;
+    const result = run(`UPDATE account_bindings
+      SET exit_id=?,pending_exit_id=?,generation=?,phase=?,needs_review=?,payload=?
+      WHERE id=? AND generation=?`, exitId, pendingExitId, nextGeneration, phase,
+    Number(needsReview), sealBindingPayload(secrets, row.id, validated), row.id, generation);
+    requireState(Number(result.changes) === 1, 'STALE_BINDING');
+    return nextGeneration;
+  }
+  function bindingPayload(row, changes = {}) {
+    return {
+      provider: row.provider,
+      identityKind: row.identityKind,
+      identityKey: row.identityKey,
+      exitId: row.exitId,
+      reviewedScope: row.reviewedScope,
+      originalValue: row.originalValue,
+      acceptedValue: row.acceptedValue,
+      lastAppliedValue: row.lastAppliedValue,
+      managedValue: row.managedValue,
+      pending: row.pending,
+      ...changes,
+    };
+  }
+  function dataRecord(value, keys) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        Object.getPrototypeOf(value) !== Object.prototype ||
+        Object.keys(value).sort().join(',') !== [...keys].sort().join(',')) return false;
+    return keys.every(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor && 'value' in descriptor;
+    });
+  }
+  function bindingObservation(value) {
+    const keys = ['provider', 'identityKind', 'identityKey', 'identity', 'currentScope', 'currentValue'];
+    if (!dataRecord(value, keys)) return null;
+    const identityDescriptor = Object.getOwnPropertyDescriptor(value, 'identity');
+    const identityValue = identityDescriptor.value;
+    if (!dataRecord(identityValue, ['state', 'selectable'])) return null;
+    const currentScope = Object.getOwnPropertyDescriptor(value, 'currentScope').value;
+    if (typeof currentScope !== 'string' || !currentScope || currentScope.length > 256 ||
+        /[\u0000-\u001f\u007f]/.test(currentScope)) return null;
+    const currentValue = bindingValue(
+      Object.getOwnPropertyDescriptor(value, 'currentValue').value,
+      new Set(['proxy', 'inherit', 'unknown']),
+    );
+    if (!currentValue) return null;
+    return {
+      provider: Object.getOwnPropertyDescriptor(value, 'provider').value,
+      identityKind: Object.getOwnPropertyDescriptor(value, 'identityKind').value,
+      identityKey: Object.getOwnPropertyDescriptor(value, 'identityKey').value,
+      identity: {
+        state: Object.getOwnPropertyDescriptor(identityValue, 'state').value,
+        selectable: Object.getOwnPropertyDescriptor(identityValue, 'selectable').value,
+      },
+      currentScope,
+      currentValue,
+    };
+  }
+  function observedBindingIdentity(observation) {
+    try {
+      return bindingIdentityDigest(secrets, {
+        provider: observation.provider,
+        identityKind: observation.identityKind,
+        identityKey: observation.identityKey,
+      });
+    } catch { return null; }
+  }
+  function observationValue(observation) {
+    return { currentValue: observation.currentValue, currentScope: observation.currentScope };
+  }
+  function sameBindingValue(left, right) {
+    return left?.kind === right?.kind &&
+      (left?.kind !== 'proxy' || left.value === right.value);
+  }
+  function bindingOutcome(status, reason, generation) {
+    return Object.freeze({ status, reason, generation });
+  }
+  function identityOutcome(observation, row, generation) {
+    const state = observation?.identity?.state;
+    if (state === 'ambiguous' || state === 'unique' && observation.identity.selectable === false)
+      return { phase: 'conflict', result: bindingOutcome('conflict', state === 'ambiguous'
+        ? 'IDENTITY_AMBIGUOUS' : 'IDENTITY_NOT_SELECTABLE', generation) };
+    if (state !== 'unique' || observation.identity.selectable !== true)
+      return { phase: 'unknown', result: bindingOutcome('unknown', 'IDENTITY_UNKNOWN', generation) };
+    if (observedBindingIdentity(observation) !== row.identityDigest)
+      return { phase: 'conflict', result: bindingOutcome('conflict', 'IDENTITY_CHANGED', generation) };
+    return null;
+  }
+  function stageBinding(id, generation, observation, targetExitId, expectedScope, operation) {
+    return write(() => {
+      const row = bindingAtGeneration(id, generation);
+      if (row.needsReview) return bindingOutcome('unknown', 'REVIEW_REQUIRED', row.generation);
+      if (!['draft', 'configObserved', 'restored'].includes(row.phase))
+        return bindingOutcome(row.phase === 'conflict' ? 'conflict' : 'unknown',
+          row.phase === 'conflict' ? 'BINDING_CONFLICT' : 'OPERATION_UNRESOLVED', row.generation);
+      const observed = bindingObservation(observation);
+      if (!observed) return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', row.generation);
+      const identityFailure = identityOutcome(observed, row, row.generation);
+      if (identityFailure) {
+        if (identityFailure.phase !== 'conflict') return identityFailure.result;
+        const nextGeneration = saveBinding(row, {
+          generation: row.generation,
+          phase: 'conflict',
+          needsReview: true,
+          payload: bindingPayload(row),
+        });
+        return bindingOutcome('conflict', identityFailure.result.reason, nextGeneration);
+      }
+
+      const values = observationValue(observed);
+      const pendingExitId = operation === 'restore' ? row.exitId : targetExitId;
+      const targetExit = one('SELECT * FROM exits WHERE id=? AND retired=0', pendingExitId);
+      if (!targetExit) return bindingOutcome('conflict', 'EXIT_TARGET_UNAVAILABLE', row.generation);
+      const target = operation === 'restore'
+        ? bindingValue(row.originalValue, new Set(['proxy', 'inherit']))
+        : exitBindingValue(targetExit);
+      if (!target) return bindingOutcome('unknown', 'DESIRED_VALUE_UNKNOWN', row.generation);
+      const decision = operation === 'restore'
+        ? evaluateBindingRestore({
+          identity: observed.identity,
+          reviewedScope: row.reviewedScope,
+          currentScope: values.currentScope,
+          currentValue: values.currentValue,
+          originalValue: row.originalValue,
+          expectedValue: row.acceptedValue,
+          lastAppliedValue: row.lastAppliedValue,
+        })
+        : evaluateBindingChange({
+          identity: observed.identity,
+          reviewedScope: row.reviewedScope,
+          currentScope: values.currentScope,
+          currentValue: values.currentValue,
+          originalValue: row.originalValue,
+          expectedValue: row.acceptedValue,
+          lastAppliedValue: row.lastAppliedValue,
+          desiredValue: target,
+        });
+      if (decision.status === 'conflict') {
+        const nextGeneration = saveBinding(row, {
+          generation: row.generation,
+          phase: 'conflict',
+          needsReview: true,
+          payload: bindingPayload(row),
+        });
+        return bindingOutcome('conflict', decision.reason, nextGeneration);
+      }
+      if (decision.status === 'already_matches' && operation === 'restore') {
+        const nextGeneration = saveBinding(row, {
+          generation: row.generation,
+          phase: 'restored',
+          payload: bindingPayload(row, {
+            reviewedScope: values.currentScope,
+            acceptedValue: row.originalValue,
+            pending: null,
+          }),
+        });
+        return bindingOutcome('confirmed', 'ALREADY_RESTORED', nextGeneration);
+      }
+      if (decision.status !== 'proposed') return decision;
+      if (typeof expectedScope !== 'string' || !expectedScope ||
+          expectedScope === values.currentScope || expectedScope.length > 256 ||
+          /[\u0000-\u001f\u007f]/.test(expectedScope))
+        return bindingOutcome('unknown', 'EXPECTED_SCOPE_UNKNOWN', row.generation);
+
+      const pending = {
+        operation,
+        operationId: randomUUID(),
+        exitId: pendingExitId,
+        beforeScope: values.currentScope,
+        beforeValue: values.currentValue,
+        expectedScope,
+        desiredValue: target,
+      };
+      const nextPayload = bindingPayload(row, { pending });
+      const nextGeneration = saveBinding(row, {
+        generation: row.generation,
+        phase: 'applying',
+        pendingExitId,
+        payload: nextPayload,
+      });
+      return Object.freeze({
+        status: 'applying',
+        reason: operation === 'restore' ? 'RESTORE_STAGED' : 'CHANGE_STAGED',
+        operationId: pending.operationId,
+        generation: nextGeneration,
+        decision,
+      });
+    });
+  }
   return {
+    createBinding({ provider, identityKind, identityKey, exitId, reviewedScope, originalValue } = {}) {
+      const identity = { provider, identityKind, identityKey };
+      const identityDigest = bindingIdentityDigest(secrets, identity);
+      const id = randomUUID();
+      const original = bindingValue(originalValue, new Set(['proxy', 'inherit']));
+      requireState(original, 'ORIGINAL_VALUE_UNKNOWN');
+      write(() => {
+        const target = one('SELECT * FROM exits WHERE id=? AND retired=0', exitId);
+        requireState(target, 'UNKNOWN_EXIT');
+        requireState(!one('SELECT 1 FROM account_bindings WHERE identity_digest=?', identityDigest),
+          'BINDING_EXISTS');
+        const payload = validateBindingPayload({
+          ...identity,
+          exitId,
+          reviewedScope,
+          originalValue: original,
+          acceptedValue: original,
+          lastAppliedValue: { kind: 'untracked' },
+          managedValue: exitBindingValue(target),
+          pending: null,
+        });
+        run(`INSERT INTO account_bindings
+          (id,identity_digest,exit_id,pending_exit_id,generation,phase,needs_review,payload)
+          VALUES (?,?,?,NULL,1,'draft',0,?)`,
+        id, identityDigest, exitId, sealBindingPayload(secrets, id, payload));
+      });
+      return Object.freeze({ id, generation: 1, phase: 'draft' });
+    },
+    getBinding(id) {
+      return db.transaction(() => Object.freeze(binding(id)))();
+    },
+    findBinding({ provider, identityKind, identityKey } = {}) {
+      const identityDigest = bindingIdentityDigest(secrets, { provider, identityKind, identityKey });
+      return db.transaction(() => {
+        const row = one('SELECT * FROM account_bindings WHERE identity_digest=?', identityDigest);
+        return row ? Object.freeze(binding(row.id)) : null;
+      })();
+    },
+    stageBindingChange(id, generation, observation, targetExitId, expectedScope) {
+      return stageBinding(id, generation, observation, targetExitId, expectedScope, 'change');
+    },
+    stageBindingRestore(id, generation, observation, expectedScope) {
+      return stageBinding(id, generation, observation, null, expectedScope, 'restore');
+    },
+    resolveBindingOperation(id, generation, observation) {
+      return write(() => {
+        const row = bindingAtGeneration(id, generation);
+        requireState(['applying', 'unknown', 'conflict'].includes(row.phase) && row.pending,
+          'NO_PENDING_BINDING_OPERATION');
+        const observed = bindingObservation(observation);
+        if (!observed) {
+          const nextGeneration = saveBinding(row, {
+            generation: row.generation,
+            phase: 'unknown',
+            payload: bindingPayload(row),
+          });
+          return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', nextGeneration);
+        }
+        const identityFailure = identityOutcome(observed, row, row.generation);
+        if (identityFailure) {
+          const nextGeneration = saveBinding(row, {
+            generation: row.generation,
+            phase: identityFailure.phase,
+            needsReview: identityFailure.phase === 'conflict' || row.needsReview,
+            payload: bindingPayload(row),
+          });
+          return bindingOutcome(identityFailure.result.status, identityFailure.result.reason, nextGeneration);
+        }
+        const values = observationValue(observed);
+        if (values.currentValue.kind === 'unknown') {
+          const nextGeneration = saveBinding(row, {
+            generation: row.generation,
+            phase: 'unknown',
+            payload: bindingPayload(row),
+          });
+          return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', nextGeneration);
+        }
+        const pending = row.pending;
+        if (values.currentScope === pending.expectedScope &&
+            sameBindingValue(values.currentValue, pending.desiredValue)) {
+          const phase = pending.operation === 'restore' ? 'restored' : 'configObserved';
+          const nextGeneration = saveBinding(row, {
+            generation: row.generation,
+            phase,
+            needsReview: false,
+            exitId: pending.operation === 'change' ? pending.exitId : row.exitId,
+            pendingExitId: null,
+            payload: bindingPayload(row, {
+              ...(pending.operation === 'change'
+                ? { exitId: pending.exitId, managedValue: pending.desiredValue } : {}),
+              reviewedScope: values.currentScope,
+              acceptedValue: pending.desiredValue,
+              lastAppliedValue: pending.desiredValue,
+              pending: null,
+            }),
+          });
+          return bindingOutcome('confirmed', 'CONFIG_OBSERVED', nextGeneration);
+        }
+        const unchanged = values.currentScope === pending.beforeScope &&
+          sameBindingValue(values.currentValue, pending.beforeValue);
+        const phase = unchanged ? 'unknown' : 'conflict';
+        const nextGeneration = saveBinding(row, {
+          generation: row.generation,
+          phase,
+          needsReview: phase === 'conflict' || row.needsReview,
+          payload: bindingPayload(row),
+        });
+        return bindingOutcome(phase, unchanged ? 'OUTCOME_UNCONFIRMED' : 'READBACK_CONFLICT', nextGeneration);
+      });
+    },
+    reviewBinding(id, generation, observation) {
+      return write(() => {
+        const row = bindingAtGeneration(id, generation);
+        requireState(row.needsReview, 'BINDING_REVIEW_NOT_REQUIRED');
+        requireState(['draft', 'configObserved', 'restored'].includes(row.phase) && !row.pending,
+          'BINDING_REVIEW_BLOCKED');
+        const observed = bindingObservation(observation);
+        if (!observed) return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', row.generation);
+        const identityFailure = identityOutcome(observed, row, row.generation);
+        if (identityFailure) return identityFailure.result;
+        const values = observationValue(observed);
+        if (values.currentValue.kind === 'unknown')
+          return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', row.generation);
+        if (values.currentScope !== row.reviewedScope ||
+            !sameBindingValue(values.currentValue, row.acceptedValue)) {
+          const nextGeneration = saveBinding(row, {
+            generation: row.generation,
+            phase: 'conflict',
+            needsReview: true,
+            payload: bindingPayload(row),
+          });
+          return bindingOutcome('conflict', 'READBACK_CONFLICT', nextGeneration);
+        }
+        const nextGeneration = saveBinding(row, {
+          generation: row.generation,
+          phase: row.phase,
+          needsReview: false,
+          payload: bindingPayload(row),
+        });
+        return bindingOutcome('confirmed', 'REVIEW_CONFIRMED', nextGeneration);
+      });
+    },
+    adoptBindingObservation(id, generation, observation) {
+      return write(() => {
+        const row = bindingAtGeneration(id, generation);
+        requireState(row.phase === 'conflict' && row.needsReview && !row.pending,
+          'BINDING_ADOPTION_BLOCKED');
+        const observed = bindingObservation(observation);
+        if (!observed) return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', row.generation);
+        const identityFailure = identityOutcome(observed, row, row.generation);
+        if (identityFailure) return identityFailure.result;
+        const values = observationValue(observed);
+        if (values.currentValue.kind === 'unknown')
+          return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', row.generation);
+        const nextGeneration = saveBinding(row, {
+          generation: row.generation,
+          phase: 'configObserved',
+          needsReview: false,
+          payload: bindingPayload(row, {
+            reviewedScope: values.currentScope,
+            acceptedValue: values.currentValue,
+          }),
+        });
+        return bindingOutcome('confirmed', 'CURRENT_STATE_ACCEPTED', nextGeneration);
+      });
+    },
+    releaseBinding(id, generation, observation) {
+      return write(() => {
+        const row = bindingAtGeneration(id, generation);
+        requireState(!row.needsReview && !row.pending &&
+          ['draft', 'configObserved', 'restored'].includes(row.phase),
+        'BINDING_RELEASE_BLOCKED');
+        const observed = bindingObservation(observation);
+        if (!observed) return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', row.generation);
+        const identityFailure = identityOutcome(observed, row, row.generation);
+        if (identityFailure) return identityFailure.result;
+        const values = observationValue(observed);
+        if (values.currentValue.kind === 'unknown')
+          return bindingOutcome('unknown', 'OBSERVATION_UNKNOWN', row.generation);
+        if (values.currentScope !== row.reviewedScope ||
+            !sameBindingValue(values.currentValue, row.acceptedValue)) {
+          const nextGeneration = saveBinding(row, {
+            generation: row.generation,
+            phase: 'conflict',
+            needsReview: true,
+            payload: bindingPayload(row),
+          });
+          return bindingOutcome('conflict', 'READBACK_CONFLICT', nextGeneration);
+        }
+        if (row.managedValue.kind === 'proxy' &&
+            sameBindingValue(values.currentValue, row.managedValue))
+          return bindingOutcome('conflict', 'EXIT_STILL_REFERENCED', row.generation);
+        const result = run('DELETE FROM account_bindings WHERE id=? AND generation=?',
+          row.id, generation);
+        requireState(Number(result.changes) === 1, 'STALE_BINDING');
+        return bindingOutcome('released', 'BINDING_RELEASED', generation);
+      });
+    },
     close() {
       if (!db) return;
       void scheduler?.stop();
@@ -174,7 +598,9 @@ export function openStore(directory, key, existing = false) {
     pruneHistory() {
       return write(() => {
         run('INSERT INTO retired_ports SELECT port FROM exits WHERE retired=1');
-        run('DELETE FROM exits WHERE retired=1');
+        run(`DELETE FROM exits WHERE retired=1 AND NOT EXISTS
+          (SELECT 1 FROM account_bindings b
+           WHERE b.exit_id=exits.id OR b.pending_exit_id=exits.id)`);
         const unused = `SELECT r.source,r.revision FROM revisions r JOIN sources s ON s.id=r.source
           WHERE r.revision<>s.revision AND NOT EXISTS
           (SELECT 1 FROM exits e WHERE e.source=r.source AND e.revision=r.revision)`;
@@ -208,6 +634,8 @@ export function openStore(directory, key, existing = false) {
       write(() => {
         const current = one('SELECT generation FROM sources WHERE id=?', id);
         requireState(current && current.generation === generation, 'STALE_SOURCE');
+        requireState(!one(`SELECT 1 FROM account_bindings b JOIN exits e
+          ON e.id=b.exit_id OR e.id=b.pending_exit_id WHERE e.source=?`, id), 'SOURCE_IN_USE');
         requireState(!one('SELECT 1 FROM exits WHERE source=? AND retired=0', id), 'SOURCE_IN_USE');
         // Retired rows still reserve ports. Detach port reservations before
         // deleting the source and its encrypted historical revisions.
@@ -323,6 +751,8 @@ export function openStore(directory, key, existing = false) {
     retireUnbound(id, generation) {
       write(() => {
         requireState(!exit(id, generation).enabled, 'STOP_REQUIRED');
+        requireState(!one('SELECT 1 FROM account_bindings WHERE exit_id=? OR pending_exit_id=?', id, id),
+          'EXIT_BOUND');
         run("UPDATE exits SET retired=1,auth='',generation=generation+1 WHERE id=?", id);
       });
     },

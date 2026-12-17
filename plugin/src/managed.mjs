@@ -4,6 +4,7 @@ import { closeSync, constants, fstatSync, fsyncSync, mkdirSync, mkdtempSync, ope
   readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase, privateDirectory } from './database.mjs';
+import { decodeBindingRow, managedBindingValue } from './binding-records.mjs';
 import { readCatalog } from './catalog.mjs';
 import { openStore } from './store.mjs';
 import { vault } from './vault.mjs';
@@ -142,6 +143,27 @@ function verify(db, secrets) {
     const token = secrets.open('control/identity/v1', controlIdentity.token);
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) invalid();
   }
+  for (const row of db.query('SELECT * FROM account_bindings').all()) {
+    const binding = decodeBindingRow(secrets, row);
+    const currentExit = db.query('SELECT port,auth,retired FROM exits WHERE id=?').get(row.exit_id);
+    if (!currentExit || currentExit.retired ||
+        JSON.stringify(binding.managedValue) !== JSON.stringify(managedBindingValue(
+          currentExit.port, secrets.open(`exit/${row.exit_id}`, currentExit.auth),
+        ))) invalid();
+    if (binding.pending) {
+      const pendingValue = binding.pending.operation === 'restore'
+        ? binding.originalValue
+        : (() => {
+          const pendingExit = db.query('SELECT port,auth,retired FROM exits WHERE id=?')
+            .get(binding.pending.exitId);
+          if (!pendingExit || pendingExit.retired) invalid();
+          return managedBindingValue(
+            pendingExit.port, secrets.open(`exit/${binding.pending.exitId}`, pendingExit.auth),
+          );
+        })();
+      if (JSON.stringify(binding.pending.desiredValue) !== JSON.stringify(pendingValue)) invalid();
+    }
+  }
   for (const s of db.query('SELECT id,url FROM sources').all()) secrets.open(`url/${s.id}`, s.url);
   for (const e of db.query('SELECT id,auth FROM exits WHERE retired=0').all()) secrets.open(`exit/${e.id}`, e.auth);
   const nodes = db.query('SELECT * FROM nodes WHERE source=? AND revision=? ORDER BY rowid');
@@ -177,6 +199,13 @@ export async function restoreProfile(base, id, provider, file) {
       // A restored profile is an independent control authority. Never clone
       // the source profile's browser credential into the new profile.
       db.exec('DELETE FROM control_identity');
+      // Restored account associations must be read against the live provider
+      // configuration before they can be used. In-flight saves remain
+      // unresolved and are never replayed by restore.
+      db.exec(`UPDATE account_bindings SET
+        generation=generation+1,
+        phase=CASE WHEN phase='applying' THEN 'unknown' ELSE phase END,
+        needs_review=1`);
       db.close(); db = null;
       reserve(target);
       try {

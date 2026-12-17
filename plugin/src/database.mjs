@@ -46,7 +46,8 @@ export function openDatabase(root, secrets, existing = false) {
         if (db.query('SELECT 1 FROM sqlite_master LIMIT 1').get()) throw new Error('UNKNOWN_DATABASE');
         db.exec(schema);
         db.query('INSERT INTO meta VALUES (?)').run(secrets.seal('profile', 'v1'));
-      } else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) throw new Error('UNSUPPORTED_SCHEMA');
+      } else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 &&
+          version !== 5 && version !== 6 && version !== 7) throw new Error('UNSUPPORTED_SCHEMA');
       const check = db.query('SELECT check_value FROM meta').get();
       if (secrets.open('profile', check?.check_value) !== 'v1') throw new Error('PROFILE_MISMATCH');
       // Verify the old key before any migration. Upgrade with v1 hosts stopped.
@@ -78,6 +79,20 @@ export function openDatabase(root, secrets, existing = false) {
           token TEXT NOT NULL
         );
         PRAGMA user_version=6;
+      `);
+      if (version < 7) db.exec(`
+        CREATE TABLE IF NOT EXISTS account_bindings (
+          id TEXT PRIMARY KEY,
+          identity_digest TEXT NOT NULL UNIQUE,
+          exit_id TEXT NOT NULL REFERENCES exits(id) ON DELETE RESTRICT,
+          pending_exit_id TEXT REFERENCES exits(id) ON DELETE RESTRICT,
+          generation INTEGER NOT NULL CHECK(generation>=1),
+          phase TEXT NOT NULL CHECK(phase IN ('draft','applying','configObserved','restored','conflict','unknown')),
+          needs_review INTEGER NOT NULL DEFAULT 0 CHECK(needs_review IN (0,1)),
+          payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS account_bindings_exit ON account_bindings(exit_id);
+        PRAGMA user_version=7;
       `);
     }).immediate();
     return db;

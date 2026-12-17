@@ -144,14 +144,16 @@ test('v1 upgrade rolls back DDL on failure then retains old exits and cancels le
   const {create,raw,open} = fixture(t); const store = await create();
   const {source,id,material,publish} = catalog(store); publish('next'); store.beginRefresh(source); store.close();
   const db = raw();
-  db.exec('ALTER TABLE sources DROP COLUMN owner; DROP INDEX sources_refresh_due; ALTER TABLE sources DROP COLUMN refresh_interval_ms; ALTER TABLE sources DROP COLUMN next_refresh_at; ALTER TABLE sources DROP COLUMN scheduled_attempt; ALTER TABLE revisions DROP COLUMN metadata; PRAGMA user_version=1'); // index collision forces rollback
+  db.exec('ALTER TABLE sources DROP COLUMN owner; DROP INDEX sources_refresh_due; DROP TABLE account_bindings; ALTER TABLE sources DROP COLUMN refresh_interval_ms; ALTER TABLE sources DROP COLUMN next_refresh_at; ALTER TABLE sources DROP COLUMN scheduled_attempt; ALTER TABLE revisions DROP COLUMN metadata; PRAGMA user_version=1'); // index collision forces rollback
   await assert.rejects(open(),/already exists/);
   assert.equal(db.query('PRAGMA user_version').get().user_version,1);
   assert.ok(!db.query('PRAGMA table_info(sources)').all().some(r=>r.name==='owner'));
   assert.equal(db.query('SELECT status FROM sources').get().status,'fetching');
   db.exec('DROP INDEX exits_snapshot');
   const copy = await open();
-  assert.equal(db.query('PRAGMA user_version').get().user_version,6);
+  assert.equal(db.query('PRAGMA user_version').get().user_version,7);
+  assert.equal(db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='account_bindings'").get().name,
+    'account_bindings');
   assert.deepEqual(copy.material(id,1),material);
   assert.equal(copy.view().sources[0].last_error,'INTERRUPTED');
   assert.equal(copy.view().sources[0].revision,2);

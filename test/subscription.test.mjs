@@ -177,7 +177,7 @@ test('v2 migration preserves legacy identities and snapshots, with no fabricated
   const db = raw();
   db.exec('DROP INDEX sources_refresh_due; ALTER TABLE sources DROP COLUMN refresh_interval_ms; ALTER TABLE sources DROP COLUMN next_refresh_at; ALTER TABLE sources DROP COLUMN scheduled_attempt; ALTER TABLE revisions DROP COLUMN metadata; PRAGMA user_version=2');
   const next = await open();
-  assert.equal(db.query('PRAGMA user_version').get().user_version, 6);
+  assert.equal(db.query('PRAGMA user_version').get().user_version, 7);
   assert.equal(db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='control_identity'").get().name,
     'control_identity');
   assert.deepEqual(next.view(), before);

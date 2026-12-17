@@ -285,6 +285,17 @@ export function openStore(directory, key, existing = false) {
           selected.source, selected.revision, selected.node, id);
       });
     },
+    switchSnapshot(id, generation, selected) {
+      return write(() => {
+        const row = exit(id, generation);
+        requireState(Boolean(row.enabled), 'EXIT_DISABLED');
+        selection(selected);
+        const next = generation + 1;
+        run('UPDATE exits SET source=?,revision=?,node=?,generation=? WHERE id=?',
+          selected.source, selected.revision, selected.node, next, id);
+        return next;
+      });
+    },
     setEnabled(id, generation, enabled) {
       write(() => {
         const row = exit(id, generation);
@@ -305,6 +316,23 @@ export function openStore(directory, key, existing = false) {
     material(id, generation) {
       return db.transaction(() => material(exit(id, generation)))();
     },
+    // One backend-owned credential per profile. SQLite's immediate write
+    // transaction elects the first initializer across handles and processes.
+    // Page options are deliberately not an authority for this identity.
+    controlToken() {
+      return write(() => {
+        const current = one('SELECT token FROM control_identity WHERE id=1');
+        if (current) {
+          const token = secrets.open('control/identity/v1', current.token);
+          requireState(/^[A-Za-z0-9_-]{43}$/.test(token), 'CONTROL_IDENTITY_INVALID');
+          return token;
+        }
+        const token = randomBytes(32).toString('base64url');
+        run('INSERT INTO control_identity(id,token) VALUES (1,?)',
+          secrets.seal('control/identity/v1', token));
+        return token;
+      });
+    },
     prepareCoreConfig(id, generation, { port, auth } = {}) {
       return db.transaction(() => {
         const row = exit(id, generation);
@@ -313,7 +341,19 @@ export function openStore(directory, key, existing = false) {
         const { protocol, connection, auth: exitAuth } = material(row);
         requireState(auth !== exitAuth, 'INTERNAL_AUTH_REUSE');
         return Object.freeze({ exit: id, generation, snapshot: row.node,
-          plan: buildCoreConfig(protocol, connection, {port, auth}) });
+          proxyAuth: exitAuth, plan: buildCoreConfig(protocol, connection, {port, auth}) });
+      })();
+    },
+    prepareCoreConfigForSelection(id, generation, { port, auth } = {}, selected) {
+      return db.transaction(() => {
+        const row = exit(id, generation);
+        requireState(Number.isInteger(port) && port >= 1024 && port <= 65535, 'INVALID_INTERNAL_PORT');
+        requireState(!one('SELECT 1 FROM exits WHERE port=? UNION ALL SELECT 1 FROM retired_ports WHERE port=?', port, port), 'PORT_RESERVED');
+        selection(selected);
+        const { protocol, connection, auth: exitAuth } = material({ ...row, ...selected });
+        requireState(auth !== exitAuth, 'INTERNAL_AUTH_REUSE');
+        return Object.freeze({ exit: id, generation, snapshot: selected.node,
+          proxyAuth: exitAuth, plan: buildCoreConfig(protocol, connection, {port, auth}) });
       })();
     },
     view() {

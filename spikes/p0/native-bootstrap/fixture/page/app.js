@@ -1,5 +1,5 @@
 // THROWAWAY native-only bootstrap. The stock SDK/parent supply all replies.
-(async () => {
+async function bootstrap() {
   try {
     await magpie.ready;
     if (magpie.service !== '') throw new Error('Expected native empty service');
@@ -16,9 +16,16 @@
     parent.postMessage({ protocol: 'p0-native', phase: 'bootstrap', nativeServiceEmpty: magpie.service === '' }, '*');
     const ui = new URL(`http://127.0.0.1:${options.port}/`);
     ui.hash = new URLSearchParams({ control: options.controlToken }).toString();
-    location.replace(ui.href);
+    // Keep this static page in the iframe's history. The native UI can
+    // return here so the actual parent SDK rereads current options.
+    location.assign(ui.href);
   } catch (error) {
     document.getElementById('result').textContent = error.message;
     parent.postMessage({ protocol: 'p0-native', phase: 'error', error: error.message }, '*');
   }
-})();
+}
+
+addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
+void bootstrap();

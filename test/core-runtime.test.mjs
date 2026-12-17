@@ -35,17 +35,17 @@ async function occupied(port) {
     await new Promise(resolve => server.close(resolve)); return false;
   } catch (error) { if (error.code === 'EADDRINUSE') return true; throw error; }
 }
-async function rejected(port) {
+async function unauthorizedStatus(port) {
   return new Promise((resolve, reject) => {
-    const socket = createConnection({ host: '127.0.0.1', port }); let bytes = 0;
+    const socket = createConnection({ host: '127.0.0.1', port }); let data = '';
     socket.setTimeout(2000, () => { socket.destroy(); reject(new Error('TEST_SOCKET_TIMEOUT')); });
-    socket.on('data', chunk => bytes += chunk.length);
     socket.on('error', error => { if (error.code !== 'ECONNRESET') reject(error); });
-    socket.once('connect', () => socket.write('GET http://never.invalid/ HTTP/1.1\r\nHost: never.invalid\r\n\r\n'));
-    socket.once('close', () => resolve(bytes === 0));
+    socket.once('connect', () => socket.write('CONNECT never.invalid:443 HTTP/1.1\r\nHost: never.invalid:443\r\n\r\n'));
+    socket.on('data', chunk => { data += chunk.toString(); if (data.includes('\r\n\r\n')) socket.destroy(); });
+    socket.once('close', () => resolve(data.split('\r\n', 1)[0]));
   });
 }
-async function fixture(t, { mode = 'ok', check, startupMs = 10000 } = {}) {
+async function fixture(t, { mode = 'ok', modeFor, check, startupMs = 10000 } = {}) {
   const root = temporaryPrivateDirectory(tmpdir(), 'core-runtime-test-'), directory = join(root, 'runtime');
   createPrivateDirectory(directory);
   const store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(11));
@@ -62,7 +62,8 @@ async function fixture(t, { mode = 'ok', check, startupMs = 10000 } = {}) {
       launch(binary, args, options) {
         assert.equal(binary, process.execPath);
         launches.push(options); configs.push(JSON.parse(readFileSync(args[3], 'utf8')));
-        const child = spawn(binary, [fileURLToPath(new URL('./core-runtime-fake.mjs', import.meta.url)), mode, ...args], options);
+        const selectedMode = modeFor?.(configs.at(-1), children.length) ?? mode;
+        const child = spawn(binary, [fileURLToPath(new URL('./core-runtime-fake.mjs', import.meta.url)), selectedMode, ...args], options);
         children.push(child); return child;
       },
     })({ directory, store, registry: { resolveActive: () => ({ executable: process.execPath }) } });
@@ -74,7 +75,14 @@ async function fixture(t, { mode = 'ok', check, startupMs = 10000 } = {}) {
       ? Promise.resolve() : once(child, 'close')));
     store.close(); rmSync(root, { recursive: true, force: true });
   });
-  return { root, directory, store, id, port, children, launches, configs, open };
+  return { root, directory, store, source, node, id, port, children, launches, configs, open };
+}
+
+function publishNewSelection(f) {
+  f.store.publishSubscription(f.store.beginRefresh(f.source),
+    'http://new-synthetic:new-node-secret@new-proxy.invalid:8081#New');
+  const node = f.store.view().nodes[0];
+  return { source: node.source, revision: node.revision, node: node.id };
 }
 
 test('loading and opening a runtime acquires no lease and starts no listener', { timeout: 120000 }, async t => {
@@ -99,17 +107,119 @@ test('start is single-flight, stop retains a rejecting port and close releases i
   const f = await fixture(t), runtime = f.open();
   const first = runtime.start(f.id, 2); assert.equal(runtime.start(f.id, 2), first);
   const status = await first;
-  assert.deepEqual(status, { exit: f.id, generation: 2, state: 'running', last_error: null, ingress: 'rejecting' });
-  assert.equal(f.children.length, 1); assert.equal(await rejected(f.port), true);
+  assert.deepEqual(status, { exit: f.id, generation: 2, state: 'running', last_error: null, ingress: 'forwarding' });
+  assert.equal(f.children.length, 1); assert.equal(await unauthorizedStatus(f.port), 'HTTP/1.1 407 Proxy Authentication Required');
   await assert.rejects(runtime.stop(f.id, 1), /STALE_EXIT/);
   const child = f.children[0];
   assert.equal((await runtime.stop(f.id, 2)).state, 'stopped');
   assert.ok(child.exitCode !== null || child.signalCode !== null);
-  assert.equal(await occupied(f.port), true); assert.equal(await rejected(f.port), true);
+  assert.equal(await occupied(f.port), true);
+  assert.equal(await unauthorizedStatus(f.port), '');
   assert.equal(readdirSync(f.directory).filter(x => x.startsWith('core-runtime-')).length, 0);
   assert.equal((await runtime.start(f.id, 2)).state, 'running'); assert.equal(f.children.length, 2);
   await runtime.close(); assert.equal(await occupied(f.port), false);
   assert.deepEqual(readdirSync(f.directory), []);
+});
+
+test('a failed candidate configuration check leaves the running exit and snapshot untouched', { timeout: 120000 }, async t => {
+  const f = await fixture(t, { check: async plan => {
+    requireGeneratedConfig(plan);
+    if (JSON.parse(plan.text).proxies[0].server === 'new-proxy.invalid')
+      throw new Error('candidate config rejected');
+    return { valid: true };
+  } });
+  const runtime = f.open();
+  await runtime.start(f.id, 2);
+  const old = f.store.view().exits[0], oldChild = f.children[0];
+  const selected = publishNewSelection(f);
+  await assert.rejects(runtime.switchSnapshot(f.id, 2, selected), /RUNTIME_START_FAILED/);
+  assert.equal(oldChild.exitCode, null);
+  assert.equal(runtime.status()[0].state, 'running');
+  assert.equal(runtime.status()[0].generation, 2);
+  assert.equal(f.store.view().exits[0].node, old.node);
+  assert.equal(f.store.view().exits[0].revision, old.revision);
+});
+
+test('a running exit switches to a new snapshot on the stable port and closes the old core', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  await runtime.start(f.id, 2);
+  const oldChild = f.children[0], old = f.store.view().exits[0], selected = publishNewSelection(f);
+  const status = await runtime.switchSnapshot(f.id, 2, selected);
+  assert.equal(status.state, 'running');
+  assert.equal(status.generation, 3);
+  assert.equal(f.children.length, 2);
+  assert.ok(oldChild.exitCode !== null || oldChild.signalCode !== null);
+  assert.equal(f.configs.at(-1).proxies[0].server, 'new-proxy.invalid');
+  const current = f.store.view().exits[0];
+  assert.equal(current.node, selected.node);
+  assert.equal(current.port, old.port);
+  assert.equal(current.enabled, true);
+  assert.equal(await occupied(old.port), true);
+});
+
+test('a candidate core startup failure restores the historical snapshot and restarts it', { timeout: 120000 }, async t => {
+  const f = await fixture(t, {
+    startupMs: 500,
+    modeFor: config => config.proxies[0].server === 'new-proxy.invalid' ? 'silent' : 'ok',
+  });
+  const runtime = f.open();
+  await runtime.start(f.id, 2);
+  const oldChild = f.children[0], old = f.store.view().exits[0], selected = publishNewSelection(f);
+  await assert.rejects(runtime.switchSnapshot(f.id, 2, selected), /RUNTIME_START_TIMEOUT/);
+  assert.ok(oldChild.exitCode !== null || oldChild.signalCode !== null);
+  assert.equal(f.children.length, 3);
+  assert.equal(f.configs[1].proxies[0].server, 'new-proxy.invalid');
+  assert.equal(f.configs[2].proxies[0].server, 'proxy.invalid');
+  const restored = f.store.view().exits[0];
+  assert.equal(restored.node, old.node);
+  assert.equal(restored.revision, old.revision);
+  assert.equal(restored.enabled, true);
+  assert.equal(runtime.status()[0].state, 'running');
+  assert.equal(runtime.status()[0].generation, 2);
+  assert.equal(await occupied(old.port), true);
+});
+
+test('a failed candidate and failed rollback keep the original stored snapshot', { timeout: 120000 }, async t => {
+  const f = await fixture(t, { startupMs: 500,
+    modeFor: (_config, index) => index === 0 ? 'ok' : 'silent' });
+  const runtime = f.open();
+  await runtime.start(f.id, 2);
+  const original = f.store.view().exits[0], selected = publishNewSelection(f);
+  await assert.rejects(runtime.switchSnapshot(f.id, 2, selected), /RUNTIME_SWITCH_ROLLBACK_FAILED/);
+  const current = f.store.view().exits[0];
+  assert.equal(current.node, original.node);
+  assert.equal(current.revision, original.revision);
+  assert.equal(current.generation, 2);
+  assert.equal(runtime.status()[0].state, 'error');
+  assert.equal(f.children.length, 3);
+  assert.ok(f.children.every(child => child.exitCode !== null || child.signalCode !== null));
+});
+
+test('closing during candidate preflight cancels switching and then closes the old runtime', { timeout: 120000 }, async t => {
+  let entered;
+  const waiting = new Promise(resolve => entered = resolve);
+  const f = await fixture(t, { check: async (plan, { signal }) => {
+    requireGeneratedConfig(plan);
+    if (JSON.parse(plan.text).proxies[0].server !== 'new-proxy.invalid') return { valid: true };
+    entered();
+    return new Promise((resolve, reject) => signal.addEventListener('abort',
+      () => reject(new Error('CORE_CHECK_CANCELLED')), { once: true }));
+  } });
+  const runtime = f.open();
+  await runtime.start(f.id, 2);
+  const old = f.store.view().exits[0], selected = publishNewSelection(f);
+  const switching = runtime.switchSnapshot(f.id, 2, selected);
+  await waiting;
+  await assert.rejects(runtime.switchSnapshot(f.id, 2, selected), /RUNTIME_SWITCHING/);
+  await assert.rejects(runtime.stop(f.id, 2), /RUNTIME_SWITCHING/);
+  const closing = runtime.close();
+  await assert.rejects(switching, /RUNTIME_CLOSED/);
+  await closing;
+  const current = f.store.view().exits[0];
+  assert.equal(current.node, old.node);
+  assert.equal(current.revision, old.revision);
+  assert.equal(runtime.status()[0].state, 'stopped');
+  assert.equal(await occupied(old.port), false);
 });
 
 test('an occupied stable port never starts or terminates an unrelated listener', { timeout: 120000 }, async t => {
@@ -157,12 +267,12 @@ test('a later disable or core exit stops the instance and keeps ingress rejectin
   await runtime.start(f.id, 2); f.store.setEnabled(f.id, 2, false);
   await until(() => runtime.status()[0].state === 'error');
   assert.equal(runtime.status()[0].last_error, 'STALE_EXIT');
-  assert.equal(await rejected(f.port), true);
+  assert.equal(await unauthorizedStatus(f.port), '');
   f.store.setEnabled(f.id, 3, true); await runtime.start(f.id, 4);
   f.children.at(-1).kill('SIGKILL');
   await until(() => runtime.status()[0].state === 'error');
   assert.equal(runtime.status()[0].last_error, 'RUNTIME_EXITED');
-  assert.equal(await rejected(f.port), true);
+  assert.equal(await unauthorizedStatus(f.port), '');
 });
 
 test('another controller is refused until the original owner fully closes', { timeout: 120000 }, async t => {

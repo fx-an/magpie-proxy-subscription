@@ -6,24 +6,26 @@ import { join } from 'node:path';
 import { assertPrivateDirectory, temporaryPrivateDirectory } from './filesystem.mjs';
 import { checkCoreConfig } from './core-check.mjs';
 import { acquireRuntimeOwner } from './runtime-owner.mjs';
+import { handleProxyConnection } from './proxy-ingress.mjs';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const codes = new Set(['RUNTIME_OWNER_UNAVAILABLE', 'RUNTIME_OWNERSHIP_LOST', 'PORT_IN_USE',
   'EXIT_DISABLED', 'STALE_EXIT', 'STOP_REQUIRED', 'RUNTIME_CLOSED', 'RUNTIME_STOPPED',
   'RUNTIME_START_TIMEOUT', 'RUNTIME_START_FAILED', 'RUNTIME_EXITED', 'RUNTIME_OUTPUT_LIMIT',
-  'RUNTIME_CLEANUP_FAILED', 'RUNTIME_INTERRUPTED',
+  'RUNTIME_CLEANUP_FAILED', 'RUNTIME_INTERRUPTED', 'RUNTIME_NOT_RUNNING',
+  'RUNTIME_SWITCHING', 'RUNTIME_SWITCH_CONFLICT', 'RUNTIME_SWITCH_ROLLBACK_FAILED',
   'PROFILE_UNAVAILABLE', 'CORE_UNAVAILABLE', 'CORE_INSTALLATION_DAMAGED', 'NO_ACTIVE_CORE',
   'CORE_CHECK_FAILED', 'CORE_CHECK_CANCELLED', 'UNSUPPORTED_CORE']);
 const codeFor = error => codes.has(error?.message) ? error.message : 'RUNTIME_START_FAILED';
 const view = entry => Object.freeze({ exit: entry.id, generation: entry.generation,
-  state: entry.state, last_error: entry.error, ingress: 'rejecting' });
+  state: entry.state, last_error: entry.error, ingress: entry.state === 'running' ? 'forwarding' : 'rejecting' });
 const closeServer = server => new Promise(resolve => {
   if (!server?.listening) return resolve();
   server.close(() => resolve());
 });
 
-async function listen(port) {
-  const server = createServer(socket => { socket.on('error', () => {}); socket.destroy(); });
+async function listen(port, onConnection = socket => socket.destroy()) {
+  const server = createServer(socket => { socket.on('error', () => {}); onConnection(socket); });
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -35,6 +37,14 @@ async function listen(port) {
     server.unref();
     return server;
   } catch { await closeServer(server); throw new Error('PORT_IN_USE'); }
+}
+
+function revokeGateway(entry) {
+  const gateway = entry.gateway;
+  entry.gateway = null;
+  gateway?.internalAuth.fill(0);
+  gateway?.externalAuth.fill(0);
+  for (const socket of entry.connections ?? []) socket.destroy();
 }
 
 // RFC 1928/1929 authentication only. No CONNECT command or destination is sent.
@@ -89,6 +99,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
       entry.cleanup = (async () => {
         clearTimeout(entry.timer);
         entry.controller?.abort();
+        revokeGateway(entry);
         if (entry.child && !entry.exited) {
           entry.child.kill('SIGTERM');
           const kill = setTimeout(() => entry.child.kill('SIGKILL'), 1000);
@@ -111,6 +122,7 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
     function invalidate(entry, code) {
       if (interrupted) return;
       entry.error = code; entry.state = 'stopping'; entry.controller?.abort();
+      revokeGateway(entry);
       void finish(entry).catch(() => { entry.error = 'RUNTIME_CLEANUP_FAILED'; entry.state = 'error'; });
     }
     function own() {
@@ -124,13 +136,18 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
       }, 250);
       monitor.unref();
     }
-    async function run(entry) {
+    async function run(entry, selected) {
       try {
         if (entry.previousCleanup) await entry.previousCleanup;
         if (closed || entry.stopping) throw new Error('RUNTIME_STOPPED');
         current(entry.id, entry.generation); own();
         if (!entry.server) {
-          entry.server = await listen(current(entry.id, entry.generation).port);
+          entry.connections = new Set();
+          entry.server = await listen(current(entry.id, entry.generation).port, socket => {
+            const gateway = entry.gateway;
+            if (entry.state !== 'running' || !gateway) return socket.destroy();
+            handleProxyConnection(socket, { ...gateway, connections: entry.connections });
+          });
           entry.server.on('error', () => invalidate(entry, 'PORT_IN_USE'));
           if (interrupted && entry.server.listening) entry.server.close();
         }
@@ -141,7 +158,9 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         const probe = await listen(0), port = probe.address().port;
         await closeServer(probe);
         const auth = randomBytes(32).toString('base64url');
-        const prepared = store.prepareCoreConfig(entry.id, entry.generation, { port, auth });
+        const prepared = selected
+          ? store.prepareCoreConfigForSelection(entry.id, entry.generation, { port, auth }, selected)
+          : store.prepareCoreConfig(entry.id, entry.generation, { port, auth });
         const active = registry.resolveActive();
         await check(prepared.plan, { executable: active.executable, directory, signal });
         current(entry.id, entry.generation);
@@ -177,7 +196,12 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         }
         current(entry.id, entry.generation);
         if (signal.aborted || entry.stopping || closed || entry.exited) throw new Error(entry.error || 'RUNTIME_STOPPED');
-        clearTimeout(entry.timer); entry.state = 'running';
+        // Publish the snapshot and gateway together, only after authentication.
+        // Until this synchronous commit, the old exit row protects its history.
+        if (selected) entry.generation = store.switchSnapshot(entry.id, entry.generation, selected);
+        clearTimeout(entry.timer);
+        entry.gateway = Object.freeze({ internalPort: port, internalAuth: Buffer.from(auth), externalAuth: Buffer.from(prepared.proxyAuth) });
+        entry.state = 'running';
         return view(entry);
       } catch (error) {
         entry.error ||= entry.stopping ? null : codeFor(error);
@@ -185,35 +209,102 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : entry.stopping ? 'RUNTIME_STOPPED' : entry.error);
       }
     }
-    return Object.freeze({
-      start(id, generation) {
-        if (closed) return Promise.reject(new Error('RUNTIME_CLOSED'));
-        try { current(id, generation); } catch (error) { return Promise.reject(error); }
-        let entry = entries.get(id);
-        if (entry?.state === 'stopping') return Promise.reject(new Error('STOP_REQUIRED'));
-        if (entry?.state === 'starting' || entry?.state === 'running') {
-          if (entry.generation !== generation || entry.stopping) return Promise.reject(new Error('STOP_REQUIRED'));
-          return entry.job;
-        }
-        if (!entry) { entry = { id, server: null }; entries.set(id, entry); }
-        Object.assign(entry, { generation, state: 'starting', error: null, stopping: false,
-          previousCleanup: entry.cleanup, cleanup: null, child: null, stage: null, controller: null });
-        entry.job = run(entry);
+    function start(id, generation, duringSwitch = false, selected) {
+      if (interrupted || closed) return Promise.reject(new Error(interrupted ? 'RUNTIME_INTERRUPTED' : 'RUNTIME_CLOSED'));
+      try { current(id, generation); } catch (error) { return Promise.reject(error); }
+      let entry = entries.get(id);
+      if (entry?.switching && !duringSwitch) return Promise.reject(new Error('RUNTIME_SWITCHING'));
+      if (entry?.state === 'stopping') return Promise.reject(new Error('STOP_REQUIRED'));
+      if (entry?.state === 'starting' || entry?.state === 'running') {
+        if (entry.generation !== generation || entry.stopping) return Promise.reject(new Error('STOP_REQUIRED'));
         return entry.job;
-      },
-      async stop(id, generation) {
-        if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
-        const entry = entries.get(id);
-        if (!entry) return;
-        if (entry.generation !== generation) throw new Error('STALE_EXIT');
-        entry.stopping = true; entry.error = null; entry.controller?.abort();
-        entry.state = 'stopping';
-        await entry.job?.catch(() => {});
-        await finish(entry);
-        if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
-        entry.state = 'stopped';
+      }
+      if (!entry) { entry = { id, server: null }; entries.set(id, entry); }
+      Object.assign(entry, { generation, state: 'starting', error: null, stopping: false,
+        previousCleanup: entry.cleanup, cleanup: null, child: null, stage: null, controller: null });
+      entry.job = run(entry, selected);
+      return entry.job;
+    }
+    async function stop(id, generation, duringSwitch = false) {
+      if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
+      const entry = entries.get(id);
+      if (!entry) return;
+      if (entry.generation !== generation) throw new Error('STALE_EXIT');
+      if (entry.switching && !duringSwitch) throw new Error('RUNTIME_SWITCHING');
+      entry.stopping = true; entry.error = null; entry.controller?.abort();
+      entry.state = 'stopping';
+      await entry.job?.catch(() => {});
+      await finish(entry);
+      if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
+      entry.state = 'stopped';
+      return view(entry);
+    }
+    function switchSnapshot(id, generation, selected) {
+      const entry = entries.get(id);
+      // Reject before assigning switchJob so concurrent requests cannot hide
+      // the active operation from close().
+      if (entry?.switching) return Promise.reject(new Error('RUNTIME_SWITCHING'));
+      const job = switchEntry(id, generation, selected);
+      if (entry) {
+        entry.switchJob = job;
+        void job.finally(() => { if (entry.switchJob === job) entry.switchJob = null; }).catch(() => {});
+      }
+      return job;
+    }
+    async function switchEntry(id, generation, selected) {
+      if (interrupted || closed) throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : 'RUNTIME_CLOSED');
+      const row = current(id, generation);
+      const entry = entries.get(id);
+      if (!entry || entry.generation !== generation || entry.state !== 'running')
+        throw new Error('RUNTIME_NOT_RUNNING');
+      const candidate = { source: selected?.source, revision: selected?.revision, node: selected?.node };
+      if (row.source === candidate.source && row.revision === candidate.revision && row.node === candidate.node)
         return view(entry);
-      },
+      entry.switching = true;
+      const switchController = new AbortController();
+      entry.switchController = switchController;
+      try {
+        // Candidate checks run while the old gateway continues serving.
+        const probe = await listen(0), port = probe.address().port;
+        await closeServer(probe);
+        if (interrupted || closed) throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : 'RUNTIME_CLOSED');
+        const auth = randomBytes(32).toString('base64url');
+        const prepared = store.prepareCoreConfigForSelection(id, generation, { port, auth }, candidate);
+        const active = registry.resolveActive();
+        await check(prepared.plan, { executable: active.executable, directory, signal: switchController.signal });
+        current(id, generation);
+        if (interrupted || closed || entry.state !== 'running' || entry.stopping)
+          throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : closed ? 'RUNTIME_CLOSED' : 'RUNTIME_NOT_RUNNING');
+        try {
+          await stop(id, generation, true);
+          if (interrupted || closed) throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : 'RUNTIME_CLOSED');
+          // The old snapshot remains stored until the new core is ready.
+          return await start(id, generation, true, candidate);
+        } catch (cause) {
+          if (interrupted || closed) throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : 'RUNTIME_CLOSED');
+          // A concurrent disable/update owns the new generation. Never undo it.
+          try { current(id, generation); }
+          catch { throw new Error('RUNTIME_SWITCH_CONFLICT'); }
+          try {
+            if (entry.state !== 'stopped') await stop(id, generation, true);
+            await start(id, generation, true);
+          } catch {
+            if (interrupted || closed) throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : 'RUNTIME_CLOSED');
+            throw new Error('RUNTIME_SWITCH_ROLLBACK_FAILED');
+          }
+          throw new Error(codeFor(cause));
+        }
+      } catch (error) {
+        throw new Error(interrupted ? 'RUNTIME_INTERRUPTED' : closed ? 'RUNTIME_CLOSED' : codeFor(error));
+      } finally {
+        entry.switching = false;
+        if (entry.switchController === switchController) entry.switchController = null;
+      }
+    }
+    return Object.freeze({
+      start: (id, generation) => start(id, generation),
+      stop: (id, generation) => stop(id, generation),
+      switchSnapshot,
       status() { return Object.freeze([...entries.values()].map(view)); },
       interrupt() {
         if (interrupted) return;
@@ -221,9 +312,11 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         for (const entry of entries.values()) {
           clearTimeout(entry.timer);
           entry.stopping = true; entry.error = 'RUNTIME_INTERRUPTED'; entry.state = 'error';
+          revokeGateway(entry);
           // Abort listeners synchronously terminate an owned in-flight -t
           // check. No async close or filesystem deletion is scheduled here.
           entry.controller?.abort();
+          entry.switchController?.abort();
           if (entry.child && !entry.exited && entry.child.exitCode === null && entry.child.signalCode === null) {
             try { entry.child.kill('SIGKILL'); } catch { /* Keep the lease on uncertainty. */ }
           }
@@ -234,7 +327,13 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
         if (interrupted) return Promise.reject(new Error('RUNTIME_INTERRUPTED'));
         if (closing) return closing;
         closed = true; clearInterval(monitor);
+        for (const entry of entries.values()) {
+          entry.switchController?.abort();
+          entry.controller?.abort();
+        }
         closing = (async () => {
+          await Promise.all([...entries.values()].map(entry => entry.switchJob?.catch(() => {})));
+          if (interrupted) throw new Error('RUNTIME_INTERRUPTED');
           for (const entry of entries.values()) {
             entry.stopping = true; entry.error = null; entry.controller?.abort();
           }

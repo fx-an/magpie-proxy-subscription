@@ -46,7 +46,7 @@ export function openDatabase(root, secrets, existing = false) {
         if (db.query('SELECT 1 FROM sqlite_master LIMIT 1').get()) throw new Error('UNKNOWN_DATABASE');
         db.exec(schema);
         db.query('INSERT INTO meta VALUES (?)').run(secrets.seal('profile', 'v1'));
-      } else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw new Error('UNSUPPORTED_SCHEMA');
+      } else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) throw new Error('UNSUPPORTED_SCHEMA');
       const check = db.query('SELECT check_value FROM meta').get();
       if (secrets.open('profile', check?.check_value) !== 'v1') throw new Error('PROFILE_MISMATCH');
       // Verify the old key before any migration. Upgrade with v1 hosts stopped.
@@ -71,6 +71,13 @@ export function openDatabase(root, secrets, existing = false) {
       if (version < 5) db.exec(`
         UPDATE sources SET status='error',last_error='INTERRUPTED',owner=NULL,scheduled_attempt=NULL WHERE status='fetching';
         PRAGMA user_version=5;
+      `);
+      if (version < 6) db.exec(`
+        CREATE TABLE IF NOT EXISTS control_identity (
+          id INTEGER PRIMARY KEY CHECK(id=1),
+          token TEXT NOT NULL
+        );
+        PRAGMA user_version=6;
       `);
     }).immediate();
     return db;

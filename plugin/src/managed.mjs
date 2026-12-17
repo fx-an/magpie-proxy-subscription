@@ -83,10 +83,13 @@ export async function createManagedProfile(base, id, provider) {
     // lookup, without creating a replacement database or a second account.
     openStore(root, key).close();
     try { await provider.create(ref, key); } catch { throw new Error('KEY_CREATE_UNCONFIRMED'); }
-    return await withKey(provider, ref, saved => {
+    const store = await withKey(provider, ref, saved => {
       if (!timingSafeEqual(saved, key)) throw new Error('KEY_CREATE_UNCONFIRMED');
       return openStore(root, saved, true);
     });
+    try { writeNew(join(root, 'profile.ready'), Buffer.from('1')); }
+    catch (error) { store.close(); throw error; }
+    return store;
   } finally { key.fill(0); }
 }
 
@@ -134,6 +137,11 @@ function verify(db, secrets) {
       (SELECT 1 FROM revisions r WHERE r.source=s.id AND r.revision=s.revision)`).get()) invalid();
   if (db.query('SELECT 1 FROM exits JOIN retired_ports USING(port)').get() ||
       db.query('SELECT count(*) AS n FROM exits WHERE enabled=1').get().n > 5) invalid();
+  const controlIdentity = db.query('SELECT token FROM control_identity WHERE id=1').get();
+  if (controlIdentity) {
+    const token = secrets.open('control/identity/v1', controlIdentity.token);
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) invalid();
+  }
   for (const s of db.query('SELECT id,url FROM sources').all()) secrets.open(`url/${s.id}`, s.url);
   for (const e of db.query('SELECT id,auth FROM exits WHERE retired=0').all()) secrets.open(`exit/${e.id}`, e.auth);
   const nodes = db.query('SELECT * FROM nodes WHERE source=? AND revision=? ORDER BY rowid');
@@ -166,11 +174,15 @@ export async function restoreProfile(base, id, provider, file) {
       verify(db, secrets);
       // A restored copy has no live workers, even if the source is running.
       db.exec("UPDATE sources SET owner=NULL,scheduled_attempt=NULL,status='error',last_error='INTERRUPTED' WHERE status='fetching'");
+      // A restored profile is an independent control authority. Never clone
+      // the source profile's browser credential into the new profile.
+      db.exec('DELETE FROM control_identity');
       db.close(); db = null;
       reserve(target);
       try {
         writeNew(join(target, 'key.ref'), ref);
         renameSync(path, join(target, 'profile.sqlite'));
+        writeNew(join(target, 'profile.ready'), Buffer.from('1'));
       } catch (error) { rmSync(target, { recursive: true }); throw error; }
       return target;
     } finally {

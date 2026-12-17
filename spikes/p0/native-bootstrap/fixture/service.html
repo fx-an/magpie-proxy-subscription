@@ -4,6 +4,7 @@
 <p id="result">Checking native authenticated status…</p>
 <button id="start">Explicitly start owned fake core</button>
 <button id="stop">Stop owned fake core</button>
+<button id="reconnect">Reconnect through native parent</button>
 <script type="module">
 const result = document.getElementById('result');
 const url = new URL(location.href);
@@ -28,11 +29,12 @@ for (const operation of ['start', 'stop']) document.getElementById(operation).on
   try { report(operation, { status: await call('runtime/' + operation, 'POST') }); }
   catch (e) { report('error', { error: e.message }); }
 };
+document.getElementById('reconnect').onclick = () => history.back();
 // Test-only command triggers this document's real button, not a parent SDK reply.
 addEventListener('message', e => {
-  if (e.source === parent && e.data?.protocol === 'p0-native-test-command' && ['start', 'stop'].includes(e.data.operation)) {
-    document.getElementById(e.data.operation).click();
-  }
+  if (e.source !== parent || e.data?.protocol !== 'p0-native-test-command') return;
+  if (['start', 'stop'].includes(e.data.operation)) document.getElementById(e.data.operation).click();
+  if (e.data.operation === 'reconnect') document.getElementById('reconnect').click();
 });
 try {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token || '')) throw new Error('Missing private token');

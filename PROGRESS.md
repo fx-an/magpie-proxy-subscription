@@ -295,3 +295,60 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 按项目所有者要求添加根目录 [LICENSE](LICENSE)，版权署名为 `Copyright (c) 2026 FelixAn`。插件清单和锁文件的项目条目同步标记为 `MIT`，README、设计说明和验收矩阵不再声明项目许可待定。第三方依赖与单独管理的内核保留各自许可；本次没有修改依赖许可、开放 npm 发布或发布可用版本。
 
 接下来先完成稳定入口的实际转发与本地合成链路验证，覆盖认证、故障拒绝和多出口隔离，再实现运行中切换与失败保留旧快照。之后接入页面控制鉴权、订阅与出口操作，以及合成账号的 Management API 关联、读回和解绑。正式发布前仍需补齐真实凭据服务、多平台实际宿主、发布版本映射、升级卸载及第三方分发说明。
+
+### 2026-12-16 · 稳定入口代理转发（本机验证完成）
+
+- 在运行器成功验证内部 Mihomo SOCKS 认证后启用稳定入口，仅开放带出口凭据的 SOCKS5 与 HTTP 请求。入口验证外部认证后以随机内部认证连接本地 `mixed-port`，不向页面暴露凭据或内部端口。
+- 停止、运行失效和宿主中断时撤销入口凭据并断开活动连接。隧道关闭会销毁配对的上游 socket。未认证请求在本地拒绝，不发起目标连接。
+- 新增 SOCKS5/HTTP 合成转发测试，并将测试加入 macOS、Linux、Windows 六平台工作流。同步更新运行状态、原生运行器及宿主集成断言。
+- 聚焦代理入口与运行器测试 27/27 通过；平台代理工作流覆盖的 11 个测试文件回归 146/146 通过。另将四项代理入口测试独立重复五轮，20/20 通过。
+- `bash test/host-lifecycle.sh` 通过固定源码的产品入口、明确关闭、运行中替换、宿主强制结束及 EndHosts 验证；上游宿主、进程树和模块 455 个文件摘要一致。六份已有官方归档均通过导入，本机 ARM64 官方内核通过配置检查、两轮启停和未认证入口拒绝。清单测试 1/1 通过。
+- JavaScript 语法、工作流 YAML、`git diff --check` 和固定宿主清单均通过。日志保存在 `runtime/proxy-ingress-full-regression.log`、`runtime/proxy-ingress-native-final.log`、`runtime/host-lifecycle-final.log`、`runtime/proxy-ingress-manifest-final.log` 和 `runtime/proxy-ingress-repeat-*.log`。
+- 前序沙箱外审批超时发生于自动审批复核阶段，测试命令没有启动。获准在本机回环接口测试后，旧日志 `runtime/proxy-ingress-unit-4.log` 中两项 HTTP 用例曾触发 3 秒读取超时；本轮聚焦测试、完整回归及五轮重复均未复现，尚不能把那次瞬时超时归因于单一代码缺陷。六平台工作流尚未对本批提交运行。真实目标连通、多出口隔离、运行中切换、页面和账号接入均未验收。本批改动仍未提交或推送。
+
+
+### 2026-12-17 · 稳定入口与运行中快照切换
+
+- 完成稳定本机入口的 SOCKS5 与 HTTP 认证转发，校验外部出口凭据后使用随机内核凭据，停止或失效时撤销入口并断开活动连接。
+- 新增 `switchSnapshot(exitId, generation, selectedSnapshot)`。候选快照在旧内核仍运行时先执行离线配置检查；检查成功后短暂停止旧进程，以原稳定端口启动候选。内核认证就绪后才提交快照并递增代次。候选启动失败时仍保留原快照并尝试重启。回滚也失败时入口保持拒绝，原快照仍保存。
+- 切换期间并发切换及普通启停被拒绝；明确关闭会取消检查并等待切换收尾。旧连接在停止旧内核时关闭，新连接在切换间隙会被拒绝。
+- 针对首次宿主包装层未转发切换方法、并发任务覆盖和旧快照被过早替换等问题完成修复，新增候选失败、回滚失败、关闭竞态与并发拒绝测试。
+- 本机工作流覆盖的 11 个测试文件回归 151/151；运行器与宿主包装聚焦测试 33/33；五项切换与回滚用例再重复三轮，15/15 通过。六份已缓存官方归档导入全部通过，本机 ARM64 官方内核通过配置检查、认证启动、一次实时快照切换、未认证请求拒绝、停止和关闭。
+- 此次验证使用合成订阅、合成目标及本地回环。没有验证真实代理节点连通、目标业务流量、多出口并行隔离或六平台 CI。本批尚未提交或推送。
+
+日志保存在 `runtime/snapshot-switch-full-v3.log`、`runtime/snapshot-switch-native-v2.log`、`runtime/snapshot-switch-host-lifecycle.log` 和 `runtime/snapshot-switch-repeat-*.log`。
+
+### 2026-12-17 · P3 本机只读控制通道组件
+
+- 按 P3 顺序先实现控制 token 保护的本机只读状态服务，固定绑定 `127.0.0.1` 临时端口，只开放 `GET /v1/state`。逐字段投影来源、节点、分组、出口与运行状态，排除订阅 URL、节点连接、出口认证、PID 和底层诊断。
+- 默认严格拒绝 opaque-origin CORS。仅在调用方明确启用时允许 `Origin: null` 固定 GET 预检，业务响应仍要求 bearer token；`Host` 与非空浏览器来源分别检查。错误只返回固定码。
+- 服务通过 `coreBackend()` 显式导入，不在模块加载时监听，不接入默认宿主或页面；本轮没有实现写路由、Management API 转发或账号操作。
+- 本机合成服务测试 8/8 通过，涵盖响应体积上限；12 个平台工作流测试文件联合回归 159/159。
+- P0 已记录的双页面首次 token 竞争、真实页面首次引导与 native 重连仍未解决。页面/宿主集成及浏览器端到端测试尚未进行，不能据本组件声明页面控制通道已上线。
+
+测试日志位于 `runtime/control-service-first.log`、`runtime/control-service-focused.log` 和 `runtime/control-service-full-final.log`。
+
+#### 2026-12-17 · P3 身份与 native 重连复核
+
+- schema v6 新增加密 `control_identity`。`store.controlToken()` 在 SQLite 即时写事务内选举 profile 唯一身份，已由两个独立 Bun 进程同时读取验证为同一 token。恢复到新 profile 会清除源 profile 的身份，避免克隆控制凭据。
+- `startProfileControlService()` 只从 profile 后台身份取得 token。页面不应将控制 token 写入 Magpie options；页面接线时必须只读宿主 bootstrap 配置，禁止把旧 options 快照整体写回。
+- 更新 schema 迁移回归，使其核对 v6 和 `control_identity` 表。首次联合回归因旧断言仍期望 v5 而有 1 项失败；修改断言后，工作流的 12 个后台测试文件 **161/161 通过**，日志为 `runtime/p3-control-regression-final.log`。
+- 使用已授权的本机回环测试权限复跑 native WKWebView 探针，`P0_NATIVE_PASS`，Go 包 exit 0。显式重连经真实 parent/SDK 再次读取 options，计数为 3 次读取、1 次写入，主窗口未重载且未重复启停。日志为 `runtime/p3-native-reconnect-repeat.log`。构建包含 macOS 链接器版本警告，不影响探针通过。
+- **P0 尚未闭环。** 当前探针仍是 fixture，其 token 仍以页面级 options 初始化；新 profile 身份未接到 Magpie 产品宿主和页面。双页面旧 options 快照仍可能覆盖其他配置，native 宿主重启后的正式恢复也未验证。下一批先接通受信 profile 映射、后台 bootstrap 服务和只读页面握手，再用真实双页面与宿主重启探针验收。
+
+相关方案见[实施计划 P3](docs/v0.1.0-plan.md#p3-页面和账号集成)、[P0-C 竞争结论](docs/p0-c-findings.md)和[P0-E native 证据](docs/p0-e-findings.md)。本批未提交或推送。
+
+### 2026-12-17 · P3 下一轮 · Magpie 稳定 profile 映射与引导安全边界
+
+- 新增 `createMagpieProfileManager()`，以固定 Magpie 插件宿主的 settings directory 为根，在其下映射唯一 `default` profile。依据固定上游 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，宿主 Bun 进程在 Magpie settings directory 启动；传给插件的 `input.directory` 则代表当前 workspace，不用于持久 profile 身份。
+- 同一个宿主内的重复打开共用单一 Promise/store。多个宿主进程通过 profile 初始化锁选举唯一初始化者，等待者只在锁释放后打开已完成 profile。新增 `profile.ready` 完成标记；旧版已有 profile 仅在成功验证密钥和数据库后补标记。异常中断留下的锁不自动清理或接管。恢复 profile 时在数据库与 key reference 发布后重建此标记。
+- 新增三个映射、同宿主重复初始化、两个独立 manager 并发首次初始化测试。首次测试失败定位为测试 provider 使用了 Node `Buffer.slice()` 共享内存视图，导致密钥清零同时清空测试副本；修正测试为独立复制，产品 provider 行为未变。
+- Magpie 固定 bridge 暴露的页面 API 包括 options、read、visibility 等，没有页面专属秘密 bootstrap 调用。`Origin: null`、opaque origin 与 loopback `Host` 检查不能证明请求来自本插件 iframe。当前不能安全地新增匿名 token bootstrap 路由，不能将 profile token 返回给仅凭这些 HTTP 头的请求。
+
+| 验证范围 | 结果 | 日志 |
+| --- | --- | --- |
+| Magpie profile manager 与托管恢复聚焦测试 | 17/17 通过 | `runtime/magpie-profile-focused.log` |
+| 六平台工作流中的 12 个后台测试文件加 profile manager | 164/164 通过 | `runtime/magpie-profile-regression.log` |
+| `git diff --check` | 通过 | 本机检查 |
+
+稳定映射和 profile 首次初始化门闩已实现，但尚未接入页面服务，未验证真实产品双页面或 native 产品重连。P0 仍未闭环。需先提供只对当前插件页面开放的受信宿主 bootstrap 能力，并为页面配置更新提供合并/版本语义，之后才能安全接线并实测双页面、替换旧后台和 native 重连。本轮未提交或推送。

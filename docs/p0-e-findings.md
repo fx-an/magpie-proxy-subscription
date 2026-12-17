@@ -48,6 +48,10 @@
 
 这只验证固定 stock 源码的 macOS 单页通道；没有已安装版本、真实账号/API 操作、真实内核、首次并发收敛、native 重连或产品安全保证。Go 后台 catalog 网络尝试被 offline guard 拒绝；Bun fixture 业务只访问固定回环。
 
+2026-12-17 对此 native 探针再次运行，用户显式触发的页面内重连通过真实 parent/SDK 返回原始 bootstrap，随后重新读取当前 options 并恢复状态查询。观察到主窗口未重载，options 读取由 2 次增至 3 次，写入仍为 1 次，未重复启停操作；host 与 UI 服务正常关闭。该结果补充了探针级重连证据，但 fixture 仍使用旧的页面级 options token 初始化方式，不能作为 schema v6 产品后台身份或产品页面已集成的证明。
+
+产品侧本轮新增稳定 profile 映射与跨宿主首次创建门闩，但尚未连接 native 页面和控制服务。固定 SDK 在 native 中不给页面 `magpie.service`，页面需要从 parent/SDK 重新读取宿主引导后再访问已验证的回环 UI。页面专属 token 交付目前缺少 stock bridge 能力，因此产品重连仍保持未验证、未实现状态；不能将上述 fixture 重连计为产品通过。
+
 根另按已验证 SHA-256 的官方固定归档逐项对比缓存源码，**14,240 个归档普通文件均字节一致**，包括 module 文件；没有为通过探针修改 stock。
 
 ## 4. 产品门禁仍在

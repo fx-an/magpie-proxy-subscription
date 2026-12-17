@@ -32,22 +32,39 @@ try {
   runtime = attachHostRuntime(openExitRuntime({ directory, store, registry }));
   assert.equal(process.listenerCount('exit'), exitListeners + 1);
   assert.deepEqual(runtime.status(), []); assert.deepEqual(readdirSync(directory), []);
+  let generation = 2;
   for (let i = 0; i < 2; i++) {
-    const running = await runtime.start(id, 2); assert.equal(running.state, 'running');
-    assert.equal(running.ingress, 'rejecting');
-    const socket = createConnection({ host: '127.0.0.1', port });
-    socket.on('error', () => {}); let bytes = 0;
-    socket.setTimeout(2000, () => socket.destroy());
-    socket.on('data', data => bytes += data.length);
-    await new Promise(yes => socket.once('close', yes)); assert.equal(bytes, 0);
-    assert.equal((await runtime.stop(id, 2)).state, 'stopped');
+    const running = await runtime.start(id, generation); assert.equal(running.state, 'running');
+    assert.equal(running.ingress, 'forwarding');
+    const socket = createConnection({ host: '127.0.0.1', port }); socket.on('error', () => {});
+    const response = new Promise((resolve, reject) => {
+      let data = '';
+      socket.setTimeout(2000, () => { socket.destroy(); reject(new Error('RUNTIME_INGRESS_TIMEOUT')); });
+      socket.on('data', chunk => {
+        data += chunk.toString();
+        if (data.includes('\r\n\r\n')) { socket.destroy(); resolve(data.split('\r\n', 1)[0]); }
+      });
+    });
+    await new Promise((yes, no) => { socket.once('connect', yes); socket.once('error', no); });
+    socket.write('CONNECT never.invalid:443 HTTP/1.1\r\nHost: never.invalid:443\r\n\r\n');
+    assert.equal(await response, 'HTTP/1.1 407 Proxy Authentication Required');
+    if (i === 0) {
+      store.publishSubscription(store.beginRefresh(source), 'socks5://192.0.2.2:1080#Synthetic-next');
+      const next = store.view().nodes[0];
+      const switched = await runtime.switchSnapshot(id, generation,
+        { source: next.source, revision: next.revision, node: next.id });
+      generation = switched.generation;
+      assert.equal(switched.state, 'running');
+      assert.equal(store.view().exits[0].node, next.id);
+    }
+    assert.equal((await runtime.stop(id, generation)).state, 'stopped');
     assert.equal(readdirSync(directory).filter(name => name.startsWith('core-runtime-')).length, 0);
     await assert.rejects(reserve(port), error => error.code === 'EADDRINUSE');
   }
   await runtime.close(); assert.deepEqual(readdirSync(directory), []);
   assert.equal(process.listenerCount('exit'), exitListeners);
   const available = await reserve(port); await new Promise(yes => available.close(yes));
-  process.stdout.write(`native ${process.platform}/${process.arch} runtime: two authenticated starts, rejecting ingress, stop and close passed; host attachment released\n`);
+  process.stdout.write(`native ${process.platform}/${process.arch} runtime: authenticated starts, one live snapshot switch, unauthenticated ingress refusal, stop and close passed; host attachment released\n`);
 } finally {
   await runtime?.close(); registry?.close(); store?.close(); rmSync(root, { recursive: true, force: true });
 }

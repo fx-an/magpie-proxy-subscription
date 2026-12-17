@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -50,6 +50,39 @@ test('old success and failure cannot supersede a newer request on another connec
   assert.throws(() => second.publish(latest, [node]), /STALE_REFRESH/);
   assert.equal(store.view().sources[0].revision, latest.attempt);
   assert.equal(store.view().sources[0].status, 'ready');
+});
+
+test('the profile control identity is elected once, encrypted, and stable across backend handles', async t => {
+  const { store, open, file } = await fixture(t);
+  const entry = new URL('../plugin/index.mjs', import.meta.url).href;
+  const script = `import { openProfile } from ${JSON.stringify(entry)}; const s = await openProfile(process.env.ROOT, Buffer.from(process.env.KEY, 'hex')); console.log(s.controlToken()); s.close();`;
+  const launch = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', script], {
+      env: { ...process.env, ROOT: dirname(file), KEY: Buffer.from(key).toString('hex') },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8').on('data', value => { stdout += value; });
+    child.stderr.setEncoding('utf8').on('data', value => { stderr += value; });
+    child.once('error', reject);
+    child.once('close', code => code === 0 ? resolve(stdout.trim()) : reject(new Error(stderr || `worker exited ${code}`)));
+  });
+  const [firstToken, secondToken] = await Promise.all([launch(), launch()]);
+  assert.match(firstToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(secondToken, firstToken);
+  const second = await open();
+  assert.equal(JSON.stringify(store.view()).includes(firstToken), false);
+
+  const raw = new Database(file);
+  try {
+    const sealed = raw.query('SELECT token FROM control_identity WHERE id=1').get().token;
+    assert.notEqual(sealed, firstToken);
+    assert.equal(raw.query('SELECT count(*) AS n FROM control_identity').get().n, 1);
+  } finally { raw.close(); }
+
+  store.close();
+  const reopened = await open();
+  assert.equal(reopened.controlToken(), firstToken);
 });
 
 test('failed and empty refreshes retain the last complete catalog', async t => {

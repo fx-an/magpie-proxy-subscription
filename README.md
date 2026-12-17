@@ -6,7 +6,7 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 ## Status / 当前状态
 
-**v0.1.0 已完成 P2 订阅刷新、固定节点配置生成与离线校验的隔离实现。** 后台支持 HTTP、SOCKS5 节点和嵌套手选组。刷新计划默认关闭。官方归档的[离线导入](docs/core-offline-import.md)、[后台运行器](docs/core-runtime.md)与[宿主退出适配](docs/core-host-lifecycle.md)已完成隔离实现，稳定监听当前只拒绝请求。在线获取、实际代理转发、分组出口和运行中切换尚未接入。系统凭据服务仅用替身验证。六个平台的适配范围和待验项见[平台支持](docs/platform-support.md)。 [本地进度](PROGRESS.md) · [实施计划](docs/v0.1.0-plan.md)
+**v0.1.0 已完成 P2 订阅刷新、固定节点配置生成与离线校验的隔离实现。** 后台支持 HTTP、SOCKS5 节点和嵌套手选组。刷新计划默认关闭。官方归档的[离线导入](docs/core-offline-import.md)、[后台运行器](docs/core-runtime.md)与[宿主退出适配](docs/core-host-lifecycle.md)已完成隔离实现。稳定入口的 SOCKS5 与 HTTP 代理转发已通过本机合成目标的认证及转发测试，尚未通过六平台 CI，也未接入页面或账号操作。页面订阅控制、分组出口尚未接入。运行中快照切换已完成本机实现与合成验证。经过鉴权的本机只读控制通道组件已完成合成测试，但尚未接入页面或宿主。六平台 CI 和真实目标连通仍待验收。系统凭据服务仅用替身验证。六个平台的适配范围和待验项见[平台支持](docs/platform-support.md)。 [本地进度](PROGRESS.md) · [实施计划](docs/v0.1.0-plan.md)
 
 **P0-A through P0-H cover native bootstrap, core lifecycle, synthetic account edits and recovery after interrupted writes. Production writes remain unverified. No usable plugin release is available yet.**
 
@@ -42,8 +42,8 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
 - Lossless binding requests using only public Management API data, and an honest external-concurrency contract.
 - Real Magpie page authorization bootstrap, cross-process ownership and restart recovery.
-- [Frozen-node configurations](docs/v0.1.0-plan.md#固定节点配置与离线校验) pass offline checks with the ARM64 macOS core and the Intel core under Rosetta. Six platform artifacts and backend adapters are registered in the [platform matrix](docs/platform-support.md). The [offline registry](docs/core-offline-import.md) verifies and retains registered official artifacts. The [backend runtime](docs/core-runtime.md) owns child processes and rejecting loopback listeners. [Host exit handling](docs/core-host-lifecycle.md) is tested with the pinned macOS source; interrupted hosts retain their leases and refuse takeover. Online acquisition, forwarding, page integration, automatic crash recovery, further platform tests and third-party license review remain pending.
-- The [offline importer](docs/v0.1.0-plan.md#离线订阅导入) validates inline YAML/JSON and plain or Base64 URI lists. [Explicit fetching](docs/v0.1.0-plan.md#显式订阅抓取) is tested against synthetic local HTTPS services. [Scheduled refresh](docs/v0.1.0-plan.md#定时订阅刷新) is opt-in and requires an explicitly started backend scheduler. Group-based exits and live switching remain pending.
+- [Frozen-node configurations](docs/v0.1.0-plan.md#固定节点配置与离线校验) pass offline checks with the ARM64 macOS core and the Intel core under Rosetta. Six platform artifacts and backend adapters are registered in the [platform matrix](docs/platform-support.md). The [offline registry](docs/core-offline-import.md) verifies and retains registered official artifacts. The [backend runtime](docs/core-runtime.md) owns child processes and forwards authenticated SOCKS5 and HTTP proxy requests through a stable loopback listener. [Host exit handling](docs/core-host-lifecycle.md) is tested with the pinned macOS source; interrupted hosts retain their leases and refuse takeover. Live snapshot switching has local synthetic tests, while six-platform CI and real-target connectivity remain pending. Page integration, automatic crash recovery and third-party license review also remain pending.
+- The [offline importer](docs/v0.1.0-plan.md#离线订阅导入) validates inline YAML/JSON and plain or Base64 URI lists. [Explicit fetching](docs/v0.1.0-plan.md#显式订阅抓取) is tested against synthetic local HTTPS services. [Scheduled refresh](docs/v0.1.0-plan.md#定时订阅刷新) is opt-in and requires an explicitly started backend scheduler. Group-based exits remain pending.
 
 The experiments under `spikes/` are throwaway P0 evidence. Product development is underway in `plugin/`. Live account writes, installation and release remain gated.
 

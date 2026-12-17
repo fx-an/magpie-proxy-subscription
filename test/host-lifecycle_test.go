@@ -159,7 +159,7 @@ func (f *productHostFixture) start(t *testing.T) int {
 	t.Helper()
 	out := f.ask(t, "/start", 200)
 	status := out["status"].(map[string]any)
-	if status["state"] != "running" || status["ingress"] != "rejecting" {
+	if status["state"] != "running" || status["ingress"] != "forwarding" {
 		t.Fatalf("unexpected product runtime state: %v", status)
 	}
 	return int(out["pid"].(float64))

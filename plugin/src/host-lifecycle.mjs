@@ -3,7 +3,7 @@
 export function hostRuntime({ host = process } = {}) {
   const attached = new WeakMap();
   return function attachHostRuntime(runtime) {
-    if (!runtime || !['start', 'stop', 'status', 'close', 'interrupt'].every(name => typeof runtime[name] === 'function'))
+    if (!runtime || !['start', 'stop', 'switchSnapshot', 'status', 'close', 'interrupt'].every(name => typeof runtime[name] === 'function'))
       throw new Error('INVALID_HOST_RUNTIME');
     if (attached.has(runtime)) return attached.get(runtime);
     let closing;
@@ -14,6 +14,8 @@ export function hostRuntime({ host = process } = {}) {
     const session = Object.freeze({
       start: (id, generation) => closing ? Promise.reject(new Error('RUNTIME_CLOSED')) : runtime.start(id, generation),
       stop: (id, generation) => closing ? Promise.reject(new Error('RUNTIME_CLOSED')) : runtime.stop(id, generation),
+      switchSnapshot: (id, generation, selected) => closing
+        ? Promise.reject(new Error('RUNTIME_CLOSED')) : runtime.switchSnapshot(id, generation, selected),
       status: () => runtime.status(),
       close() {
         if (!closing) {

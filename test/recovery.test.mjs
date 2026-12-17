@@ -96,6 +96,7 @@ test('a missing database is never recreated by normal managed open', async t => 
 test('authenticated backup restores into a new profile with frozen material and no live refresh', async t => {
   const {create,base,provider,open} = fixture(t);
   const store = await create(); const {source,id,publish,material} = catalog(store);
+  const sourceControlToken = store.controlToken();
   publish('next'); const pending = store.beginRefresh(source);
   const backup = await backupProfile(base,'main',provider,base);
   assert.equal(statSync(backup).mode & 0o777,0o600);
@@ -106,6 +107,7 @@ test('authenticated backup restores into a new profile with frozen material and 
   store.failRefresh(pending); publish('later');
   await restoreProfile(base,'copy',provider,backup);
   const copy = await open('copy');
+  assert.notEqual(copy.controlToken(), sourceControlToken);
   assert.equal(copy.sourceURL(source),url);
   assert.deepEqual(copy.material(id,1),material);
   assert.equal(copy.view().sources[0].revision,2);
@@ -149,7 +151,7 @@ test('v1 upgrade rolls back DDL on failure then retains old exits and cancels le
   assert.equal(db.query('SELECT status FROM sources').get().status,'fetching');
   db.exec('DROP INDEX exits_snapshot');
   const copy = await open();
-  assert.equal(db.query('PRAGMA user_version').get().user_version,5);
+  assert.equal(db.query('PRAGMA user_version').get().user_version,6);
   assert.deepEqual(copy.material(id,1),material);
   assert.equal(copy.view().sources[0].last_error,'INTERRUPTED');
   assert.equal(copy.view().sources[0].revision,2);

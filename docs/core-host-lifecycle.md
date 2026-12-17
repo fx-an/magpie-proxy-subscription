@@ -15,7 +15,7 @@
 
 ## 接口与验证
 
-`coreBackend()` 增加后台专用的 `attachHostRuntime(runtime)`。调用方先显式创建运行器，再附加宿主退出监听，后续经返回句柄执行 `start`、`stop`、`status` 和 `close`。导入接口本身不附加监听。受信后台负责稳定配置映射、控制鉴权和关闭其他资源，页面不能提供这些依赖。
+`coreBackend()` 增加后台专用的 `attachHostRuntime(runtime)`。调用方先显式创建运行器，再附加宿主退出监听，后续经返回句柄执行 `start`、`stop`、`switchSnapshot`、`status` 和 `close`。切换调用沿用运行器的预检、提交与失败恢复语义。导入接口本身不附加监听。受信后台负责稳定配置映射、控制鉴权和关闭其他资源，页面不能提供这些依赖。
 
 ```js
 const { openExitRuntime, attachHostRuntime } = await coreBackend();
@@ -33,7 +33,7 @@ try {
 
 新增 `runtime.interrupt()` 为终止性的同步中断，不释放租约，不声称完成异步清理，也不允许恢复启用。正常 `close()` 期间收到中断，同样不得在稍后的 Promise 完成时释放租约。
 
-验证依次覆盖明确关闭与退出监听、启动中及关闭中的中断、仅终止自有句柄，以及实际 stock 加载、options replacement、EndHosts 和宿主强制退出。真实内核只执行现有官方资产的本地认证握手，稳定入口继续拒绝连接。未确认的跨平台真实宿主行为和自动恢复保留待验状态。
+验证依次覆盖明确关闭与退出监听、启动中及关闭中的中断、仅终止自有句柄，以及实际 stock 加载、options replacement、EndHosts 和宿主强制退出。宿主生命周期本身不发送目标连接请求。稳定入口现已单独通过本机合成转发及未认证拒绝测试。未确认的跨平台真实宿主行为和自动恢复保留待验状态。
 
 ## 本机结果
 

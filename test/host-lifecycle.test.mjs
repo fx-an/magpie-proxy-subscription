@@ -8,6 +8,7 @@ function fixture() {
   const runtime = {
     start: (...args) => calls.push(['start', ...args]),
     stop: (...args) => calls.push(['stop', ...args]),
+    switchSnapshot: (...args) => calls.push(['switchSnapshot', ...args]),
     status: () => [],
     close: async () => { calls.push(['close']); },
     interrupt: () => { calls.push(['interrupt']); },
@@ -23,7 +24,9 @@ test('host attachment is explicit, single per runtime and does not activate it',
   assert.equal(f.host.listenerCount('exit'), 1);
   assert.deepEqual(f.calls, []); assert.deepEqual(session.status(), []);
   session.start('exit-id', 2); session.stop('exit-id', 2);
-  assert.deepEqual(f.calls, [['start', 'exit-id', 2], ['stop', 'exit-id', 2]]);
+  const selected = { source: 'source', revision: 3, node: 'node' };
+  session.switchSnapshot('exit-id', 2, selected);
+  assert.deepEqual(f.calls, [['start', 'exit-id', 2], ['stop', 'exit-id', 2], ['switchSnapshot', 'exit-id', 2, selected]]);
 });
 
 test('explicit close waits for cleanup before removing its own exit listener', async () => {
@@ -34,6 +37,7 @@ test('explicit close waits for cleanup before removing its own exit listener', a
   assert.equal(session.close(), closing);
   await assert.rejects(session.start('exit-id', 2), /RUNTIME_CLOSED/);
   await assert.rejects(session.stop('exit-id', 2), /RUNTIME_CLOSED/);
+  await assert.rejects(session.switchSnapshot('exit-id', 2, {}), /RUNTIME_CLOSED/);
   await Promise.resolve(); assert.equal(f.host.listenerCount('exit'), 2);
   release(); await closing;
   assert.equal(f.host.listenerCount('exit'), 1);

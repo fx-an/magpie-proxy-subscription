@@ -63,6 +63,7 @@ type p0NativeEvent struct {
 
 type p0NativeResult struct {
 	Phase    string `json:"phase"`
+	Error    string `json:"error"`
 	Evidence struct {
 		ParentProtocol string          `json:"parentProtocol"`
 		Bootstrap      bool            `json:"bootstrap"`
@@ -89,8 +90,9 @@ func init() {
 		fail(err)
 	}
 	audit := filepath.Join(os.Getenv("HOME"), "native-audit.jsonl")
+	spec := filepath.Join(repo, "spikes/p0/native-bootstrap/fixture")
 	config, _ := json.Marshal(map[string]any{"plugins": []any{map[string]any{
-		"spec":    filepath.Join(repo, "spikes/p0/native-bootstrap/fixture"),
+		"spec":    spec,
 		"options": map[string]any{"port": port, "audit": audit},
 	}}})
 	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
@@ -210,10 +212,12 @@ func init() {
 }
 
 func p0CheckNative(v p0NativeResult, audit []byte, reads, writes int32) error {
-	if v.Phase != "finished" || v.Evidence.ParentProtocol != "wails:" || !v.Evidence.Bootstrap || reads < 2 || writes != 1 {
-		return fmt.Errorf("not finished via real native options initialization")
+	if v.Phase != "finished" || v.Evidence.ParentProtocol != "wails:" || !v.Evidence.Bootstrap || reads < 3 || writes != 1 {
+		return fmt.Errorf("not finished via native reconnect and fresh options read: phase=%s error=%s reads=%d writes=%d",
+			v.Phase, v.Error, reads, writes)
 	}
 	seen := map[string]bool{}
+	readyCount := 0
 	for _, e := range v.Evidence.Events {
 		if !e.Source || e.Origin != "null" || e.Phase == "error" {
 			return fmt.Errorf("invalid native source/origin/event")
@@ -221,7 +225,12 @@ func p0CheckNative(v p0NativeResult, audit []byte, reads, writes int32) error {
 		seen[e.Phase] = true
 		switch e.Phase {
 		case "ready":
-			if e.Status.Running || e.Status.Starts != 0 || len(e.Checks) != 3 {
+			readyCount++
+			expectedStarts := 0
+			if readyCount == 2 {
+				expectedStarts = 1
+			}
+			if e.Status.Running || e.Status.Starts != expectedStarts || len(e.Checks) != 3 {
 				return fmt.Errorf("opening started core or missing UI checks")
 			}
 			for _, ok := range e.Checks {
@@ -244,7 +253,11 @@ func p0CheckNative(v p0NativeResult, audit []byte, reads, writes int32) error {
 			return fmt.Errorf("missing phase %s", phase)
 		}
 	}
+	if readyCount < 2 {
+		return fmt.Errorf("native reconnect did not return through the actual page bridge")
+	}
 	witness := map[string]bool{}
+	canaryCount, moduleCount := 0, 0
 	for _, line := range bytes.Split(bytes.TrimSpace(audit), []byte("\n")) {
 		var a struct {
 			Event, Path, Method      string
@@ -258,11 +271,15 @@ func p0CheckNative(v p0NativeResult, audit []byte, reads, writes int32) error {
 		if err := json.Unmarshal(line, &a); err != nil {
 			return err
 		}
-		if a.Event == "html" && (a.Running || a.Starts != 0) {
+		if a.Event == "html" && (a.Running || a.Starts > 1) {
 			return fmt.Errorf("HTML root/framing GET started the core")
 		}
 		if a.Event == "canary" && a.FrontendAndOptionsAbsent {
 			witness["canary"] = true
+			canaryCount++
+		}
+		if a.Event == "module" {
+			moduleCount++
 		}
 		if a.Event == "request" && a.Method != "OPTIONS" {
 			if a.Origin == nil || *a.Origin != "null" {
@@ -285,7 +302,7 @@ func p0CheckNative(v p0NativeResult, audit []byte, reads, writes int32) error {
 			}
 		}
 	}
-	if len(witness) != 6 {
+	if len(witness) != 6 || canaryCount < 1 || moduleCount < 2 {
 		return fmt.Errorf("missing independent backend authorization/lifecycle witnesses: %v", witness)
 	}
 	return nil

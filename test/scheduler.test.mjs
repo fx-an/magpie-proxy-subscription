@@ -239,7 +239,7 @@ test('v3 migration defaults plans off and rolls back every new column on DDL fai
   f.raw.exec('DROP INDEX sources_refresh_due');
   const next=await f.open();
   assert.deepEqual(next.view(),before);
-  assert.equal(f.raw.query('PRAGMA user_version').get().user_version,5);
+  assert.equal(f.raw.query('PRAGMA user_version').get().user_version,6);
 });
 
 test('scheduler storage failures surface a fixed status without starting network work',async t=>{

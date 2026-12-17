@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import initialize, { coreBackend, openProfile } from '../plugin/index.mjs';
 import { coreRuntime } from '../plugin/src/core-runtime.mjs';
+import { createExitOperations } from '../plugin/src/profile-operations.mjs';
 import { requireGeneratedConfig } from '../plugin/src/core-config.mjs';
 import { acquireRuntimeOwner } from '../plugin/src/runtime-owner.mjs';
 import { createPrivateDirectory, temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
@@ -89,6 +90,7 @@ test('loading and opening a runtime acquires no lease and starts no listener', {
   const f = await fixture(t);
   assert.deepEqual(await initialize.server(), {});
   assert.equal(typeof (await coreBackend()).openExitRuntime, 'function');
+  assert.equal(typeof (await coreBackend()).createExitOperations, 'function');
   const runtime = f.open(); assert.deepEqual(runtime.status(), []);
   assert.deepEqual(readdirSync(f.directory), []); assert.equal(await occupied(f.port), false);
   assert.equal(f.children.length, 0);
@@ -119,6 +121,22 @@ test('start is single-flight, stop retains a rejecting port and close releases i
   assert.equal((await runtime.start(f.id, 2)).state, 'running'); assert.equal(f.children.length, 2);
   await runtime.close(); assert.equal(await occupied(f.port), false);
   assert.deepEqual(readdirSync(f.directory), []);
+});
+
+test('profile operations disable through the runtime monitor and confirm the local stopped state', { timeout: 120000 }, async t => {
+  const f = await fixture(t), runtime = f.open();
+  await runtime.start(f.id, 2);
+  const operations = createExitOperations({ store: f.store, runtime });
+  const result = await operations.disable(f.id, 2);
+  assert.equal(result.outcome, 'completed');
+  assert.equal(result.consistency, 'aligned');
+  assert.deepEqual(result.config, {
+    id: f.id, generation: 3, enabled: false, source: f.source,
+    revision: f.node.revision, node: f.node.id,
+  });
+  assert.equal(result.runtime.generation, 2);
+  assert.equal(result.runtime.state, 'stopped');
+  assert.equal(await occupied(f.port), true);
 });
 
 test('a failed candidate configuration check leaves the running exit and snapshot untouched', { timeout: 120000 }, async t => {

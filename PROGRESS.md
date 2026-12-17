@@ -367,3 +367,10 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - `store.refreshSource()` 现在要求调用方提交最近读取的来源 `generation`。后台在签发刷新票据和读取加密 URL 的同一 SQLite 即时写事务中核对代次，过期页面/后台调用返回 `STALE_SOURCE`，不会启动网络请求。调度器和测试用的内部票据路径保持原行为。
 - 新增双句柄合成测试，先由另一个 profile 句柄更新来源，再验证旧代次调用零次 fetch、来源保持 idle。定向抓取测试 21/21 通过。
 - 更新显式抓取接口文档与 P3 门禁说明。尚未接入宿主 bootstrap、产品页面、控制服务写路由或正式 Management API，也未使用真实账号、订阅和管理密钥。
+
+### 2026-12-17 · Windows ARM64 原生 CI 超时修正
+
+- 推送 `b0a3a61` 触发的 [Platform backend and core checks](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/49984959118) 中，Windows 11 ARM 任务的 67 项后台测试、官方归档校验和四组离线配置检查全部通过，失败只发生在真实内核生命周期的第二次启动，返回 `RUNTIME_START_TIMEOUT`。
+- 对照此前同平台通过的 [运行](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/49700874777)，确认本轮新增一次快照切换后的内核启动，默认十秒期限在托管 ARM 运行器上出现临界超时。没有证据表明 `b0a3a61` 的订阅代次改动引入运行器回归。
+- 将受信后台运行器默认启动期限从十秒提高到二十秒，保留静默内核、错误认证和输出超限的快速失败测试覆盖。原生生命周期探针增加阶段日志，便于区分首次启动、快照切换和第二次启动。
+- 本机回环验证结果为运行器 28/28、六份官方归档导入及本机 ARM64 内核生命周期通过。待本修正推送后以新的六平台 CI 结果为准，未把本机 ARM64 结果当作 Windows ARM64 证据。

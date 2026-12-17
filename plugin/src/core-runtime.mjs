@@ -79,7 +79,7 @@ function authenticate(port, password, signal) {
 
 // Trusted backend dependencies only. Page DTOs cannot select launchers,
 // executables, raw configurations, directories or timeout policies.
-export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs = 10000 } = {}) {
+export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs = 20000 } = {}) {
   if (!Number.isInteger(startupMs) || startupMs < 100 || startupMs > 30000) throw new Error('INVALID_RUNTIME_OPTIONS');
   return function openExitRuntime({ directory, store, registry }) {
     assertPrivateDirectory(directory);

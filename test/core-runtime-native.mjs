@@ -19,6 +19,7 @@ async function reserve(port = 0) {
   await new Promise((yes, no) => { server.once('error', no); server.listen(port, '127.0.0.1', yes); });
   return server;
 }
+const progress = stage => process.stdout.write(`native runtime stage: ${stage}\n`);
 try {
   registry = openCoreRegistry(resolve(registryDirectory));
   registry.resolveActive();
@@ -34,6 +35,7 @@ try {
   assert.deepEqual(runtime.status(), []); assert.deepEqual(readdirSync(directory), []);
   let generation = 2;
   for (let i = 0; i < 2; i++) {
+    progress(`start ${i + 1}`);
     const running = await runtime.start(id, generation); assert.equal(running.state, 'running');
     assert.equal(running.ingress, 'forwarding');
     const socket = createConnection({ host: '127.0.0.1', port }); socket.on('error', () => {});
@@ -49,6 +51,7 @@ try {
     socket.write('CONNECT never.invalid:443 HTTP/1.1\r\nHost: never.invalid:443\r\n\r\n');
     assert.equal(await response, 'HTTP/1.1 407 Proxy Authentication Required');
     if (i === 0) {
+      progress('live snapshot switch');
       store.publishSubscription(store.beginRefresh(source), 'socks5://192.0.2.2:1080#Synthetic-next');
       const next = store.view().nodes[0];
       const switched = await runtime.switchSnapshot(id, generation,
@@ -56,6 +59,7 @@ try {
       generation = switched.generation;
       assert.equal(switched.state, 'running');
       assert.equal(store.view().exits[0].node, next.id);
+      progress('live snapshot switch completed');
     }
     assert.equal((await runtime.stop(id, generation)).state, 'stopped');
     assert.equal(readdirSync(directory).filter(name => name.startsWith('core-runtime-')).length, 0);

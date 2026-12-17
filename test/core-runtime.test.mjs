@@ -45,7 +45,7 @@ async function unauthorizedStatus(port) {
     socket.once('close', () => resolve(data.split('\r\n', 1)[0]));
   });
 }
-async function fixture(t, { mode = 'ok', modeFor, check, startupMs = 10000 } = {}) {
+async function fixture(t, { mode = 'ok', modeFor, check, startupMs = 20000 } = {}) {
   const root = temporaryPrivateDirectory(tmpdir(), 'core-runtime-test-'), directory = join(root, 'runtime');
   createPrivateDirectory(directory);
   const store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(11));

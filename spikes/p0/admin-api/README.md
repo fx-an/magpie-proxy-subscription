@@ -846,6 +846,21 @@ Local logs are `runtime/p0-g-cycle-focused.log` and `runtime/p0-g-restore-combin
 GOPROXY=off GOENV=off bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m
 ```
 
+For the ordinary-Claude macOS boundary, repeat only the matching subtests with
+the synthetic keychain disabled:
+
+```sh
+bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyCycle(PublicEdits|Switch)$/claude$' -count=3 -timeout=6m
+```
+
+This selection passed two top-level probes and two Claude leaf cases per
+repetition, three times with no skips (5.136s). On return to CLI-only A, the
+stock handler refused the switch and B remained active with both proxy
+bindings unchanged. The final account-proxy unbind restored gateway fallback
+to the provider proxy and removed only the owned Claude Code environment
+variables and ownership record. The offline test guard refused the fixture's
+placeholder network attempt. Log: `runtime/p0-admin-api-ordinary-claude-boundaries-repeat.log`.
+
 - Restore starts with an explicit proxy for the first identity in each of six
   fixtures. It binds twice and restores the original public value once. It checks
   the stored provider, stock selection and public snapshot excluding `egress`.

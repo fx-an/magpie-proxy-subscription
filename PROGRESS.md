@@ -452,4 +452,10 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 隔离 Claude 定向测试 **4 个顶层 / 9 个叶用例**连续三轮通过，包内 12.044 秒。管理接口全量 **35 / 181**、加入 P0-H 写锁的联合回归 **37 / 191** 均连续三轮通过、0 跳过。联合运行 165.275 秒，日志为 `runtime/p0-admin-api-isolated-dual-focused-repeat.log`、`runtime/p0-admin-api-isolated-dual-full-repeat.log` 和 `runtime/p0-h-isolated-dual-combined-repeat.log`。
 - 使用固定 Magpie 源码、合成认证、临时 HOME 和离线网络保护。没有启动 Claude Code、调用供应商、发模型请求或验证真实代理流量，也未切换隔离模式。结果不构成真实 CLI 行为、写入许可或正式支持名单的证据。
 - 六平台工作流的变更路径过滤只包含产品插件、普通测试及工作流文件。本轮改动位于 `spikes/`、审计文档和进度记录，推送不会触发该工作流，因此不沿用上一提交的 CI 结论。
-- 下一项复核普通 Claude 切换失败时的状态保持，以及解绑最后一条账号代理映射后的网关继承和客户端环境清理。P0-H 仍保留原版整表保存的外部并发覆盖反例。
+### 2026-12-18 · 普通 Claude 边界定向复核
+
+- 在固定源码、临时 HOME 和 macOS 禁用钥匙串条件下，定向运行普通 Claude 的切换与解绑回归。切换到 Magpie 登录 B 成功，返回 CLI-only 登录 A 得到 HTTP 400 `MAGPIE_NO_KEYCHAIN`。读回显示 B 仍活动，两条代理映射和各自解析结果保持不变。
+- 账号绑定/改绑/逐项解绑序列验证最后一条映射删除后，网关对两条登录均继承供应商代理。Claude Code 客户端托管 HTTP、HTTPS、NO_PROXY 变量和归属记录移除，无关环境设置保留。
+- 两个顶层回归各选择一个 Claude 子用例，连续三轮通过，0 跳过，包内 5.136 秒。日志为 `runtime/p0-admin-api-ordinary-claude-boundaries-repeat.log`。
+- 测试使用合成凭据和临时客户端文件，没有启动 Claude Code 或发送模型请求。结果只覆盖固定源码配置行为。
+- P0-H 的整表保存最后重读与提交之间仍存在外部覆盖窗口。下一项先枚举固定源码内未覆盖的内置订阅、Key 预设及迁移状态，再选取候选验证身份与保留规则。

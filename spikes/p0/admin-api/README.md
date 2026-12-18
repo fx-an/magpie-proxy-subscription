@@ -1,10 +1,11 @@
 # P0: real admin-handler account-proxy save semantics
 
-**Current selection: 34 top-level probes and 180 leaf cases against the complete fixed-commit fixture.**
+**Current selection: 35 top-level probes and 181 leaf cases against the complete fixed-commit fixture.**
 P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
 qualification adds one top-level probe and four leaf cases. The independent
 KeyID and plugin-login qualifications each add one top-level probe and eight
-leaf cases. See the
+leaf cases. The isolated-Claude dual-login qualification adds one top-level
+probe and one leaf case. See the
 [account matrix](../../../docs/all-account-types-audit.md) for scope and limitations.
 The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
@@ -801,6 +802,35 @@ true and SwitchOnly is false. Earlier setup/test diagnostics are retained in
 `runtime/p0-admin-api-isolated-first-tests.log`. Final gofmt, shell syntax and
 diff whitespace checks passed. No upstream source/module file was changed,
 and no production binding or actual-profile authorization follows from E.
+
+### Two independent Magpie logins while Claude remains isolated
+
+The extended E probe keeps `isolated=true` and seeds two independently
+usable Magpie-owned logins, B and C, with separate synthetic credentials and
+per-account directories. Synthetic Claude Code files still identify CLI
+account A. Distinct pre-existing account proxies are changed independently,
+then restored to their original values. Every save compares the complete
+stored provider and public readback.
+
+The formal `POST /login/switch` attempt returns HTTP 400 with the isolated-mode
+refusal and leaves the current gateway account unchanged. The formal
+`POST /provider/arrange` action reorders B and C in both directions. The
+gateway's `provider.FirstLogin` follows the new order, while
+`provider.ProxyOfLogin` continues resolving each login to its own proxy.
+Neither operation changes the five observed synthetic Claude Code files.
+Their existence, bytes, permissions and modification times are checked, and
+the credential/profile contents are confirmed to still identify CLI account A.
+
+This verifies Magpie's saved-account preference and configuration behavior.
+It does not launch Claude Code, inspect a live Claude Code process, send a
+model request, or measure outbound traffic. No actual account or user file is
+used.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `^TestP0ProxyIsolated` with `-count=3` | 4 top-level probes / 9 leaf cases per repetition; all three pass, no skips | 12.044s | `runtime/p0-admin-api-isolated-dual-focused-repeat.log` |
+| Complete admin-api selection with `-count=3` | 35 top-level probes / 181 leaf cases per repetition; all three pass, no skips | 153.584s | `runtime/p0-admin-api-isolated-dual-full-repeat.log` |
+| Admin-api selection plus P0-H with `-count=3` | 37 top-level probes / 191 leaf cases per repetition; all three pass, no skips | 165.275s | `runtime/p0-h-isolated-dual-combined-repeat.log` |
 
 ## P0-G binding and switching
 

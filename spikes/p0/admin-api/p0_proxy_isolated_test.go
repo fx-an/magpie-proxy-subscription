@@ -19,6 +19,10 @@ import (
 )
 
 func p0ProxyIsolatedCandidate(raw []byte, target string) (map[string]any, error) {
+	return p0ProxyIsolatedCandidateWithProxy(raw, target, "http://127.0.0.1:19401")
+}
+
+func p0ProxyIsolatedCandidateWithProxy(raw []byte, target, proxy string) (map[string]any, error) {
 	form, err := p0ProxyScopeCandidate(raw, target)
 	if err != nil {
 		return nil, err
@@ -28,6 +32,11 @@ func p0ProxyIsolatedCandidate(raw []byte, target string) (map[string]any, error)
 	if string(fields["id"]) != `"claude"` || string(bytes.TrimSpace(fields["isolated"])) != "true" {
 		return nil, fmt.Errorf("E requires existing public Claude isolated=true")
 	}
+	proxies, ok := form["accountProxies"].(map[string]string)
+	if !ok {
+		return nil, fmt.Errorf("mapped proxy table is not a string map")
+	}
+	proxies[strings.ToLower(strings.TrimSpace(target))] = proxy
 	return form, nil // isolated is NOT sent; the handler keeps its old value
 }
 
@@ -52,6 +61,13 @@ func p0ProxyIsolatedAttempt(ops *p0ProxyGuardIO, reviewed []byte, target string)
 		return "unknown" // one dispatch, no retry or compensating mode change
 	}
 	return "config-observed/health-unverified"
+}
+
+func p0ProxyIsolatedAttemptWithProxy(ops *p0ProxyGuardIO, reviewed []byte, target, proxy string) string {
+	candidate := func(raw []byte, account string) (map[string]any, error) {
+		return p0ProxyIsolatedCandidateWithProxy(raw, account, proxy)
+	}
+	return p0ProxyScopeAttemptWithCandidate(ops, reviewed, target, candidate)
 }
 
 func p0ProxyIsolatedSeed(t *testing.T, rich bool) (provider.Provider, []byte, string) {
@@ -139,6 +155,93 @@ func p0ProxyIsolatedSeed(t *testing.T, rich bool) (provider.Provider, []byte, st
 	return p0ProxyBindingStored(t, "claude"), raw, login.User
 }
 
+func p0ProxyIsolatedTwoLoginSeed(t *testing.T) (provider.Provider, []byte, []string) {
+	t.Helper()
+	p0ProxyIsolatedSeed(t, true)
+
+	const second = "p0-claude-c@example.invalid"
+	loginsPath := filepath.Join(filepath.Dir(provider.Path()), "logins.json")
+	data, err := os.ReadFile(loginsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logins []map[string]json.RawMessage
+	if err := json.Unmarshal(data, &logins); err != nil {
+		t.Fatal("cannot read synthetic isolated login records")
+	}
+	foundSecond := false
+	for _, login := range logins {
+		if string(login["agent"]) == `"claude"` && string(login["user"]) == `"`+second+`"` {
+			foundSecond = true
+		}
+	}
+	if foundSecond {
+		t.Fatal("synthetic second login already exists")
+	}
+	profile := map[string]string{
+		"emailAddress": second,
+		"accountUuid":  "p0-claude-account-c",
+	}
+	auth := map[string]any{"claudeAiOauth": map[string]any{
+		"accessToken":      p0ProxyBindingSecrets[16],
+		"refreshToken":     p0ProxyBindingSecrets[17],
+		"expiresAt":        time.Now().Add(24 * time.Hour).UnixMilli(),
+		"subscriptionType": "pro",
+	}}
+	logins = append(logins, map[string]json.RawMessage{
+		"agent":   p0ProxyBindingJSON(t, "claude"),
+		"user":    p0ProxyBindingJSON(t, second),
+		"plan":    p0ProxyBindingJSON(t, "pro"),
+		"on":      p0ProxyBindingJSON(t, true),
+		"seen":    p0ProxyBindingJSON(t, time.Now()),
+		"auth":    p0ProxyBindingJSON(t, auth),
+		"profile": p0ProxyBindingJSON(t, profile),
+	})
+	p0ProxyBindingWrite(t, loginsPath, logins)
+
+	sum := sha256.Sum256([]byte(second))
+	accountDir := filepath.Join(filepath.Dir(provider.Path()), "claude-accounts", fmt.Sprintf("%x", sum[:8]))
+	p0ProxyBindingWrite(t, filepath.Join(accountDir, ".credentials.json"), auth)
+	p0ProxyBindingWrite(t, filepath.Join(accountDir, ".claude.json"), map[string]any{"oauthAccount": profile})
+	provider.ForgetAccounts()
+
+	var public providerJSON
+	raw := p0ProxyDTOReadRaw(t, "claude")
+	if err := json.Unmarshal(raw, &public); err != nil || public.Account == nil || !public.Isolated {
+		t.Fatal("formal GET did not expose the isolated Claude provider")
+	}
+	ids := make([]string, 0, len(public.Account.Logins))
+	for _, login := range public.Account.Logins {
+		if login.Agent != "claude" || !login.On || login.Active || login.Lapsed != "" ||
+			login.Token || login.AccessOnly || login.Paused {
+			t.Fatalf("isolated Magpie login is not independently usable: %q", login.User)
+		}
+		ids = append(ids, login.User)
+	}
+	if len(ids) != 2 || !strings.Contains(strings.Join(ids, ","), "p0-claude-b@example.invalid") ||
+		!strings.Contains(strings.Join(ids, ","), second) {
+		t.Fatalf("formal GET did not expose exactly the two independent Magpie logins: %q", ids)
+	}
+
+	before := p0ProxyBindingStored(t, "claude")
+	before.Off = false // keep the synthetic provider eligible for gateway selection
+	before.AccountProxies = map[string]string{
+		"p0-claude-b@example.invalid": "http://127.0.0.1:19481",
+		second:                        "http://127.0.0.1:19482",
+	}
+	if err := provider.Save(before); err != nil {
+		t.Fatal("seed isolated account proxies")
+	}
+	provider.ForgetAccounts()
+	raw = p0ProxyDTOReadRaw(t, "claude")
+	for _, id := range ids {
+		if _, err := p0ProxyIsolatedCandidate(raw, id); err != nil {
+			t.Fatalf("actual isolated two-login GET rejected for %q: %v", id, err)
+		}
+	}
+	return p0ProxyBindingStored(t, "claude"), raw, ids
+}
+
 type p0ProxyIsolatedFile struct {
 	exists bool
 	data   []byte
@@ -210,6 +313,32 @@ func p0ProxyIsolatedIdentityFiles() []string {
 	return []string{filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".credentials.json"), filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".claude.json"), filepath.Join(os.Getenv("HOME"), ".claude.json")}
 }
 
+func p0ProxyIsolatedAssertCLIIdentity(t *testing.T) {
+	t.Helper()
+	var credentials struct {
+		ClaudeAiOauth struct {
+			AccessToken string `json:"accessToken"`
+		} `json:"claudeAiOauth"`
+	}
+	data, err := os.ReadFile(p0ProxyIsolatedIdentityFiles()[0])
+	if err != nil || json.Unmarshal(data, &credentials) != nil ||
+		credentials.ClaudeAiOauth.AccessToken != p0ProxyBindingSecrets[5] {
+		t.Fatal("synthetic Claude Code credential is not the original CLI account A")
+	}
+	for _, path := range p0ProxyIsolatedIdentityFiles()[1:] {
+		var profile struct {
+			OAuthAccount struct {
+				EmailAddress string `json:"emailAddress"`
+			} `json:"oauthAccount"`
+		}
+		data, err = os.ReadFile(path)
+		if err != nil || json.Unmarshal(data, &profile) != nil ||
+			profile.OAuthAccount.EmailAddress != "p0-claude-a@example.invalid" {
+			t.Fatal("synthetic Claude Code profile is not the original CLI account A")
+		}
+	}
+}
+
 func TestP0ProxyIsolatedPreservesClientFiles(t *testing.T) {
 	for _, mode := range []string{"owned", "missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
@@ -249,6 +378,118 @@ func TestP0ProxyIsolatedPreservesClientFiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestP0ProxyIsolatedTwoMagpieLoginsBindAndOrderWithoutSwitchingCLI(t *testing.T) {
+	before, raw, ids := p0ProxyIsolatedTwoLoginSeed(t)
+	if len(ids) != 2 {
+		t.Fatalf("got %d independently valid Magpie logins, want 2", len(ids))
+	}
+	accountB, accountC := "p0-claude-b@example.invalid", "p0-claude-c@example.invalid"
+	if ids[0] == accountC {
+		accountB, accountC = accountC, accountB
+	}
+	if ids[0] != accountB || ids[1] != accountC {
+		t.Fatalf("unexpected isolated login identities: %q", ids)
+	}
+
+	clientPaths := p0ProxyIsolatedFiles(t, "owned")
+	clientPaths = append(clientPaths, p0ProxyIsolatedIdentityFiles()...)
+	clientFiles := make([]p0ProxyIsolatedFile, len(clientPaths))
+	for i, path := range clientPaths {
+		clientFiles[i] = p0ProxyIsolatedReadFile(t, path)
+	}
+	p0ProxyIsolatedAssertCLIIdentity(t)
+
+	ops := &p0ProxyGuardIO{t: t, id: "claude"}
+	original := before
+	original.AccountProxies = map[string]string{}
+	for id, proxy := range before.AccountProxies {
+		original.AccountProxies[id] = proxy
+	}
+	for i, target := range ids {
+		if i > 0 {
+			raw = p0ProxyDTOReadRaw(t, "claude")
+		}
+		proxy := fmt.Sprintf("http://127.0.0.1:1949%d", i+1)
+		if state := p0ProxyIsolatedAttemptWithProxy(ops, raw, target, proxy); state != "config-observed/health-unverified" || ops.saves != i+1 {
+			t.Fatalf("binding isolated login %q: state=%s saves=%d", target, state, ops.saves)
+		}
+		before.AccountProxies[target] = proxy
+		p0ProxyBindingEqual(t, before, p0ProxyBindingStored(t, "claude"))
+	}
+	for _, id := range ids {
+		if got := provider.ProxyOfLogin("claude", id); got != before.AccountProxies[id] {
+			t.Fatalf("login %q proxy=%q, want its own binding", id, got)
+		}
+	}
+	p0ProxyIsolatedAssertCLIIdentity(t)
+
+	firstBeforeSwitch := provider.FirstLogin("claude")
+	switchBody := p0ProxyBindingJSON(t, map[string]string{"Agent": "claude", "User": accountC})
+	switchResponse := adminDo(t, http.MethodPost, "/login/switch", string(switchBody))
+	p0ProxyBindingNoSecrets(t, switchResponse.Body.String())
+	if switchResponse.Code != http.StatusBadRequest || !strings.Contains(switchResponse.Body.String(), "accounts apart") {
+		t.Fatalf("isolated CLI login switch returned %d, want the explicit isolation refusal", switchResponse.Code)
+	}
+	if provider.FirstLogin("claude") != firstBeforeSwitch {
+		t.Fatal("rejected CLI login switch changed the gateway's first account")
+	}
+	p0ProxyBindingEqual(t, before, p0ProxyBindingStored(t, "claude"))
+	for i, path := range clientPaths {
+		p0ProxyIsolatedAssertFile(t, path, clientFiles[i])
+	}
+	p0ProxyIsolatedAssertCLIIdentity(t)
+
+	arrange := func(first, second string) {
+		t.Helper()
+		body := p0ProxyBindingJSON(t, map[string]any{
+			"id": "claude", "accountOrder": []string{first, second},
+		})
+		w := adminDo(t, http.MethodPost, "/provider/arrange", string(body))
+		p0ProxyBindingNoSecrets(t, w.Body.String())
+		if w.Code != http.StatusOK {
+			t.Fatalf("isolated account ordering returned %d", w.Code)
+		}
+		if got := provider.FirstLogin("claude"); got != first {
+			t.Fatalf("gateway first account=%q after ordering, want %q", got, first)
+		}
+		var public providerJSON
+		if err := json.Unmarshal(p0ProxyDTOReadRaw(t, "claude"), &public); err != nil ||
+			public.Account == nil || len(public.Account.Logins) != 2 ||
+			public.Account.Logins[0].User != first || public.Account.Logins[1].User != second {
+			t.Fatalf("formal GET did not reflect the requested account order %q, %q", first, second)
+		}
+		if got := provider.ProxyOfLogin("claude", first); got != before.AccountProxies[first] {
+			t.Fatalf("preferred login %q proxy=%q, want its own binding", first, got)
+		}
+		if got := provider.ProxyOfLogin("claude", second); got != before.AccountProxies[second] {
+			t.Fatalf("other login %q proxy=%q, want its own binding", second, got)
+		}
+		p0ProxyBindingEqual(t, before, p0ProxyBindingStored(t, "claude"))
+		for i, path := range clientPaths {
+			p0ProxyIsolatedAssertFile(t, path, clientFiles[i])
+		}
+		p0ProxyIsolatedAssertCLIIdentity(t)
+	}
+	arrange(accountC, accountB)
+	arrange(accountB, accountC)
+
+	for _, target := range ids {
+		raw = p0ProxyDTOReadRaw(t, "claude")
+		if state := p0ProxyIsolatedAttemptWithProxy(ops, raw, target, original.AccountProxies[target]); state != "config-observed/health-unverified" {
+			t.Fatalf("restore isolated login %q: state=%s", target, state)
+		}
+		before.AccountProxies[target] = original.AccountProxies[target]
+		p0ProxyBindingEqual(t, before, p0ProxyBindingStored(t, "claude"))
+		for i, path := range clientPaths {
+			p0ProxyIsolatedAssertFile(t, path, clientFiles[i])
+		}
+		p0ProxyIsolatedAssertCLIIdentity(t)
+	}
+	p0ProxyBindingEqual(t, original, p0ProxyBindingStored(t, "claude"))
+
+	t.Log("isolated login switch refused; account ordering changed Magpie's preferred login while the synthetic Claude Code identity files remained unchanged")
 }
 
 func TestP0ProxyIsolatedRejectsNonTruePublicMode(t *testing.T) {

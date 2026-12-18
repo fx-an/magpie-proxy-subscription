@@ -442,4 +442,14 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - Plugin 定向测试 **1 个顶层 / 8 个叶用例**通过，包内 4.806 秒。管理接口全量 **34 个顶层 / 180 个叶用例**同一进程连续三轮通过，0 跳过，包内 152.591 秒。加入 P0-H 写锁后的联合回归 **36 个顶层 / 190 个叶用例**连续三轮通过，0 跳过，包内 165.352 秒。
 - 日志保存在忽略目录 `runtime/p0-admin-api-plugin-focused.log`、`runtime/p0-admin-api-plugin-full-repeat.log` 和 `runtime/p0-h-plugin-combined-repeat.log`。检查发现六平台工作流只监听 `plugin/**`、`test/**` 和工作流文件，本轮只改 P0 overlay、runner 与审计文档，因此推送后不会触发该工作流，也不沿用前一提交的 CI 结果。
 - 探针只使用合成认证、临时 HOME、测试缓存插件声明和上游离线网络保护。未执行第三方插件、未访问认证服务、未发 AI 请求或验证真实流量。这不是正式写入许可或插件支持名单。
-- 本版本完成后继续按矩阵验证已隔离 Claude 的两条独立有效登录，分清 CLI 登录切换的预期拒绝与 Magpie 网关账号排序，并检查原代理和 Claude Code 文件保持情况。
+- 本版本完成后复核普通 Claude 的已有回归边界，特别是切回 CLI-only 登录失败时的状态保持，以及解绑最后一条账号代理映射后的网关继承和客户端环境清理。
+
+### 2026-12-18 · P0-E 已隔离 Claude 双登录核验
+
+- 在保持 `isolated=true` 的合成 Claude 配置中加入两条独立 Magpie 登录 B/C，同时保留 CLI 账号 A 的五个合成 Claude Code 文件。B/C 分别绑定代理后，原版 `ProxyOfLogin` 各自返回对应代理。
+- 正式 `/login/switch` 对隔离配置返回 HTTP 400，首选账号及 Provider 状态保持不变。通过 `/provider/arrange` 双向调整 B/C 顺序后，`FirstLogin` 随顺序变化，账号各自的代理保持不变。最后恢复两条原代理并检查完整 Provider。
+- 五个合成 Claude Code 文件逐一核对存在状态、内容、权限和修改时间，凭据与 profile 仍指向 CLI 账号 A。另保留 lapsed CLI 登录、缺失/无效客户端文件和非 true 隔离字段的拒绝边界。
+- 隔离 Claude 定向测试 **4 个顶层 / 9 个叶用例**连续三轮通过，包内 12.044 秒。管理接口全量 **35 / 181**、加入 P0-H 写锁的联合回归 **37 / 191** 均连续三轮通过、0 跳过。联合运行 165.275 秒，日志为 `runtime/p0-admin-api-isolated-dual-focused-repeat.log`、`runtime/p0-admin-api-isolated-dual-full-repeat.log` 和 `runtime/p0-h-isolated-dual-combined-repeat.log`。
+- 使用固定 Magpie 源码、合成认证、临时 HOME 和离线网络保护。没有启动 Claude Code、调用供应商、发模型请求或验证真实代理流量，也未切换隔离模式。结果不构成真实 CLI 行为、写入许可或正式支持名单的证据。
+- 六平台工作流的变更路径过滤只包含产品插件、普通测试及工作流文件。本轮改动位于 `spikes/`、审计文档和进度记录，推送不会触发该工作流，因此不沿用上一提交的 CI 结论。
+- 下一项复核普通 Claude 切换失败时的状态保持，以及解绑最后一条账号代理映射后的网关继承和客户端环境清理。P0-H 仍保留原版整表保存的外部并发覆盖反例。

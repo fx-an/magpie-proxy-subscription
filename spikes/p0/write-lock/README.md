@@ -22,7 +22,7 @@ bash spikes/p0/write-lock/run.sh -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemi
 | 管理接口 A–E、G、Gemini、Key、Plugin、H | 36 / 190 | 165.352 秒 | `runtime/p0-h-plugin-combined-repeat.log` |
 | 管理接口 A–E、G、Gemini、Key、Plugin、隔离 Claude 双登录、H | 37 / 191 | 165.275 秒 | `runtime/p0-h-isolated-dual-combined-repeat.log` |
 | 管理接口 A–E、G、Gemini、Key、Plugin、隔离 Claude 双登录、Copilot、ChatGPT API、H | 45 / 201 | 182.172 秒 | `runtime/p0-h-chatgpt-combined-repeat.log` |
-| 管理接口 A–E、G、Gemini、Key、KeyPlans、Plugin、隔离 Claude 双登录、Copilot、ChatGPT API、H | 46 / 211 | 190.804 秒 | `runtime/p0-h-key-plans-combined-repeat.log` |
+| 管理接口 A–E、G、Gemini、Key、KeyPlans、Plugin、隔离 Claude 双登录、Copilot、ChatGPT API、H | 47 / 221 | 198.530 秒 | `runtime/p0-h-key-plans-combined-repeat.log` |
 
 三次合并运行均正常退出。逐项核对运行和通过记录后，每个用例都执行了三次，无跳过。外部写入被覆盖的反例在每轮都复现。日志保留在忽略目录中。
 

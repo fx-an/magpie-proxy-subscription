@@ -1,6 +1,6 @@
 # P0: real admin-handler account-proxy save semantics
 
-**Current selection: 44 top-level probes and 201 leaf cases against the complete fixed-commit fixture.**
+**Current selection: 45 top-level probes and 211 leaf cases against the complete fixed-commit fixture.**
 P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
 qualification adds one top-level probe and four leaf cases. The independent
 KeyID and plugin-login qualifications each add one top-level probe and eight
@@ -787,8 +787,8 @@ offline-network guard. No vendor endpoint or model request is contacted.
 
 | Selection | Result | Package runtime | Local evidence |
 | --- | --- | --- | --- |
-| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3` | 1 top-level probe / 10 leaf cases per repetition; all three pass, no skips | 14.394s | `runtime/p0-admin-api-key-plans-focused-repeat.log` |
-| Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 46 top-level probes / 211 leaf cases per repetition; all three pass, no skips | 190.804s | `runtime/p0-h-key-plans-combined-repeat.log` |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3` | 2 top-level probes / 20 leaf cases per repetition; all three pass, no skips | 24.680s | `runtime/p0-admin-api-key-plans-focused-repeat.log` |
+| Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 47 top-level probes / 221 leaf cases per repetition; all three pass, no skips | 198.530s | `runtime/p0-h-key-plans-combined-repeat.log` |
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

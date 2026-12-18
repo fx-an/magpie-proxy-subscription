@@ -164,7 +164,7 @@
 
 - 对第二 KeyID 改绑代理后，主 `Provider.KeyPlan`、第二 Key 的 `KeyAccount.Plan`、两个 KeyID 和兄弟代理均保留，只有目标代理改变。
 - 固定源码观察到的计划对为 `zhipu api/coding`、`zai api/coding`、`stepfun plan/api`、`stepfun-cn plan/api`、`xiaomi plan-cn/plan-sgp`、`baidu-qianfan personal/team`、`tencent-cloud plan/cn`、`huaweicloud plan/api`、`volcengine coding/agent`、`siliconflow cn/intl`。
-- 定向探针 **1 个顶层 / 10 个叶用例**连续三轮通过，0 跳过，包内总运行 14.394 秒。含 P0-H 的联合回归 **46 / 211** 连续三轮通过，0 跳过，包内总运行 190.804 秒。日志为 `runtime/p0-admin-api-key-plans-focused-repeat.log` 和 `runtime/p0-h-key-plans-combined-repeat.log`。
+- 定向探针 **2 个顶层 / 20 个叶用例**连续三轮通过，0 跳过，包内总运行 24.680 秒。含 P0-H 的联合回归 **47 / 221** 连续三轮通过，0 跳过，包内总运行 198.530 秒。日志为 `runtime/p0-admin-api-key-plans-focused-repeat.log` 和 `runtime/p0-h-key-plans-combined-repeat.log`。
 - 该探针只证明已有 Provider 中保存代理时计划元数据不会被当前处理器清除。公开 DTO 没有完整的每 Key 计划编辑字段，因此不能据此证明从 DTO 新建或重建计划型 Provider 是安全的。测试使用合成 Key、临时 HOME、固定源码和离线网络保护，未访问任何供应商或发送模型请求。
 
-下一步核验计划变化后旧预览的冲突处理，以及计划区域的端点选择逻辑。
+计划变化后的旧预览冲突和计划区域端点选择均已核验。把某个 Key 切到 Provider 当前主计划时，原版把该 Key 的 `Plan` 规范化为空，表示跟随 Provider 主计划。后续只保留真实供应商行为和跨版本差异的核对。

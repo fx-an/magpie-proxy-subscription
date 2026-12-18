@@ -6,6 +6,7 @@ package gui
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -82,6 +83,53 @@ func TestP0ProxyKeyPlansPreservePlanIdentityAcrossProxySave(t *testing.T) {
 				t.Fatalf("public DTO lost primary proxy for %s", preset)
 			}
 			t.Logf("%s uses public KeyIDs %s/%s and preserves plans %s/%s", preset, ids[0], ids[1], plans[0], plans[1])
+		})
+	}
+}
+
+func TestP0ProxyKeyPlansPreviewConflictAndEndpointSelection(t *testing.T) {
+	p0ProxyBindingSetup(t)
+	for _, preset := range p0ProxyKeyPlanPresets {
+		t.Run(preset, func(t *testing.T) {
+			before, raw, ids, plans := p0ProxyKeyPlanSeed(t, preset)
+			keys := append([]provider.KeyAccount{{Key: before.Key, Plan: before.KeyPlan}}, before.Keys...)
+			if len(keys) != 2 {
+				t.Fatalf("seeded %s has %d keys", preset, len(keys))
+			}
+			presetDef := provider.Preset(preset)
+			for i, key := range keys {
+				var region *provider.Region
+				for j := range presetDef.Regions {
+					if presetDef.Regions[j].ID == plans[i] {
+						region = &presetDef.Regions[j]
+						break
+					}
+				}
+				if region == nil {
+					t.Fatalf("missing %s region %q", preset, plans[i])
+				}
+				got := before.WithKey(key)
+				if got.Chat != region.Chat || got.Responses != region.Responses || got.Anthropic != region.Anthropic {
+					t.Errorf("%s key %s endpoints = %q %q %q, want %q %q %q", preset, ids[i],
+						got.Chat, got.Responses, got.Anthropic, region.Chat, region.Responses, region.Anthropic)
+				}
+			}
+
+			w := adminDo(t, http.MethodPost, "/keys/plan", string(p0ProxyBindingJSON(t, map[string]string{
+				"id": before.ID, "ref": ids[1], "plan": plans[0],
+			})))
+			if w.Code != http.StatusOK {
+				t.Fatalf("change %s secondary plan status %d", preset, w.Code)
+			}
+			ops := &p0ProxyGuardIO{t: t, id: before.ID}
+			if state := p0ProxyKeyAttempt(ops, raw, ids[1]); state != "conflict" || ops.saves != 0 {
+				t.Fatalf("%s stale plan preview state=%s saves=%d", preset, state, ops.saves)
+			}
+			afterPlan := p0ProxyBindingStored(t, before.ID)
+			if len(afterPlan.Keys) != 1 || afterPlan.Keys[0].Plan != "" {
+				t.Fatalf("%s plan change was not normalized to the provider's own plan", preset)
+			}
+			t.Logf("%s endpoint selection and stale-plan conflict verified", preset)
 		})
 	}
 }

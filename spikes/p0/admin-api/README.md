@@ -1,8 +1,9 @@
 # P0: real admin-handler account-proxy save semantics
 
-**32 top-level probes and 164 leaf cases against the complete fixed-commit fixture.**
+**Current selection: 33 top-level probes and 172 leaf cases against the complete fixed-commit fixture.**
 P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
-qualification adds one top-level probe and four leaf cases. See the
+qualification adds one top-level probe and four leaf cases. The independent
+KeyID qualification adds one top-level probe and eight leaf cases. See the
 [account matrix](../../../docs/all-account-types-audit.md) for scope and limitations.
 The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
@@ -75,9 +76,9 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-The default suite overlays seven test files. The [P0-H runner](../write-lock/README.md)
-adds an eighth for the Bun writer tests. Existing upstream files are never replaced.
-The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Isolated|Cycle)`;
+The default suite overlays eight test files. The [P0-H runner](../write-lock/README.md)
+adds a ninth for the Bun writer tests. Existing upstream files are never replaced.
+The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Isolated|Cycle)`;
 the six-probe results below are historical P0-A runs, and the separate P0-B
 section records the expanded selection.
 
@@ -631,6 +632,35 @@ production account-save adapter or an account support list.
 | --- | --- | --- | --- |
 | `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyGemini'` | 1 top-level probe / 4 leaf cases PASS | 2.443s | `runtime/p0-admin-api-gemini-focused.log` |
 | `bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m` | full suite passed three times in one process | 148.678s | `runtime/p0-admin-api-gemini-full-repeat.log` |
+
+### Independent API-key qualification, 2026-12-18
+
+The KeyID candidate uses only identities returned by the fixed source's public
+`KeyList`. It rejects malformed or duplicated KeyIDs, a target absent from the
+current list, explicit model picks, non-default model policies, and unsupported
+provider shapes. The prior Codex, Claude, and Gemini candidate predicates are
+unchanged.
+
+Synthetic custom-provider and OpenRouter-preset fixtures cover two enabled keys
+and one disabled key. A binding changes only the selected KeyID while preserving
+its prior proxy, sibling proxies, provider proxy, and the persisted provider
+fields. A disabled Key remains a distinct identity and retains its binding when
+enabled. Reordering makes the old preview conflict and permits a fresh preview.
+Removing a key prunes only its mapping and invalidates the old identity. Key
+rotation moves its prior mapping to the new public KeyID, with the same stale-
+preview and fresh-preview checks.
+
+The tests use synthetic credentials, temporary HOME, the upstream offline
+network guard, and the fixed source. They do not contact a key vendor, send an
+AI request, verify proxy health, or qualify real traffic. In the pinned source,
+`Provider.Save` prunes `AccountProxies` entries absent from the current KeyList,
+and key replacement moves a mapping to its new KeyID. These results do not
+approve production account writes or establish a supported-provider list.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKey'` | 1 top-level probe / 8 leaf cases PASS | 3.476s | `runtime/p0-admin-api-key-focused.log` |
+| `bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m` | 33 top-level probes / 172 leaf cases per repetition, all three pass, no skips | 146.364s | `runtime/p0-admin-api-key-full-repeat.log` |
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

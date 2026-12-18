@@ -423,3 +423,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 探针只使用合成凭据、离线 catalog、临时 HOME 和固定上游源码；不登录 Google、不启动 Gemini CLI、不发送 AI 请求，也不验证真实代理流量。它不是产品写入许可或正式支持名单。
 - 上一版 `5531401` 的 [六平台 CI](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/50184206986) 六个任务均成功。本轮 Go overlay 位于工作流 path filter 之外，因此本次推送不会自动触发该六平台 CI，也没有将前一版结果当作本版 CI。
 - 下一项继续审计独立 Key 供应商，以公开 KeyID 为目标，验证预设、停用、删除、更换和排序变化时的身份及其他代理保留。
+
+#### 2026-12-18 · P0-Key 独立 API Key 身份核验
+
+- 基于固定 Magpie 源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，新增仅在测试 overlay 启用的 KeyID 候选；既有 Codex、Claude 和 Gemini 候选没有变更。候选只使用正式公开 `KeyList` 中的 KeyID，不读取 API Key。
+- 自定义供应商与 OpenRouter 预设通过合成夹具核对。验证启用与停用 Key 的独立映射、目标旧代理和兄弟 Key 代理保留、Key 顺序变更后的旧预览冲突、删除只清除对应 KeyID、轮换把代理映射迁移至新 KeyID，以及显式模型选择和重复 KeyID 在保存前拒绝。
+- Key 专项 **1 个顶层 / 8 个叶用例**通过。admin-api 全套 **33 个顶层 / 172 个叶用例**连续三轮通过，0 跳过，包内总运行 146.364 秒。日志为 `runtime/p0-admin-api-key-full-repeat.log`。
+- 加入 P0-H 写锁的管理接口联合回归 **35 个顶层 / 182 个叶用例**连续三轮通过，0 跳过，包内总运行 159.005 秒。日志为 `runtime/p0-h-key-combined-repeat.log`。
+- 使用合成密钥、临时 HOME、离线网络保护和固定上游源码。未访问 Key 供应商、未发 AI 请求、未验证代理健康或真实流量。原版 `Provider.Save` 会按当前 KeyList 清理已删除 KeyID 的映射，轮换则将映射迁移至新 KeyID。这不是正式支持名单或真实账号写入许可。
+- 下一项审计插件 OAuth 与 API 登录的公开身份边界，重点核验重复、缺失或变化的账号标识是否会被拒绝。

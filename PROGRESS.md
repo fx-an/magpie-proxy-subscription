@@ -476,3 +476,13 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 日志保存在忽略目录 `runtime/p0-admin-api-copilot-focused-repeat.log`、`runtime/p0-admin-api-copilot-full-repeat.log` 与 `runtime/p0-h-copilot-combined-repeat.log`。`git diff --check`、`bash -n` 与 `gofmt` 检查通过。
 - 测试使用合成 token、临时 HOME、固定源码和上游离线网络保护。没有访问 GitHub/GHE、运行 Copilot、发送 AI 请求或验证真实代理流量。六平台工作流的路径过滤不包含本轮 `spikes/` 与文档改动，推送不会触发该 CI，本轮证据不沿用旧提交的结果。
 - 下一项核验 ChatGPT API 同一邮箱的多注册客户端身份，关注公开名称、代理映射隔离以及旧预览处理。仍按固定源码与合成数据边界执行。
+
+### 2026-12-18 · P0-ChatGPT API 多注册身份核验
+
+- 基于固定 Magpie 源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，新增仅在 test overlay 启用的 ChatGPT API 候选。两个合成注册共用邮箱和 subject，公开登录名按序号区分。探针在测试内部核对登录名与各自 `clientId` 的对应关系，同时断言公开 GET 不包含注册 `clientId`。
+- 通过真实管理处理器独立改绑其中一个登录的代理，验证目标与兄弟登录分别解析到原有及新代理，且完整合成登录凭据与注册记录未变化。目标和兄弟代理、规范孤儿映射均被保留。
+- 覆盖注册移除后的旧预览冲突，以及公开身份重复、失效登录和显式模型选择的保存前拒绝。所有拒绝场景零次保存。
+- ChatGPT API 定向探针 **3 个顶层 / 5 个叶用例**连续三轮通过，无跳过，包内总运行 3.194 秒。含 P0-H 写锁的管理接口联合回归 **45 个顶层 / 201 个叶用例**连续三轮通过，无跳过，包内总运行 182.172 秒。日志为 `runtime/p0-admin-api-chatgpt-focused-repeat.log` 和 `runtime/p0-h-chatgpt-combined-repeat.log`。
+- `git diff --check`、`bash -n` 和 `gofmt` 检查通过。测试仅使用合成认证、临时 HOME、固定源码和离线网络保护。没有登录 ChatGPT、访问 OpenAI、发送模型请求或验证真实代理流量。这不构成正式支持名单或真实账号写入许可。
+- 六平台工作流不监听本轮 `spikes/` 与文档路径，推送不会触发该 CI，因此未把此前提交的 CI 结果当成本版结果。
+- 下一项逐一核验固定源码标记的十个 `KeyPlans` 预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine`、`siliconflow`。

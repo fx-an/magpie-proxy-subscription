@@ -45,6 +45,12 @@ var p0ProxyBindingSecrets = []string{
 	"p0-canary-copilot-ghe-a-0123456789abcdef",
 	"p0-canary-copilot-ghe-b-0123456789abcdef",
 	"p0-canary-copilot-sibling-0123456789abcdef",
+	"p0-canary-chatgpt-ws1-access-0123456789abcdef",
+	"p0-canary-chatgpt-ws1-refresh-0123456789abcdef",
+	"p0-canary-chatgpt-ws2-access-0123456789abcdef",
+	"p0-canary-chatgpt-ws2-refresh-0123456789abcdef",
+	"p0-canary-chatgpt-sibling-access-0123456789abcdef",
+	"p0-canary-chatgpt-sibling-refresh-0123456789abcdef",
 }
 
 func p0ProxyBindingJSON(t *testing.T, v any) []byte {

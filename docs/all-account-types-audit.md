@@ -131,7 +131,7 @@
 - `Accounts()` 从 Claude、Codex、Copilot、ChatGPT API、Gemini 和 Antigravity 的登录来源收集原生账号，再过滤插件承接的内置 ID，并合并插件账号。因此静态订阅 ID 列表、实际登录账号和当前可见 Provider 是不同范围。
 - 源码定义的迁移状态为 `moving`、`plugin`、`back`、`failed` 和 `removed`。它们描述单个内置类型的迁移记录状态；本次只检查固定源码定义，没有读取真实用户的迁移文件。
 - `PresetDef.KeyPlans` 标记了十个支持按 Key 选择计划或区域的预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine` 和 `siliconflow`。已有 Key 探针覆盖自定义供应商和 OpenRouter，没有逐项覆盖这些预设。
-- 现有合成原生账号探针覆盖 Codex、Claude 和 Gemini。Copilot 与 ChatGPT API 仍是明确缺口。下一批优先核验 Copilot 的账号身份在 GitHub 与不同 GitHub Enterprise 主机之间的区分，以及迁移前后旧代理映射、兄弟账号映射和过期预览的处理。未经专项探针，不扩大候选范围。
+- 现有合成原生账号探针覆盖 Codex、Claude、Gemini、Copilot 和 ChatGPT API。十个 Key 计划预设尚未逐项核验。未经专项探针，不扩大候选范围。
 
 共同条件是固定版本可核验，保存前能展示差异，原值与最近一次写入记录可跨重启核对。遇到未知结果，只允许重新读取并展示差异。已确认插件内使用跨进程写锁，[P0-H](../spikes/p0/write-lock/README.md) 已覆盖合成 Codex 账号。原版整表保存仍存在外部并发覆盖窗口。若要求绝不覆盖同时发生的外部编辑，当前写入路径无法满足。其余产品条件见[验收矩阵](acceptance-matrix.md)。
 
@@ -144,4 +144,16 @@
 - 日志位于忽略目录 `runtime/p0-admin-api-copilot-focused-repeat.log`、`runtime/p0-admin-api-copilot-full-repeat.log` 和 `runtime/p0-h-copilot-combined-repeat.log`。
 - 固定源码、合成 token、临时 HOME 和离线网络保护用于探针。没有登录 GitHub、运行 Copilot、发送 AI 请求或验证真实代理流量。这些结果不形成正式写入许可或支持名单。
 
-六平台工作流仅监听 `plugin/**`、`test/**` 和工作流定义。本轮只改 `spikes/` 与文档，推送不会触发该工作流，因此不沿用旧提交的 CI 结果。下一项核验 ChatGPT API 同一邮箱的多个注册客户端如何映射到公开登录名，并确认代理绑定与旧预览处理。
+六平台工作流仅监听 `plugin/**`、`test/**` 和工作流定义。本轮只改 `spikes/` 与文档，推送不会触发该工作流，因此不沿用旧提交的 CI 结果。下一版逐项核验十个 `KeyPlans` 预设在 Key 身份、代理映射保存与变化后旧预览冲突方面的行为。
+
+### 2026-12-18 · ChatGPT API 多注册身份核验
+
+针对固定源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，在 test overlay 中新增 ChatGPT API 候选。离线合成数据让两个注册共用邮箱与 subject，但拥有不同 `clientId`，正式公开 GET 将它们列为不同的登录名，其中第二个名称带有序号后缀。探针读取临时登录存储，仅在测试中核对公开登录名与各注册的对应关系，并断言正式 DTO 不泄露 `clientId`。
+
+- 通过真实管理处理器更改其中一个登录名的代理后，该登录和兄弟登录仍各自解析到正确代理。目标登录凭据、注册记录、兄弟代理及规范孤儿映射均保留。
+- 移除一个合成注册后，针对已移除登录名的旧预览返回冲突，零次保存。
+- 公开身份重复、失效登录和显式模型选择均在保存前拒绝，零次保存。
+- ChatGPT API 定向探针 **3 个顶层 / 5 个叶用例**连续三轮通过，0 跳过，包内总运行 3.194 秒。包含 P0-H 写锁的管理接口联合回归 **45 / 201** 连续三轮通过，0 跳过，包内总运行 182.172 秒。日志为 `runtime/p0-admin-api-chatgpt-focused-repeat.log` 和 `runtime/p0-h-chatgpt-combined-repeat.log`。
+- 测试使用合成认证、临时 HOME、固定源码和离线网络保护。没有登录 ChatGPT、访问 OpenAI、发送模型请求或验证真实代理流量。结果仅说明固定源码与合成登录状态下的管理配置行为，不构成正式支持名单或真实账号写入许可。
+
+推送路径不触发六平台工作流，本版不沿用前一提交的 CI 结果。下一版逐项核验十个 `KeyPlans` 预设。

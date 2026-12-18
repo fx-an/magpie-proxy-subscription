@@ -1,12 +1,12 @@
 # P0: real admin-handler account-proxy save semantics
 
-**Current selection: 40 top-level probes and 186 leaf cases against the complete fixed-commit fixture.**
+**Current selection: 43 top-level probes and 191 leaf cases against the complete fixed-commit fixture.**
 P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
 qualification adds one top-level probe and four leaf cases. The independent
 KeyID and plugin-login qualifications each add one top-level probe and eight
 leaf cases. The isolated-Claude dual-login qualification adds one top-level
 probe and one leaf case. Copilot adds five top-level probes and five leaf
-cases. See the
+cases. ChatGPT API adds three top-level probes and five leaf cases. See the
 [account matrix](../../../docs/all-account-types-audit.md) for scope and limitations.
 The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
@@ -79,9 +79,9 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-The default suite overlays nine test files. The [P0-H runner](../write-lock/README.md)
-adds a tenth for the Bun writer tests. Existing upstream files are never replaced.
-The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Plugin|Isolated|Cycle)`;
+The default suite overlays eleven test files. The [P0-H runner](../write-lock/README.md)
+adds a twelfth for the Bun writer tests. Existing upstream files are never replaced.
+The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Plugin|Isolated|Copilot|ChatGPTAPI|Cycle)`;
 the six-probe results below are historical P0-A runs, and the separate P0-B
 section records the expanded selection.
 
@@ -734,6 +734,34 @@ write approval or a supported-account list.
 | `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyCopilot' -count=3` | 5 top-level probes / 5 leaf cases per repetition; all three pass, no skips | 5.455s | `runtime/p0-admin-api-copilot-focused-repeat.log` |
 | Complete admin-api selection with `-count=3 -timeout=6m` | 40 top-level probes / 186 leaf cases per repetition; all three pass, no skips | 159.803s | `runtime/p0-admin-api-copilot-full-repeat.log` |
 | Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 42 top-level probes / 196 leaf cases per repetition; all three pass, no skips | 173.957s | `runtime/p0-h-copilot-combined-repeat.log` |
+
+### ChatGPT API registrations sharing an email, 2026-12-18
+
+The synthetic ChatGPT API fixture has two registrations with the same email
+and subject but distinct client IDs, access tokens, and refresh tokens. The
+stock account listing assigns distinct public login names, including a
+numbered suffix for the second registration. The test checks the mapping
+against the isolated synthetic login store and verifies the formal provider
+DTO does not expose registration client IDs.
+
+Through the real provider handler, one registration is bound independently.
+The full stored provider, the sibling registration's proxy, a canonical
+orphan map entry, and all synthetic login records remain unchanged. The
+stock `ProxyOfLogin` resolves each registration to its expected proxy.
+Removing a registration makes its reviewed preview stale. Duplicate public
+identities, a lapsed login, and explicit model selection are rejected before
+save, each with zero save attempts.
+
+The fixture uses synthetic credentials, a temporary HOME, the fixed source,
+and the offline-network guard. It does not sign in to ChatGPT, contact
+OpenAI, send a model request, or verify live proxy traffic. Results cover
+only configuration behavior for this fixed source and synthetic state. They
+do not grant write approval for real accounts or establish a support list.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyChatGPTAPI' -count=3` | 3 top-level probes / 5 leaf cases per repetition; all three pass, no skips | 3.194s | `runtime/p0-admin-api-chatgpt-focused-repeat.log` |
+| Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 45 top-level probes / 201 leaf cases per repetition; all three pass, no skips | 182.172s | `runtime/p0-h-chatgpt-combined-repeat.log` |
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

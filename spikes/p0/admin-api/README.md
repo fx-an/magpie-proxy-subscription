@@ -1,9 +1,10 @@
 # P0: real admin-handler account-proxy save semantics
 
-**Current selection: 33 top-level probes and 172 leaf cases against the complete fixed-commit fixture.**
+**Current selection: 34 top-level probes and 180 leaf cases against the complete fixed-commit fixture.**
 P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
 qualification adds one top-level probe and four leaf cases. The independent
-KeyID qualification adds one top-level probe and eight leaf cases. See the
+KeyID and plugin-login qualifications each add one top-level probe and eight
+leaf cases. See the
 [account matrix](../../../docs/all-account-types-audit.md) for scope and limitations.
 The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
@@ -76,9 +77,9 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-The default suite overlays eight test files. The [P0-H runner](../write-lock/README.md)
-adds a ninth for the Bun writer tests. Existing upstream files are never replaced.
-The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Isolated|Cycle)`;
+The default suite overlays nine test files. The [P0-H runner](../write-lock/README.md)
+adds a tenth for the Bun writer tests. Existing upstream files are never replaced.
+The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Plugin|Isolated|Cycle)`;
 the six-probe results below are historical P0-A runs, and the separate P0-B
 section records the expanded selection.
 
@@ -661,6 +662,45 @@ approve production account writes or establish a supported-provider list.
 | --- | --- | --- | --- |
 | `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKey'` | 1 top-level probe / 8 leaf cases PASS | 3.476s | `runtime/p0-admin-api-key-focused.log` |
 | `bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m` | 33 top-level probes / 172 leaf cases per repetition, all three pass, no skips | 146.364s | `runtime/p0-admin-api-key-full-repeat.log` |
+
+### Plugin OAuth and API login qualification, 2026-12-18
+
+The test-only plugin candidate uses the formal public login list and requires
+the listed plugin provider shape, one unique current public identity per
+login, usable non-lapsed logins, default model policy, and a proxy map with no
+entries for identities absent from the current public list. OAuth and API
+credentials are synthetic. The candidate rejects generic fallback labels,
+API-key hint labels, duplicate identities, and generated slot suffixes used
+to distinguish duplicate underlying names. Removing one duplicate login does
+not transfer its old mapping to the remaining login.
+
+The fixed source derives a displayed `User` in this order from `accountId`,
+`metadata.email`, then `email`. The public DTO does not reveal which field
+supplied it. A regression fixture proves the complete public provider DTO is
+identical when an email moves from `accountId` to `metadata.email`. A unique
+metadata email can be bound in the unchanged snapshot, while a later email
+change conflicts with the old preview and a fresh preview is refused because
+the old proxy-map entry is now stale. This protects the tested transition,
+but does not prove that metadata-derived email is a durable identity.
+
+Changing `accountId` likewise conflicts with the reviewed snapshot and leaves
+the old map intact. A fresh public identity cannot be bound while the old
+identity remains in the map. With distinct current OAuth and API identities,
+the real handler preserves the other login's proxy and the stored provider
+fields. The stock `plugin.ProxyFor` resolver returns each binding for its
+synthetic plugin account handle.
+
+These cases use the fixed Magpie source, test cache declarations, temporary
+HOME and the upstream offline-network guard. They do not execute a third-party
+plugin, contact an auth provider, issue an AI request, or verify real traffic.
+The public identity's source is opaque, so this probe does not establish a
+durable identity contract, a production write adapter, or a plugin support
+list. Arbitrary plugin network code may also ignore the host's proxy choice.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyPlugin'` | 1 top-level probe / 8 leaf cases PASS | 4.806s | `runtime/p0-admin-api-plugin-focused.log` |
+| `bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m` | 34 top-level probes / 180 leaf cases per repetition, all three pass, no skips | 152.591s | `runtime/p0-admin-api-plugin-full-repeat.log` |
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

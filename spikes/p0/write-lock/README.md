@@ -8,7 +8,7 @@
 
 ```sh
 bash spikes/p0/write-lock/run.sh -count=3
-bash spikes/p0/write-lock/run.sh -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Isolated|Cycle|WriteLock)' -count=3 -timeout=6m
+bash spikes/p0/write-lock/run.sh -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Plugin|Isolated|Cycle|WriteLock)' -count=3 -timeout=6m
 ```
 
 ## 实测结果
@@ -19,8 +19,9 @@ bash spikes/p0/write-lock/run.sh -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemi
 | 管理接口 A–E、G、H | 33 / 170 | 160.489 秒 | `runtime/p0-h-final-combined.log` |
 | 管理接口 A–E、G、Gemini、H | 34 / 174 | 155.517 秒 | `runtime/p0-h-gemini-combined-repeat.log` |
 | 管理接口 A–E、G、Gemini、Key、H | 35 / 182 | 159.005 秒 | `runtime/p0-h-key-combined-repeat.log` |
+| 管理接口 A–E、G、Gemini、Key、Plugin、H | 36 / 190 | 165.352 秒 | `runtime/p0-h-plugin-combined-repeat.log` |
 
-三次合并运行均正常退出。逐项核对运行和通过记录后，每个用例都执行了三次，无跳过。外部写入被覆盖的反例在每轮都复现。后续 Gemini 扩展的三轮联合运行同样无跳过。日志保留在忽略目录中。
+三次合并运行均正常退出。逐项核对运行和通过记录后，每个用例都执行了三次，无跳过。外部写入被覆盖的反例在每轮都复现。日志保留在忽略目录中。
 
 ## 如何验证
 

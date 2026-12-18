@@ -432,3 +432,14 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 加入 P0-H 写锁的管理接口联合回归 **35 个顶层 / 182 个叶用例**连续三轮通过，0 跳过，包内总运行 159.005 秒。日志为 `runtime/p0-h-key-combined-repeat.log`。
 - 使用合成密钥、临时 HOME、离线网络保护和固定上游源码。未访问 Key 供应商、未发 AI 请求、未验证代理健康或真实流量。原版 `Provider.Save` 会按当前 KeyList 清理已删除 KeyID 的映射，轮换则将映射迁移至新 KeyID。这不是正式支持名单或真实账号写入许可。
 - 下一项审计插件 OAuth 与 API 登录的公开身份边界，重点核验重复、缺失或变化的账号标识是否会被拒绝。
+
+#### 2026-12-18 · P0-Plugin 插件 OAuth 与 API 登录身份核验
+
+- 基于固定 Magpie 源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，新增只用于测试 overlay 的插件候选。既有 Codex、Claude、Gemini、Key 候选保持原样。runner 加入插件测试文件和选择器。
+- OAuth 与 API 登录分别以公开登录 `User` 作候选身份。唯一且可用的当前身份通过真实管理处理器保存后，完整 Provider 状态和兄弟登录代理保持原值；原版 `plugin.ProxyFor` 对两个合成内部账号句柄都解析到独立映射。
+- 覆盖重复 `accountId` 产生的槽位后缀、缺失身份后的通用标签和 API key 末四位提示、公开重复身份、重复账号移除后的槽位折叠、账号 ID 改名及 metadata email 改名。歧义或旧代理映射成为孤儿的情况都在保存前拒绝，旧预览在标识变更后冲突。
+- 新证据显示正式公开 DTO 不揭示 `User` 来自 `accountId`、`metadata.email` 或 `email`。把邮箱从 `accountId` 移到 `metadata.email` 可产生相同的完整公开 DTO。当前唯一 metadata email 可经候选检查，但 DTO 本身无法证明其持久稳定性，记录中不据此扩大身份准入结论。
+- Plugin 定向测试 **1 个顶层 / 8 个叶用例**通过，包内 4.806 秒。管理接口全量 **34 个顶层 / 180 个叶用例**同一进程连续三轮通过，0 跳过，包内 152.591 秒。加入 P0-H 写锁后的联合回归 **36 个顶层 / 190 个叶用例**连续三轮通过，0 跳过，包内 165.352 秒。
+- 日志保存在忽略目录 `runtime/p0-admin-api-plugin-focused.log`、`runtime/p0-admin-api-plugin-full-repeat.log` 和 `runtime/p0-h-plugin-combined-repeat.log`。检查发现六平台工作流只监听 `plugin/**`、`test/**` 和工作流文件，本轮只改 P0 overlay、runner 与审计文档，因此推送后不会触发该工作流，也不沿用前一提交的 CI 结果。
+- 探针只使用合成认证、临时 HOME、测试缓存插件声明和上游离线网络保护。未执行第三方插件、未访问认证服务、未发 AI 请求或验证真实流量。这不是正式写入许可或插件支持名单。
+- 本版本完成后继续按矩阵验证已隔离 Claude 的两条独立有效登录，分清 CLI 登录切换的预期拒绝与 Magpie 网关账号排序，并检查原代理和 Claude Code 文件保持情况。

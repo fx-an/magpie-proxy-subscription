@@ -112,6 +112,11 @@ func p0ProxyBindingEqual(t *testing.T, want, got provider.Provider) {
 	var a, b map[string]json.RawMessage
 	_ = json.Unmarshal(p0ProxyBindingJSON(t, want), &a)
 	_ = json.Unmarshal(p0ProxyBindingJSON(t, got), &b)
+	// Provider.Edited is an upstream audit timestamp. A successful proxy-only
+	// save advances it, so it is intentionally excluded from state-preservation
+	// comparisons while every other persisted field remains strict.
+	delete(a, "edited")
+	delete(b, "edited")
 	for key, value := range a {
 		if !reflect.DeepEqual(value, b[key]) {
 			t.Errorf("persisted field %s changed unexpectedly", key)

@@ -1,8 +1,9 @@
 package gui
 
-// P0-KeyPlans THROWAWAY qualification only. The ten presets are exercised
-// with synthetic keys and plan metadata through the real provider handler.
-// No vendor endpoint or model request is used.
+// P0-KeyPlans THROWAWAY qualification only. The ten presets in the fixed
+// source are exercised with synthetic keys and plan metadata through the
+// real provider handler. New multi-region KeyPlans presets are included when
+// the source under test adds them. No vendor endpoint or model request is used.
 
 import (
 	"encoding/json"
@@ -16,6 +17,14 @@ import (
 var p0ProxyKeyPlanPresets = []string{
 	"zhipu", "zai", "stepfun", "stepfun-cn", "xiaomi",
 	"baidu-qianfan", "tencent-cloud", "huaweicloud", "volcengine", "siliconflow",
+}
+
+func p0ProxyKeyPlanPresetsForSource() []string {
+	presets := append([]string(nil), p0ProxyKeyPlanPresets...)
+	if p := provider.Preset("modelscope"); p != nil && p.KeyPlans && len(p.Regions) >= 2 {
+		presets = append(presets, "modelscope")
+	}
+	return presets
 }
 
 func p0ProxyKeyPlanSeed(t *testing.T, preset string) (provider.Provider, []byte, []string, []string) {
@@ -107,7 +116,7 @@ func p0ProxyKeyPlanEqual(t *testing.T, want, got provider.Provider) {
 
 func TestP0ProxyKeyPlansPreservePlanIdentityAcrossProxySave(t *testing.T) {
 	p0ProxyBindingSetup(t)
-	for _, preset := range p0ProxyKeyPlanPresets {
+	for _, preset := range p0ProxyKeyPlanPresetsForSource() {
 		t.Run(preset, func(t *testing.T) {
 			before, raw, ids, plans := p0ProxyKeyPlanSeed(t, preset)
 			var public providerJSON
@@ -167,7 +176,7 @@ func TestP0ProxyKeyPlansAccountAddedFollowsKeyRotation(t *testing.T) {
 	oldLiftRests := liftRests
 	liftRests = func([]string) {}
 	t.Cleanup(func() { liftRests = oldLiftRests })
-	for _, preset := range p0ProxyKeyPlanPresets {
+	for _, preset := range p0ProxyKeyPlanPresetsForSource() {
 		t.Run(preset, func(t *testing.T) {
 			before, _, ids, plans := p0ProxyKeyPlanSeed(t, preset)
 			rotated := "p0-" + preset + "-rotated-key-0123456789abcdef"
@@ -214,7 +223,7 @@ func TestP0ProxyKeyPlansAccountAddedFollowsKeyRotation(t *testing.T) {
 
 func TestP0ProxyKeyPlansPreviewConflictAndEndpointSelection(t *testing.T) {
 	p0ProxyBindingSetup(t)
-	for _, preset := range p0ProxyKeyPlanPresets {
+	for _, preset := range p0ProxyKeyPlanPresetsForSource() {
 		t.Run(preset, func(t *testing.T) {
 			before, raw, ids, plans := p0ProxyKeyPlanSeed(t, preset)
 			keys := append([]provider.KeyAccount{{Key: before.Key, Plan: before.KeyPlan}}, before.Keys...)

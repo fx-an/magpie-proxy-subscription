@@ -19,9 +19,42 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 
 本轮另只读查询了 [官方 v0.1.6497 发布元数据](https://api.github.com/repos/yetone/magpie-releases/releases/482557002)：2026-12-15 发布，列出平台资产及 SHA256SUMS/签名，但其普通 release body/asset metadata 未直接命名本项目已审查的 d4ac6cbf 完整 SHA。这里只能记录“该发布存在”，不能推断它等同测试源码或把它填作最低版本。没有下载、安装或运行该 Magpie 资产；也没有据此断言其他证明路径不存在。
 
+## 官方 v0.1.6663 发布版的源码引用核对
+
+2026-12-18 对 Magpie 官方源码仓库和发布仓库进行了只读核对。源码仓库标签 `v0.1.6663` 指向完整提交 [`4b04acd21bd422a9d8bcf43be287d3df59b27fef`](https://github.com/yetone/magpie/commit/4b04acd21bd422a9d8bcf43be287d3df59b27fef)。发布仓库的 [v0.1.6663 发布记录](https://github.com/yetone/magpie-releases/releases/tag/v0.1.6663) 于 2026-12-18 16:37:36 UTC 发布，包含 SHA256SUMS、SHA256SUMS.sig 和各平台资产。
+
+源码标签内的发布工作流使用当前 Git 标签名作为 REF，将其传入 `magpie-releases`。发布工作流再以该 REF 检出 `yetone/magpie`。对应的 [官方构建运行](https://github.com/yetone/magpie-releases/actions/runs/50334629656) 已完成且总体成功。macOS ARM64 作业日志同时显示 `REF: v0.1.6663` 和 `HEAD is now at 4b04acd`。因此，本次已建立官方发布标签、对应源码提交及其实际构建检出记录之间的映射，依据包括工作流和该次作业日志，不只依赖版本字符串或发布说明。该发布工作流的构建证明仍以发布仓库自己的提交为主体，不能单独将跨仓库源码身份归因给其 SHA256SUMS 签名或构建证明。
+
+相对先前测试的上游快照 `2cf5f35ef09add4d86eb5d5bdf613897b12688be`，此发布源码前进 46 个提交。与本轮相关的变化包括 `internal/provider/keys.go` 新增 Qianwen 每 Key 登录状态，并在 Key 替换时迁移该状态；`internal/provider/presets.go` 更新 Volcengine 计划模型，并将 ModelScope 标记为具有中国区和国际区的 KeyPlans 预设。
+
+为使探针适应上游目录扩展，KeyPlans 测试现在按被测源码的实际 preset 清单动态加入 ModelScope。固定资格源码仍运行原有十项，官方 `v0.1.6663` 源码则运行十一项。使用固定 Magpie 源码和离线网络保护，经实际管理处理器验证代理保存、Key 轮换、计划与 `AccountAdded` 保留、端点选择及过期预览拒绝。
+
+| 被测源码 | 结果 | 本机证据 |
+| --- | --- | --- |
+| 官方 v0.1.6663 / `4b04acd21bd422a9d8bcf43be287d3df59b27fef` | 3 个顶层探针、每轮 33 个叶用例，连续三轮通过，0 跳过；54.645 秒 | `runtime/p0-admin-api-key-plans-release-v0.1.6663-modelscope.log` |
+| 固定资格源码 / `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf` | 3 个顶层探针、每轮 30 个叶用例，连续三轮通过，0 跳过；31.804 秒 | `runtime/p0-admin-api-key-plans-fixed-d4ac6cb-release-refresh.log` |
+
+上述运行只编译并执行隔离的 Go 测试及真实管理处理器路径，使用合成账号、合成 Key 和测试网络保护。没有安装或启动 Magpie 应用，没有访问供应商、真实账号或代理流量。它确认的是这个源码提交和所覆盖操作下的合成行为，不是产品兼容承诺或发布许可。
+
+### 官方源码完整 P0-H 回归
+
+官方源码的完整管理接口与 P0-H 写锁选择在统一持久化比较器排除新增
+`Provider.Edited` 审计时间戳后重新运行。该字段会在用户保存时推进，不能
+作为其他配置字段保持不变的断言。比较器仍严格检查其余所有持久化字段。
+
+| 被测源码 | 结果 | 本机证据 |
+| --- | --- | --- |
+| 官方 `v0.1.6663` / `4b04acd21bd422a9d8bcf43be287d3df59b27fef` | 连续三轮通过，48 个顶层、每轮 216 个叶用例，0 跳过；234.820 秒 | `runtime/p0-h-key-plans-official-v0.1.6663-fixed.log` |
+| 固定资格源码 / `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf` | 连续三轮通过，48 个顶层、每轮 213 个叶用例，0 跳过；203.640 秒 | `runtime/p0-h-key-plans-fixed-after-edited.log` |
+
+两次运行都保留了 `external-between-read-and-save` 的 `LIMIT` 记录。该探针
+明确记录本地 writer lock 无法阻止锁外部写入在读与保存之间被覆盖，这是已知
+的并发边界，测试本身通过。完整回归仍只使用合成账号、临时 HOME、固定源码
+或官方源码检出及离线网络保护。
+
 ## 支持版本放行还需要什么
 
-1. 将选定官方发布版本/平台资产与审查源码建立可核对的映射，并在独立临时环境验证实际加载与受支持操作。未知或自行修改的构建不能被顺手称为已经验证。
+1. v0.1.6663 的源码引用已按上节建立映射，KeyPlans 路径也已有合成处理器测试。尚未在独立环境加载该发布版应用并验证插件运行，因此不能将此项提升为实际发布版兼容认证。未知或自行修改的构建不能被顺手称为已经验证。
 2. 正式设计区分“检测到版本/能力”“该版本已测试”“当前账号状态可准入”三层。严格 schema 拒绝未知字段只能发现一部分变化，不是未来行为兼容性保证。
 3. 版本或模式变化后重新核对，不能沿用过期“配置已核对”；错误/不确定不重试可能已提交的操作，也不为了继续工作更改用户模型/隔离模式。
 4. 在上述结果形成前，保留最低 release/支持矩阵待定。项目所有者允许补齐固定 Go 构建缓存，不等于允许安装或升级用户现有 Magpie。

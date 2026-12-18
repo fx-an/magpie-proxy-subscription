@@ -511,3 +511,18 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 两个源码版本的 KeyPlans 定向选择各为 **3 个顶层探针 / 30 个叶用例**，连续三轮通过、0 跳过。含 P0-H 的管理接口联合回归为 **48 / 231**，连续三轮通过、0 跳过，运行 205.894 秒。日志位于 `runtime/p0-admin-api-key-plans-rotation-fixed-d4ac6cb-repeat-current.log`、`runtime/p0-admin-api-key-plans-rotation-upstream-2cf5f35-repeat-current.log` 和 `runtime/p0-h-key-plans-rotation-regression-current.log`。
 - 新增探针将与网关额度通知无关的本机回调设为空操作。测试只使用固定源码、上游快照、合成 Key 和离线网络保护，没有访问供应商、真实账号或代理流量。
 - 此批只完成合成管理状态的源码兼容核验，不改变产品账号支持范围，也不构成公开发布或真实账号写入许可。该批只涉及 `spikes/` 与文档，不在六平台工作流监听路径内，因此推送后不会触发该 CI。
+
+### 2026-12-18 · Magpie v0.1.6663 发布源码映射与 KeyPlans 复核
+
+- 官方 Magpie 源码标签 `v0.1.6663` 指向 `4b04acd21bd422a9d8bcf43be287d3df59b27fef`。源码发布工作流把标签引用传给 `yetone/magpie-releases`，发布工作流按该引用检出源码。官方构建运行 `50334629656` 的 macOS ARM64 日志显示 `REF: v0.1.6663`，并记录 `HEAD is now at 4b04acd`。发布记录于 2026-12-18 16:37:36 UTC 可见，映射依据包含该次构建日志。详细说明见[兼容性证据](docs/compatibility-evidence.md#官方-v016663-发布版的源码引用核对)。
+- 该源码相对已测快照 `2cf5f35ef09add4d86eb5d5bdf613897b12688be` 前进 46 个提交。相关差异包括 Qianwen 每 Key 登录状态跟随 Key 替换，以及新增 ModelScope 多区域 KeyPlans 预设和更新 Volcengine 计划模型。
+- KeyPlans 探针按被测源码的 preset 实际能力动态纳入 ModelScope。官方 `v0.1.6663` 源码 11 项预设下 **3 个顶层探针 / 每轮 33 个叶用例**连续三轮通过，0 跳过，54.645 秒。固定资格源码仍为十项，**3 / 每轮 30 个叶用例**连续三轮通过，0 跳过，31.804 秒。日志为 `runtime/p0-admin-api-key-plans-release-v0.1.6663-modelscope.log` 和 `runtime/p0-admin-api-key-plans-fixed-d4ac6cb-release-refresh.log`。
+- `git diff --check`、`bash -n`、`gofmt` 检查通过。测试只使用官方源码检出、合成账号、合成 Key 和离线网络保护。没有安装或启动 Magpie 应用，没有访问供应商、真实账号或代理流量。
+- 这补齐了一个官方源码版本映射和其 KeyPlans 合成处理器证据，尚未在发布版 Magpie 应用中加载插件或通过真实宿主验收。项目仍没有可发布的插件版本；P0 页面受信引导和正式产品接入门禁保持未通过。
+
+### 2026-12-18 · v0.1.6663 官方源码 P0-H 完整回归
+
+- 官方 `v0.1.6663` 源码的完整管理接口与 P0-H 写锁选择在修正 `Provider.Edited` 比较后，连续三轮通过，**48 个顶层 / 每轮 216 个叶用例**，0 跳过，包内 234.820 秒。日志为 `runtime/p0-h-key-plans-official-v0.1.6663-fixed.log`。
+- 固定资格源码使用同一选择连续三轮通过，**48 个顶层 / 每轮 213 个叶用例**，0 跳过，包内 203.640 秒。日志为 `runtime/p0-h-key-plans-fixed-after-edited.log`。
+- 比较器只排除官方新增的 `edited` 审计时间戳。其余持久化字段继续逐项严格比较。两次回归都保留了已有 `LIMIT` 记录，写锁无法阻止读写间隙内的外部写入，这个行为是已知边界，不是本次失败。
+- 这证明 test overlay 在官方发布源码和固定资格源码上的合成管理处理器回归均通过。仍未在发布版应用中加载插件，未验证受信宿主接入、真实账号、真实供应商或代理流量，因此项目仍没有可发布的插件版本。

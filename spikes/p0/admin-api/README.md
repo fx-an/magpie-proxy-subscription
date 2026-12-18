@@ -841,6 +841,52 @@ probes / 231 leaf cases per repetition three times with no skips. The tests
 use synthetic credentials and offline network protection. They do not contact
 providers, authenticate real accounts, or send model requests.
 
+### Official release-source check, 2026-12-18
+
+The official Magpie source tag `v0.1.6663` points to
+[`4b04acd21bd422a9d8bcf43be287d3df59b27fef`](https://github.com/yetone/magpie/commit/4b04acd21bd422a9d8bcf43be287d3df59b27fef).
+The corresponding [release workflow run](https://github.com/yetone/magpie-releases/actions/runs/50334629656)
+checked out `v0.1.6663`; its macOS ARM64 job log reports
+`HEAD is now at 4b04acd`. The run completed successfully. The source-to-release
+mapping and the limits of this evidence are recorded in
+[`docs/compatibility-evidence.md`](../../../docs/compatibility-evidence.md).
+
+This source is 46 commits ahead of `2cf5f35ef09add4d86eb5d5bdf613897b12688be`.
+It adds ModelScope as a multi-region KeyPlans preset and updates Volcengine
+plan models. The probe now includes ModelScope when the tested source marks it
+as KeyPlans, while the older fixed source continues to run its original ten
+presets.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `GOPROXY=off P0_MAGPIE_SOURCE=/private/tmp/magpie-release-v0.1.6663 bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 3 top-level probes / 33 leaf cases per repetition; all three pass, no skips | 54.645s | `runtime/p0-admin-api-key-plans-release-v0.1.6663-modelscope.log` |
+| `GOPROXY=off bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 3 top-level probes / 30 leaf cases per repetition; all three pass, no skips | 31.804s | `runtime/p0-admin-api-key-plans-fixed-d4ac6cb-release-refresh.log` |
+
+These remain synthetic source-handler tests. They do not install or launch the
+Magpie application, qualify the release binary as a plugin host, contact
+vendors, or validate real account and proxy traffic.
+
+### Full P0-H regression on the official release source
+
+The shared persisted-state comparator now excludes only the upstream
+`Provider.Edited` audit timestamp. All other persisted fields remain strict.
+The full admin-api and P0-H write-lock selection was rerun three times against
+both the official release source and the fixed qualification source.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| Official `v0.1.6663` / `4b04acd21bd422a9d8bcf43be287d3df59b27fef` | 48 top-level probes / 216 leaf cases per repetition; all three pass, no skips | 234.820s | `runtime/p0-h-key-plans-official-v0.1.6663-fixed.log` |
+| Fixed qualification source / `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf` | 48 top-level probes / 213 leaf cases per repetition; all three pass, no skips | 203.640s | `runtime/p0-h-key-plans-fixed-after-edited.log` |
+
+The write-lock selection still reports its documented
+`external-between-read-and-save` limit. A local writer lock cannot stop an
+external write that occurs between the reviewed read and the final save. This is
+a known concurrency boundary, and both test runs pass.
+
+These remain synthetic source-handler tests. They do not install or launch the
+Magpie application, qualify the release binary as a plugin host, contact
+vendors, or validate real account and proxy traffic.
+
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 
 This is another **bounded throwaway isolation probe**, not product code or a

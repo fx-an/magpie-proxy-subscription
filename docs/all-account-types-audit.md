@@ -119,6 +119,15 @@
 - 两个定向顶层用例各有一个 Claude 子用例，连续三轮通过，0 跳过，包内 5.136 秒。日志为 `runtime/p0-admin-api-ordinary-claude-boundaries-repeat.log`。
 - 测试只使用合成凭据、临时客户端文件和本地离线保护。未使用真实账号、真实钥匙串或 Claude Code 进程，未发送模型请求，也未验证真实流量。
 
-下一项先从固定 Magpie 源码枚举账号矩阵未覆盖的内置订阅、Key 预设和迁移状态，再选定单个候选开展身份及代理保留核验。候选审查前不扩大准入范围。
+### 2026-12-18 · 固定源码账号与 Key 计划盘点
+
+盘点使用固定上游归档 `.cache/downloads/magpie-d4ac6cbf-complete.tar.gz`，对应源码提交 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`。归档 SHA-256 为 `26d762f18e75280640f3a8943781d26a889d15b58266030ca0be2794d39108a3`。
+
+- `provider.accountIDs` 声明 19 个可列出的内置订阅标识。这是静态订阅 ID 清单，不代表当前用户有 19 个已登录账号。
+- `provider.retiredBuiltins` 将其中 14 个标为由插件承接：`antigravity`、`commandcode-plan`、`cursor`、`devin`、`factory`、`grok`、`kiro`、`mimo-app`、`qoder`、`qoder-cn`、`workbuddy`、`workbuddy-ai`、`zcode` 和 `zed`。其余五个是 `claude`、`codex`、`copilot`、`chatgpt-api` 和 `gemini`。运行时是否由插件承接还会结合 mover 与 migration 状态判断。
+- `Accounts()` 从 Claude、Codex、Copilot、ChatGPT API、Gemini 和 Antigravity 的登录来源收集原生账号，再过滤插件承接的内置 ID，并合并插件账号。因此静态订阅 ID 列表、实际登录账号和当前可见 Provider 是不同范围。
+- 源码定义的迁移状态为 `moving`、`plugin`、`back`、`failed` 和 `removed`。它们描述单个内置类型的迁移记录状态；本次只检查固定源码定义，没有读取真实用户的迁移文件。
+- `PresetDef.KeyPlans` 标记了十个支持按 Key 选择计划或区域的预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine` 和 `siliconflow`。已有 Key 探针覆盖自定义供应商和 OpenRouter，没有逐项覆盖这些预设。
+- 现有合成原生账号探针覆盖 Codex、Claude 和 Gemini。Copilot 与 ChatGPT API 仍是明确缺口。下一批优先核验 Copilot 的账号身份在 GitHub 与不同 GitHub Enterprise 主机之间的区分，以及迁移前后旧代理映射、兄弟账号映射和过期预览的处理。未经专项探针，不扩大候选范围。
 
 共同条件是固定版本可核验，保存前能展示差异，原值与最近一次写入记录可跨重启核对。遇到未知结果，只允许重新读取并展示差异。已确认插件内使用跨进程写锁，[P0-H](../spikes/p0/write-lock/README.md) 已覆盖合成 Codex 账号。原版整表保存仍存在外部并发覆盖窗口。若要求绝不覆盖同时发生的外部编辑，当前写入路径无法满足。其余产品条件见[验收矩阵](acceptance-matrix.md)。

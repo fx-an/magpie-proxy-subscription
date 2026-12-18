@@ -459,3 +459,10 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 两个顶层回归各选择一个 Claude 子用例，连续三轮通过，0 跳过，包内 5.136 秒。日志为 `runtime/p0-admin-api-ordinary-claude-boundaries-repeat.log`。
 - 测试使用合成凭据和临时客户端文件，没有启动 Claude Code 或发送模型请求。结果只覆盖固定源码配置行为。
 - P0-H 的整表保存最后重读与提交之间仍存在外部覆盖窗口。下一项先枚举固定源码内未覆盖的内置订阅、Key 预设及迁移状态，再选取候选验证身份与保留规则。
+
+### 2026-12-18 · 固定源码账号与 Key 计划盘点
+
+- 核对固定上游归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，本地归档 SHA-256 为 `26d762f18e75280640f3a8943781d26a889d15b58266030ca0be2794d39108a3`。检查 `provider.accountIDs`、`retiredBuiltins`、`Accounts()`、迁移状态和 `PresetDef.KeyPlans`。
+- 静态内置订阅 ID 共 19 个，其中 14 个列入退役并由插件承接。它们不是当前用户的实际登录账号数。迁移状态定义为 `moving`、`plugin`、`back`、`failed`、`removed`。
+- 识别十个 Key 计划预设。现有 Key 探针尚未逐项覆盖。原生账号矩阵还缺 Copilot 和 ChatGPT API。
+- 本版只更新盘点文档，没有改产品代码或扩大账号准入范围。下一版优先开展 Copilot 主机身份区分及旧映射迁移的合成离线探针。

@@ -30,7 +30,7 @@ import sys
 source, tests, output = map(pathlib.Path, sys.argv[1:])
 mapping = {"Replace": {
     str(source / "internal/gui" / name): str(tests / name)
-    for name in ("p0_proxy_binding_test.go", "p0_proxy_dto_test.go", "p0_proxy_guard_test.go", "p0_proxy_scope_test.go", "p0_proxy_isolated_test.go", "p0_proxy_cycle_test.go")
+    for name in ("p0_proxy_binding_test.go", "p0_proxy_dto_test.go", "p0_proxy_guard_test.go", "p0_proxy_scope_test.go", "p0_proxy_gemini_test.go", "p0_proxy_isolated_test.go", "p0_proxy_cycle_test.go")
 }}
 if os.getenv("P0_LOCK_DIR"):
     lock_dir = (tests.parent / "write-lock").resolve()
@@ -51,4 +51,4 @@ export CGO_ENABLED=0
 export GOWORK=off
 cd -- "$source_dir"
 go test -mod=readonly -tags nogui -overlay "$overlay" ./internal/gui \
-  -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated|Cycle)' -count=1 -v -timeout=3m "$@"
+  -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Isolated|Cycle)' -count=1 -v -timeout=3m "$@"

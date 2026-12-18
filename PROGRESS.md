@@ -413,3 +413,13 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 定向策略和存储测试 **20/20** 通过，覆盖确认后改绑切换出口引用、备份恢复后的已完成绑定复核。六平台工作流中的 15 个后台测试文件本机回归 **196/196** 通过，日志为 `runtime/account-binding-storage-final.log`。回归修复了首次插入的局部变量引用、恢复操作的目标校验分支及测试中的错误变量引用。
 - 本批只验证合成数据和本地存储，未调用账号服务、未写真实账号、未接入页面或受信 bootstrap。记录代次只保护插件本地状态，不能阻止其他客户端在正式整表保存窗口内修改配置。P0 页面认证及产品 native 重连仍未闭环；六平台 CI 尚未运行。
 - 首次六平台 CI 在 [run 50183079077](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/50183079077) 中发现 Windows 2025/x64 的两个恢复测试在删除临时目录时遇到 `EBUSY`，该平台其余 98 项通过。原因是测试清理顺序没有先关闭恢复后的数据库句柄。现已改为关闭全部 profile 后再删除目录，聚焦测试 7/7 通过。修订后的六平台 CI 结果待核对。
+
+#### 2026-12-18 · P0-D Gemini 原生登录准入核验
+
+- 基于固定 Magpie 源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，新增只在测试 overlay 中启用的 Gemini 候选。既有 Codex/Claude 候选仍只接受各自 ID，没有扩大原有范围。
+- 通过真实 admin handler 与公开 GET 核对合成 Gemini 账号。唯一有效登录的代理变更保留目标旧代理、兄弟账号代理和已种入的 Provider 配置；重复身份、公开登录列表内有失效账号、显式模型选择均零保存拒绝。成功结果仅为 `config-observed/health-unverified`。
+- Gemini 定向探针 **1 个顶层 / 4 个叶用例通过**，包内运行 2.443 秒。admin-api 全套 **32 个顶层 / 164 个叶用例**在同一进程连续三轮通过，无跳过项，包内总运行 148.678 秒。日志为 `runtime/p0-admin-api-gemini-focused.log` 和 `runtime/p0-admin-api-gemini-full-repeat.log`。
+- 补充包含 P0-H 写锁的合并复跑，**34 个顶层 / 174 个叶用例**连续三轮通过，无跳过，包内总运行 155.517 秒。日志为 `runtime/p0-h-gemini-combined-repeat.log`。
+- 探针只使用合成凭据、离线 catalog、临时 HOME 和固定上游源码；不登录 Google、不启动 Gemini CLI、不发送 AI 请求，也不验证真实代理流量。它不是产品写入许可或正式支持名单。
+- 上一版 `5531401` 的 [六平台 CI](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/50184206986) 六个任务均成功。本轮 Go overlay 位于工作流 path filter 之外，因此本次推送不会自动触发该六平台 CI，也没有将前一版结果当作本版 CI。
+- 下一项继续审计独立 Key 供应商，以公开 KeyID 为目标，验证预设、停用、删除、更换和排序变化时的身份及其他代理保留。

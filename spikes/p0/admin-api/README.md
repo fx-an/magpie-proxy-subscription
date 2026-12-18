@@ -1,7 +1,8 @@
 # P0: real admin-handler account-proxy save semantics
 
-**31 top-level probes and 160 leaf cases against the complete fixed-commit fixture.**
-P0-G adds four top-level probes and 23 leaf cases to A–E. See the
+**32 top-level probes and 164 leaf cases against the complete fixed-commit fixture.**
+P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
+qualification adds one top-level probe and four leaf cases. See the
 [account matrix](../../../docs/all-account-types-audit.md) for scope and limitations.
 The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
@@ -74,10 +75,11 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-The default suite overlays six test files. The [P0-H runner](../write-lock/README.md)
-adds a seventh for the Bun writer tests. Existing upstream files are never replaced. The runner now selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Isolated|Cycle)`; the six-probe results
-below are historical P0-A runs, and the separate P0-B section records the
-expanded selection.
+The default suite overlays seven test files. The [P0-H runner](../write-lock/README.md)
+adds an eighth for the Bun writer tests. Existing upstream files are never replaced.
+The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Isolated|Cycle)`;
+the six-probe results below are historical P0-A runs, and the separate P0-B
+section records the expanded selection.
 
 The Go toolchain may need dependencies downloaded before compilation; that
 is separate from the fixture tests, whose public-network dialing is refused.
@@ -603,6 +605,32 @@ The first D build/run passed; there was no initial D compile, setup or assertion
 failure to explain. C's earlier failed hypotheses remain documented above and
 are not retroactively relabeled. Runner changes only add D's overlay and
 selector; GOTOOLCHAIN, module/cache isolation and offline helpers are unchanged.
+
+### Gemini native-login qualification, 2026-12-18
+
+The Gemini test uses a separate candidate that admits only provider ID
+`gemini`. It shares D's strict fixed-SHA public `providerJSON` validation and
+readback checks. The historical Codex/Claude candidate still admits only those
+two IDs, and E still adds its separate existing-Claude isolation requirement.
+
+One synthetic, unique, active Gemini login can be selected while retaining its
+pre-existing proxy and the sibling login's proxy. The candidate rejects a
+duplicate public identity, any lapsed login in the provider's public login
+scope, and a provider with an explicit model pick. Rejected cases dispatch no
+save. The accepted case compares the full stored provider and public snapshot
+after the real admin handler, excluding only dynamic `egress`, and reports
+`config-observed/health-unverified`.
+
+These cases use generated refresh-token canaries, an offline catalog, temporary
+HOME and the fixed upstream source. They do not sign in to Google, start the
+Gemini CLI, issue an AI request, or verify real proxy traffic. This qualification
+is confined to the tested fields and source revision, and does not approve a
+production account-save adapter or an account support list.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyGemini'` | 1 top-level probe / 4 leaf cases PASS | 2.443s | `runtime/p0-admin-api-gemini-focused.log` |
+| `bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m` | full suite passed three times in one process | 148.678s | `runtime/p0-admin-api-gemini-full-repeat.log` |
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

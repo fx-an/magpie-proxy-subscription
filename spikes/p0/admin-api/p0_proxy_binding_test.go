@@ -32,6 +32,9 @@ var p0ProxyBindingSecrets = []string{
 	"p0-canary-claude-access-b-0123456789abcdef",
 	"p0-canary-claude-refresh-a-0123456789abcdef",
 	"p0-canary-claude-refresh-b-0123456789abcdef",
+	"p0-canary-gemini-refresh-a-0123456789abcdef",
+	"p0-canary-gemini-refresh-b-0123456789abcdef",
+	"p0-canary-gemini-refresh-duplicate-0123456789abcdef",
 }
 
 func p0ProxyBindingJSON(t *testing.T, v any) []byte {

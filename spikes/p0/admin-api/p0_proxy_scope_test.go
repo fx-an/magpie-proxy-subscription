@@ -19,6 +19,17 @@ import (
 )
 
 func p0ProxyScopeCandidate(raw []byte, target string) (map[string]any, error) {
+	return p0ProxyNativeScopeCandidate(raw, target, "codex", "claude")
+}
+
+// Gemini is checked separately from the historical Codex/Claude predicate.
+// Keeping this as a test-only entry point prevents the existing candidate
+// from silently broadening its scope.
+func p0ProxyGeminiCandidate(raw []byte, target string) (map[string]any, error) {
+	return p0ProxyNativeScopeCandidate(raw, target, "gemini")
+}
+
+func p0ProxyNativeScopeCandidate(raw []byte, target string, supported ...string) (map[string]any, error) {
 	var public providerJSON // strict, fixed-SHA PUBLIC response schema only
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -32,7 +43,14 @@ func p0ProxyScopeCandidate(raw []byte, target string) (map[string]any, error) {
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return nil, fmt.Errorf("not a provider object")
 	}
-	if public.ID != "codex" && public.ID != "claude" || public.Preset != "" || public.Move != nil || public.Account == nil || public.Account.Agent != public.ID || public.Account.Builtin != "" || public.Account.WSL != "" {
+	nativeSupported := false
+	for _, id := range supported {
+		if public.ID == id {
+			nativeSupported = true
+			break
+		}
+	}
+	if !nativeSupported || public.Preset != "" || public.Move != nil || public.Account == nil || public.Account.Agent != public.ID || public.Account.Builtin != "" || public.Account.WSL != "" {
 		return nil, fmt.Errorf("not the supported native identity")
 	}
 	chosen := bytes.TrimSpace(fields["chosen"])
@@ -106,12 +124,23 @@ func p0ProxyScopeSnapshot(t *testing.T, raw []byte) []byte {
 }
 
 func p0ProxyScopeAttempt(ops *p0ProxyGuardIO, reviewed []byte, target string) string {
-	form, err := p0ProxyScopeCandidate(reviewed, target)
+	return p0ProxyScopeAttemptWithCandidate(ops, reviewed, target, p0ProxyScopeCandidate)
+}
+
+type p0ProxyScopeCandidateFunc func([]byte, string) (map[string]any, error)
+
+func p0ProxyScopeAttemptWithCandidate(
+	ops *p0ProxyGuardIO,
+	reviewed []byte,
+	target string,
+	candidate p0ProxyScopeCandidateFunc,
+) string {
+	form, err := candidate(reviewed, target)
 	if err != nil {
 		return "rejected"
 	}
 	now := p0ProxyDTOReadRaw(ops.t, ops.id)
-	if _, err := p0ProxyScopeCandidate(now, target); err != nil || !p0ProxyGuardJSONEqual(p0ProxyScopeSnapshot(ops.t, reviewed), p0ProxyScopeSnapshot(ops.t, now)) {
+	if _, err := candidate(now, target); err != nil || !p0ProxyGuardJSONEqual(p0ProxyScopeSnapshot(ops.t, reviewed), p0ProxyScopeSnapshot(ops.t, now)) {
 		return "conflict"
 	}
 	w, err := ops.save(form)
@@ -122,7 +151,7 @@ func p0ProxyScopeAttempt(ops *p0ProxyGuardIO, reviewed []byte, target string) st
 	_ = json.Unmarshal(reviewed, &expected)
 	expected["accountProxies"] = p0ProxyBindingJSON(ops.t, form["accountProxies"])
 	after := p0ProxyDTOReadRaw(ops.t, ops.id)
-	if _, err := p0ProxyScopeCandidate(after, target); err != nil || !p0ProxyGuardJSONEqual(p0ProxyScopeSnapshot(ops.t, p0ProxyBindingJSON(ops.t, expected)), p0ProxyScopeSnapshot(ops.t, after)) {
+	if _, err := candidate(after, target); err != nil || !p0ProxyGuardJSONEqual(p0ProxyScopeSnapshot(ops.t, p0ProxyBindingJSON(ops.t, expected)), p0ProxyScopeSnapshot(ops.t, after)) {
 		return "unknown"
 	}
 	return "config-observed/health-unverified"

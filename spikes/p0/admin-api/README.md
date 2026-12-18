@@ -1,6 +1,6 @@
 # P0: real admin-handler account-proxy save semantics
 
-**Current selection: 43 top-level probes and 191 leaf cases against the complete fixed-commit fixture.**
+**Current selection: 44 top-level probes and 201 leaf cases against the complete fixed-commit fixture.**
 P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
 qualification adds one top-level probe and four leaf cases. The independent
 KeyID and plugin-login qualifications each add one top-level probe and eight
@@ -79,9 +79,9 @@ GOCACHE and GOTMPDIR plus Go 1.26.8, `CGO_ENABLED=0`, `GOWORK=off`,
 `-mod=readonly`, `-tags nogui`. The final integration rerun passed with readonly
 enabled and the public-GET readback assertion included.
 There is no machine-specific overlay file in the checked-in probe directory.
-The default suite overlays eleven test files. The [P0-H runner](../write-lock/README.md)
-adds a twelfth for the Bun writer tests. Existing upstream files are never replaced.
-The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|Plugin|Isolated|Copilot|ChatGPTAPI|Cycle)`;
+The default suite overlays twelve test files. The [P0-H runner](../write-lock/README.md)
+adds a thirteenth for the Bun writer tests. Existing upstream files are never replaced.
+The runner selects `^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|KeyPlans|Plugin|Isolated|Copilot|ChatGPTAPI|Cycle)`;
 the six-probe results below are historical P0-A runs, and the separate P0-B
 section records the expanded selection.
 
@@ -762,6 +762,33 @@ do not grant write approval for real accounts or establish a support list.
 | --- | --- | --- | --- |
 | `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyChatGPTAPI' -count=3` | 3 top-level probes / 5 leaf cases per repetition; all three pass, no skips | 3.194s | `runtime/p0-admin-api-chatgpt-focused-repeat.log` |
 | Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 45 top-level probes / 201 leaf cases per repetition; all three pass, no skips | 182.172s | `runtime/p0-h-chatgpt-combined-repeat.log` |
+
+### Ten KeyPlans presets, 2026-12-18
+
+The test-only candidate exercises every fixed-source preset marked
+`KeyPlans`. Each synthetic provider has a primary key assigned to its first
+plan region and a second key assigned to the next region. The public DTO
+identifies both keys only by their five-byte public KeyID fingerprints.
+
+Saving a proxy change for the second KeyID preserves the primary
+`Provider.KeyPlan`, the second key's `KeyAccount.Plan`, both key identities,
+and the sibling proxy. The target proxy changes only for the selected KeyID.
+The plan pairs observed in the fixed source are `zhipu api/coding`, `zai
+api/coding`, `stepfun plan/api`, `stepfun-cn plan/api`, `xiaomi
+plan-cn/plan-sgp`, `baidu-qianfan personal/team`, `tencent-cloud plan/cn`,
+`huaweicloud plan/api`, `volcengine coding/agent`, and `siliconflow cn/intl`.
+
+This qualification shows that the current handler keeps plan metadata already
+stored in the provider while applying a KeyID proxy edit. The public DTO does
+not provide a complete editor form for per-key plan metadata, so this is not
+evidence that a new provider can be reconstructed from the DTO alone.
+The fixtures use synthetic keys, a temporary HOME, the fixed source, and the
+offline-network guard. No vendor endpoint or model request is contacted.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3` | 1 top-level probe / 10 leaf cases per repetition; all three pass, no skips | 14.394s | `runtime/p0-admin-api-key-plans-focused-repeat.log` |
+| Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 46 top-level probes / 211 leaf cases per repetition; all three pass, no skips | 190.804s | `runtime/p0-h-key-plans-combined-repeat.log` |
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

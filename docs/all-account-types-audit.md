@@ -130,7 +130,7 @@
 - `provider.retiredBuiltins` 将其中 14 个标为由插件承接：`antigravity`、`commandcode-plan`、`cursor`、`devin`、`factory`、`grok`、`kiro`、`mimo-app`、`qoder`、`qoder-cn`、`workbuddy`、`workbuddy-ai`、`zcode` 和 `zed`。其余五个是 `claude`、`codex`、`copilot`、`chatgpt-api` 和 `gemini`。运行时是否由插件承接还会结合 mover 与 migration 状态判断。
 - `Accounts()` 从 Claude、Codex、Copilot、ChatGPT API、Gemini 和 Antigravity 的登录来源收集原生账号，再过滤插件承接的内置 ID，并合并插件账号。因此静态订阅 ID 列表、实际登录账号和当前可见 Provider 是不同范围。
 - 源码定义的迁移状态为 `moving`、`plugin`、`back`、`failed` 和 `removed`。它们描述单个内置类型的迁移记录状态；本次只检查固定源码定义，没有读取真实用户的迁移文件。
-- `PresetDef.KeyPlans` 标记了十个支持按 Key 选择计划或区域的预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine` 和 `siliconflow`。已有 Key 探针覆盖自定义供应商和 OpenRouter，没有逐项覆盖这些预设。
+- `PresetDef.KeyPlans` 标记了十个支持按 Key 选择计划或区域的预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine` 和 `siliconflow`。现已逐项覆盖这些预设的代理保存和计划元数据保留，仍未覆盖真实供应商接口或模型请求。
 - 现有合成原生账号探针覆盖 Codex、Claude、Gemini、Copilot 和 ChatGPT API。十个 Key 计划预设尚未逐项核验。未经专项探针，不扩大候选范围。
 
 共同条件是固定版本可核验，保存前能展示差异，原值与最近一次写入记录可跨重启核对。遇到未知结果，只允许重新读取并展示差异。已确认插件内使用跨进程写锁，[P0-H](../spikes/p0/write-lock/README.md) 已覆盖合成 Codex 账号。原版整表保存仍存在外部并发覆盖窗口。若要求绝不覆盖同时发生的外部编辑，当前写入路径无法满足。其余产品条件见[验收矩阵](acceptance-matrix.md)。
@@ -144,7 +144,7 @@
 - 日志位于忽略目录 `runtime/p0-admin-api-copilot-focused-repeat.log`、`runtime/p0-admin-api-copilot-full-repeat.log` 和 `runtime/p0-h-copilot-combined-repeat.log`。
 - 固定源码、合成 token、临时 HOME 和离线网络保护用于探针。没有登录 GitHub、运行 Copilot、发送 AI 请求或验证真实代理流量。这些结果不形成正式写入许可或支持名单。
 
-六平台工作流仅监听 `plugin/**`、`test/**` 和工作流定义。本轮只改 `spikes/` 与文档，推送不会触发该工作流，因此不沿用旧提交的 CI 结果。下一版逐项核验十个 `KeyPlans` 预设在 Key 身份、代理映射保存与变化后旧预览冲突方面的行为。
+六平台工作流仅监听 `plugin/**`、`test/**` 和工作流定义。本轮只改 `spikes/` 与文档，推送不会触发该工作流，因此不沿用旧提交的 CI 结果。十个 `KeyPlans` 预设的后续缺口是计划变化后的旧预览冲突和各自端点选择，仍按固定源码与合成数据边界核验。
 
 ### 2026-12-18 · ChatGPT API 多注册身份核验
 
@@ -157,3 +157,14 @@
 - 测试使用合成认证、临时 HOME、固定源码和离线网络保护。没有登录 ChatGPT、访问 OpenAI、发送模型请求或验证真实代理流量。结果仅说明固定源码与合成登录状态下的管理配置行为，不构成正式支持名单或真实账号写入许可。
 
 推送路径不触发六平台工作流，本版不沿用前一提交的 CI 结果。下一版逐项核验十个 `KeyPlans` 预设。
+
+### 2026-12-18 · 十个 KeyPlans 预设代理保存核验
+
+固定源码中标记 `KeyPlans` 的十个预设均通过合成管理探针。每个预设使用两个合成 Key，主 Key 绑定第一计划区域，第二 Key 绑定下一计划区域。公开 DTO 只提供五字节 KeyID 指纹，测试以这些指纹作为代理映射身份。
+
+- 对第二 KeyID 改绑代理后，主 `Provider.KeyPlan`、第二 Key 的 `KeyAccount.Plan`、两个 KeyID 和兄弟代理均保留，只有目标代理改变。
+- 固定源码观察到的计划对为 `zhipu api/coding`、`zai api/coding`、`stepfun plan/api`、`stepfun-cn plan/api`、`xiaomi plan-cn/plan-sgp`、`baidu-qianfan personal/team`、`tencent-cloud plan/cn`、`huaweicloud plan/api`、`volcengine coding/agent`、`siliconflow cn/intl`。
+- 定向探针 **1 个顶层 / 10 个叶用例**连续三轮通过，0 跳过，包内总运行 14.394 秒。含 P0-H 的联合回归 **46 / 211** 连续三轮通过，0 跳过，包内总运行 190.804 秒。日志为 `runtime/p0-admin-api-key-plans-focused-repeat.log` 和 `runtime/p0-h-key-plans-combined-repeat.log`。
+- 该探针只证明已有 Provider 中保存代理时计划元数据不会被当前处理器清除。公开 DTO 没有完整的每 Key 计划编辑字段，因此不能据此证明从 DTO 新建或重建计划型 Provider 是安全的。测试使用合成 Key、临时 HOME、固定源码和离线网络保护，未访问任何供应商或发送模型请求。
+
+下一步核验计划变化后旧预览的冲突处理，以及计划区域的端点选择逻辑。

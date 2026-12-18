@@ -486,3 +486,11 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - `git diff --check`、`bash -n` 和 `gofmt` 检查通过。测试仅使用合成认证、临时 HOME、固定源码和离线网络保护。没有登录 ChatGPT、访问 OpenAI、发送模型请求或验证真实代理流量。这不构成正式支持名单或真实账号写入许可。
 - 六平台工作流不监听本轮 `spikes/` 与文档路径，推送不会触发该 CI，因此未把此前提交的 CI 结果当成本版结果。
 - 下一项逐一核验固定源码标记的十个 `KeyPlans` 预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine`、`siliconflow`。
+
+### 2026-12-18 · P0-KeyPlans 十个预设代理保存核验
+
+- 新增仅在 test overlay 启用的 `KeyPlans` 探针，逐项覆盖 `zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine` 和 `siliconflow`。每项使用两个合成 Key，主 Key 和第二 Key 分别绑定不同计划区域。
+- 通过真实管理处理器改绑第二 Key 的代理，验证公开五字节 KeyID、主 `Provider.KeyPlan`、第二 Key 的 `KeyAccount.Plan`、目标代理和兄弟代理均按预期保留。现有 Provider 的计划元数据未被清除。
+- 定向测试 **1 个顶层 / 10 个叶用例**连续三轮通过，无跳过，包内总运行 14.394 秒。含 P0-H 的管理接口联合回归 **46 个顶层 / 211 个叶用例**连续三轮通过，无跳过，包内总运行 190.804 秒。日志为 `runtime/p0-admin-api-key-plans-focused-repeat.log` 和 `runtime/p0-h-key-plans-combined-repeat.log`。
+- `git diff --check`、`bash -n` 和 `gofmt` 检查通过。公开 DTO 未提供完整的每 Key 计划编辑字段，所以结果只证明已有计划型 Provider 的保存保留行为，不能扩大为 DTO 重建安全结论。未访问供应商、未发送模型请求、未验证真实流量。
+- 下一项核验计划变化后的旧预览冲突，以及十个预设各自计划区域的端点选择逻辑。

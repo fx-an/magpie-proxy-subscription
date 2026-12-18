@@ -790,6 +790,38 @@ offline-network guard. No vendor endpoint or model request is contacted.
 | `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3` | 2 top-level probes / 20 leaf cases per repetition; all three pass, no skips | 24.680s | `runtime/p0-admin-api-key-plans-focused-repeat.log` |
 | Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 47 top-level probes / 221 leaf cases per repetition; all three pass, no skips | 198.530s | `runtime/p0-h-key-plans-combined-repeat.log` |
 
+### Cross-version KeyPlans check, 2026-12-18
+
+The fixed qualification source is Magpie
+`d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`. A compatibility spot-check
+also ran against public upstream commit
+[`2cf5f35ef09add4d86eb5d5bdf613897b12688be`](https://github.com/yetone/magpie/commit/2cf5f35ef09add4d86eb5d5bdf613897b12688be),
+committed 2026-12-17 at 18:55 UTC. The ten presets retain their plan IDs
+and endpoint selection. Volcengine's Agent Plan adds
+`deepseek-v4.1-flash-1214` and its plan facts; the other nine presets have
+no plan-definition changes.
+
+The newer `Provider.Edited` timestamp advances after a user proxy edit. The
+cross-version comparator excludes only the serialized `edited` field and
+checks that the timestamp advances. Every other persisted field remains
+under exact comparison. The newer `AccountAdded` field stores account- or
+Key-specific extra models. The real save handler retains that field during a
+proxy edit. Each preset's synthetic second Key was given one extra model,
+then the probe verified that the saved state still lets only that Key serve
+it. The source also shows `ReplaceKey` migrating `AccountAdded` by KeyID,
+but this spot-check does not run that rotation path.
+
+These results remain synthetic configuration checks. They do not contact a
+vendor, authenticate a real account, send model requests, or prove live proxy
+traffic. They do not establish a support list or make DTO-based provider
+reconstruction safe.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `GOPROXY=off P0_MAGPIE_SOURCE=/private/tmp/magpie-upstream-compare bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 2 top-level probes / 20 leaf cases per repetition; all three pass, no skips | 35.488s | `runtime/p0-admin-api-key-plans-upstream-2cf5f35-repeat.log` |
+| `GOPROXY=off bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 2 top-level probes / 20 leaf cases per repetition; all three pass, no skips | 24.338s | `runtime/p0-admin-api-key-plans-fixed-d4ac6cb-repeat.log` |
+| `GOPROXY=off bash spikes/p0/write-lock/run.sh -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|KeyPlans|Plugin|Isolated|Copilot|ChatGPTAPI|Cycle|WriteLock)' -count=3 -timeout=6m` | 47 top-level probes / 221 leaf cases per repetition; all three pass, no skips | 199.935s | `runtime/p0-h-key-plans-cross-version-regression.log` |
+
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 
 This is another **bounded throwaway isolation probe**, not product code or a

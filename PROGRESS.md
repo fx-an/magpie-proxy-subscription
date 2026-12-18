@@ -494,3 +494,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 定向测试 **2 个顶层 / 20 个叶用例**连续三轮通过，无跳过，包内总运行 24.680 秒。含 P0-H 的管理接口联合回归 **47 个顶层 / 221 个叶用例**连续三轮通过，无跳过，包内总运行 198.530 秒。日志为 `runtime/p0-admin-api-key-plans-focused-repeat.log` 和 `runtime/p0-h-key-plans-combined-repeat.log`。
 - `git diff --check`、`bash -n` 和 `gofmt` 检查通过。公开 DTO 未提供完整的每 Key 计划编辑字段，所以结果只证明已有计划型 Provider 的保存保留行为，不能扩大为 DTO 重建安全结论。未访问供应商、未发送模型请求、未验证真实流量。
 - 已核验计划变化后的旧预览冲突和十个预设各自计划区域的端点选择。切回 Provider 当前主计划时，原版将该 Key 的 `Plan` 规范化为空，表示跟随 Provider 主计划。后续保留真实供应商行为和跨版本差异核对。
+
+### 2026-12-18 · P0-KeyPlans 上游版本兼容复核
+
+- 对照固定源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf` 与公开上游 `2cf5f35ef09add4d86eb5d5bdf613897b12688be`。十个 KeyPlans 预设的计划 ID 和端点选择一致。Volcengine Agent Plan 新增 `deepseek-v4.1-flash-1214` 及对应模型事实，其余九个预设没有计划配置变化。
+- 新版 Provider 增加用户编辑时间戳 `Edited`。合成代理编辑后该值按预期变化。探针只从全字段比较中排除 `edited`，并单独确认它已更新，其余持久化字段仍逐项精确比较。
+- 新版 `AccountAdded` 会影响账号和 Key 的模型可服务判断。代理保存处理器保留现有该字段。十个预设均通过第二 Key 独有合成模型的保存与归属核对，确认编辑代理没有清掉覆盖，也没有把模型开放给主 Key。
+- 固定版本与上游快照的 KeyPlans 定向测试分别连续三轮 **2 / 20** 通过，无跳过。固定版本含 P0-H 的管理接口联合回归连续三轮 **47 / 221** 通过，无跳过，运行 199.935 秒。日志位于 `runtime/p0-admin-api-key-plans-upstream-2cf5f35-repeat.log`、`runtime/p0-admin-api-key-plans-fixed-d4ac6cb-repeat.log` 和 `runtime/p0-h-key-plans-cross-version-regression.log`。
+- `git diff --check`、`bash -n`、`gofmt` 检查通过。上游 `ReplaceKey` 把 `AccountAdded` 按 KeyID 迁移目前只有源码依据，尚未有该字段的轮换运行时探针。没有访问真实供应商、账号或代理流量。
+- 下一批核验新增 `AccountAdded` 随 Key 轮换迁移时的模型归属和账号代理映射，再按固定版本与上游版本分别验证。

@@ -7,6 +7,7 @@ package gui
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -41,6 +42,31 @@ func p0ProxyKeyPlanSeed(t *testing.T, preset string) (provider.Provider, []byte,
 		provider.KeyID(keyA): "http://127.0.0.1:19701",
 		provider.KeyID(keyB): "http://127.0.0.1:19702",
 	}
+	// Newer Magpie versions persist accountAdded for per-Key model
+	// overrides. Inject it through JSON so this overlay still compiles
+	// against the older fixed fixture where the field does not exist.
+	if _, supported := reflect.TypeOf(synthetic).FieldByName("AccountAdded"); supported {
+		var fields map[string]json.RawMessage
+		encoded, err := json.Marshal(synthetic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(encoded, &fields); err != nil {
+			t.Fatal(err)
+		}
+		added, err := json.Marshal(map[string][]string{provider.KeyID(keyB): {"p0-key-plan-added-model"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields["accountAdded"] = added
+		encoded, err = json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(encoded, &synthetic); err != nil {
+			t.Fatal(err)
+		}
+	}
 	synthetic.Off = true
 	synthetic.Models, synthetic.NoModels = nil, false
 	synthetic.BestInFamily, synthetic.FreeOnly = false, false
@@ -50,6 +76,33 @@ func p0ProxyKeyPlanSeed(t *testing.T, preset string) (provider.Provider, []byte,
 	provider.ForgetAccounts()
 	return p0ProxyBindingStored(t, id), p0ProxyDTOReadRaw(t, id),
 		[]string{provider.KeyID(keyA), provider.KeyID(keyB)}, []string{first, second}
+}
+
+// Edited is an upstream sync-conflict timestamp added after the pinned
+// fixture. A proxy-only admin save in current upstream legitimately updates
+// it. Compare every other persisted field exactly, including secrets without
+// printing values, so the probe remains meaningful across both source versions.
+func p0ProxyKeyPlanEqual(t *testing.T, want, got provider.Provider) {
+	t.Helper()
+	var a, b map[string]json.RawMessage
+	if err := json.Unmarshal(p0ProxyBindingJSON(t, want), &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(p0ProxyBindingJSON(t, got), &b); err != nil {
+		t.Fatal(err)
+	}
+	delete(a, "edited")
+	delete(b, "edited")
+	for key, value := range a {
+		if !reflect.DeepEqual(value, b[key]) {
+			t.Errorf("persisted field %s changed unexpectedly", key)
+		}
+	}
+	for key := range b {
+		if _, ok := a[key]; !ok {
+			t.Errorf("persisted field %s unexpectedly appeared", key)
+		}
+	}
 }
 
 func TestP0ProxyKeyPlansPreservePlanIdentityAcrossProxySave(t *testing.T) {
@@ -78,7 +131,27 @@ func TestP0ProxyKeyPlansPreservePlanIdentityAcrossProxySave(t *testing.T) {
 					return after.Keys[0].Plan
 				}())
 			}
-			p0ProxyBindingEqual(t, before, after)
+			p0ProxyKeyPlanEqual(t, before, after)
+			if _, tracked := reflect.TypeOf(after).FieldByName("Edited"); tracked {
+				var beforeFields, afterFields map[string]json.RawMessage
+				if err := json.Unmarshal(p0ProxyBindingJSON(t, before), &beforeFields); err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(p0ProxyBindingJSON(t, after), &afterFields); err != nil {
+					t.Fatal(err)
+				}
+				if len(afterFields["edited"]) == 0 || reflect.DeepEqual(beforeFields["edited"], afterFields["edited"]) {
+					t.Fatalf("%s user-edit timestamp was not advanced after the proxy change", preset)
+				}
+			}
+			if _, supported := reflect.TypeOf(after).FieldByName("AccountAdded"); supported {
+				if !after.AccountServes(ids[1], "p0-key-plan-added-model") || after.AccountServes(ids[0], "p0-key-plan-added-model") {
+					t.Fatalf("%s per-Key added model was not retained for its owning Key alone", preset)
+				}
+				t.Logf("%s preserves the newer per-Key AccountAdded override", preset)
+			} else {
+				t.Logf("%s fixed source predates per-Key AccountAdded", preset)
+			}
 			if public.AccountProxies[ids[0]] != "http://127.0.0.1:19701" {
 				t.Fatalf("public DTO lost primary proxy for %s", preset)
 			}

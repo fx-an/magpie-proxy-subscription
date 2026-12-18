@@ -74,7 +74,7 @@
 | Codex 原生登录 | 保持现有独立候选与历史证据 | 发布版本兼容性、隐藏配置与全量公开 DTO 可逆性仍未闭环 |
 | Gemini 原生登录 | 固定源码离线探针已通过：唯一有效登录可保留旧代理绑定；重复身份、含失效登录的账号范围、显式模型选择均拒绝且零保存 | 只验证了本地合成账号和固定源码。仍需发布版本兼容性、完整 DTO 可逆性和真实产品认证流程证据；不构成正式写入支持名单 |
 | Copilot 原生登录 | 固定源码探针覆盖 GitHub/GHE 主机身份隔离、旧 GHE 名称与代理迁移、同名 GitHub 映射保留，以及过期预览和畸形主机身份拒绝 | 只验证本地合成登录和固定源码。仍需发布版本兼容性、真实产品认证流程和产品环境验证；没有访问 GitHub、启动 Copilot 或验证真实流量 |
-| ChatGPT API 原生登录 | 下一项隔离探针将核验同邮箱不同注册身份的公开名称、代理映射隔离和旧预览拒绝 | 当前没有 ChatGPT API 账号代理探针。需先确认公开身份与注册客户端之间的可见边界 |
+| ChatGPT API 原生登录 | 固定源码合成探针核验同邮箱不同注册身份的公开名称、代理映射隔离、旧预览拒绝及公开 DTO 不泄露注册 clientId | 仅固定源码与合成注册。仍需发布版兼容性、产品认证流程和实际流量证据，不构成正式写入支持名单 |
 | 独立 Key 供应商 | 固定源码离线探针已覆盖自定义供应商、OpenRouter 预设、停用、删除、轮换和换序；以公开 KeyID 定位，保留其他代理，过期预览拒绝 | 仅本地合成 Key 和固定源码。仍需发布版兼容性、完整 DTO 可逆性及真实产品认证流程证据；不构成正式写入支持名单 |
 | 插件 OAuth 和 API 登录 | 固定源码合成探针覆盖唯一登录身份、重复/缺失身份、槽位折叠、账号标识变化及代理解析 | 公共 `User` 不显示其来自 `accountId`、`metadata.email` 还是 `email`，无法证明回退字段长期稳定。第三方插件是否使用宿主代理仍需单独验收 |
 | 已隔离 Claude | 固定源码合成探针已覆盖两条独立有效登录各自绑定与恢复、网关首选顺序变化、Magpie `/login/switch` 拒绝，以及 Claude Code 文件保持 | 仍需发布版本兼容性、真实认证流程和产品环境验证。没有启用或关闭隔离模式，也没有验证真实 Claude Code 进程 |
@@ -130,8 +130,8 @@
 - `provider.retiredBuiltins` 将其中 14 个标为由插件承接：`antigravity`、`commandcode-plan`、`cursor`、`devin`、`factory`、`grok`、`kiro`、`mimo-app`、`qoder`、`qoder-cn`、`workbuddy`、`workbuddy-ai`、`zcode` 和 `zed`。其余五个是 `claude`、`codex`、`copilot`、`chatgpt-api` 和 `gemini`。运行时是否由插件承接还会结合 mover 与 migration 状态判断。
 - `Accounts()` 从 Claude、Codex、Copilot、ChatGPT API、Gemini 和 Antigravity 的登录来源收集原生账号，再过滤插件承接的内置 ID，并合并插件账号。因此静态订阅 ID 列表、实际登录账号和当前可见 Provider 是不同范围。
 - 源码定义的迁移状态为 `moving`、`plugin`、`back`、`failed` 和 `removed`。它们描述单个内置类型的迁移记录状态；本次只检查固定源码定义，没有读取真实用户的迁移文件。
-- `PresetDef.KeyPlans` 标记了十个支持按 Key 选择计划或区域的预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine` 和 `siliconflow`。现已逐项覆盖这些预设的代理保存和计划元数据保留，仍未覆盖真实供应商接口或模型请求。
-- 现有合成原生账号探针覆盖 Codex、Claude、Gemini、Copilot 和 ChatGPT API。十个 Key 计划预设尚未逐项核验。未经专项探针，不扩大候选范围。
+- `PresetDef.KeyPlans` 标记了十个支持按 Key 选择计划或区域的预设：`zhipu`、`zai`、`stepfun`、`stepfun-cn`、`xiaomi`、`baidu-qianfan`、`tencent-cloud`、`huaweicloud`、`volcengine` 和 `siliconflow`。代理保存、计划元数据保留、计划变化后的旧预览冲突、端点选择和 Key 轮换均有逐项合成探针；仍未覆盖真实供应商接口或模型请求。
+- 现有合成原生账号探针覆盖 Codex、Claude、Gemini、Copilot 和 ChatGPT API。十个 Key 计划预设也已有固定版本及一个公开上游快照的专项探针。未经专项探针，不扩大候选范围。
 
 共同条件是固定版本可核验，保存前能展示差异，原值与最近一次写入记录可跨重启核对。遇到未知结果，只允许重新读取并展示差异。已确认插件内使用跨进程写锁，[P0-H](../spikes/p0/write-lock/README.md) 已覆盖合成 Codex 账号。原版整表保存仍存在外部并发覆盖窗口。若要求绝不覆盖同时发生的外部编辑，当前写入路径无法满足。其余产品条件见[验收矩阵](acceptance-matrix.md)。
 
@@ -144,7 +144,7 @@
 - 日志位于忽略目录 `runtime/p0-admin-api-copilot-focused-repeat.log`、`runtime/p0-admin-api-copilot-full-repeat.log` 和 `runtime/p0-h-copilot-combined-repeat.log`。
 - 固定源码、合成 token、临时 HOME 和离线网络保护用于探针。没有登录 GitHub、运行 Copilot、发送 AI 请求或验证真实代理流量。这些结果不形成正式写入许可或支持名单。
 
-六平台工作流仅监听 `plugin/**`、`test/**` 和工作流定义。本轮只改 `spikes/` 与文档，推送不会触发该工作流，因此不沿用旧提交的 CI 结果。十个 `KeyPlans` 预设的后续缺口是计划变化后的旧预览冲突和各自端点选择，仍按固定源码与合成数据边界核验。
+六平台工作流仅监听 `plugin/**`、`test/**` 和工作流定义。本轮只改 `spikes/` 与文档，推送不会触发该工作流，因此不沿用旧提交的 CI 结果。十个 `KeyPlans` 预设的计划变化后的旧预览冲突和各自端点选择已按固定源码与合成数据边界核验。
 
 ### 2026-12-18 · ChatGPT API 多注册身份核验
 
@@ -156,7 +156,7 @@
 - ChatGPT API 定向探针 **3 个顶层 / 5 个叶用例**连续三轮通过，0 跳过，包内总运行 3.194 秒。包含 P0-H 写锁的管理接口联合回归 **45 / 201** 连续三轮通过，0 跳过，包内总运行 182.172 秒。日志为 `runtime/p0-admin-api-chatgpt-focused-repeat.log` 和 `runtime/p0-h-chatgpt-combined-repeat.log`。
 - 测试使用合成认证、临时 HOME、固定源码和离线网络保护。没有登录 ChatGPT、访问 OpenAI、发送模型请求或验证真实代理流量。结果仅说明固定源码与合成登录状态下的管理配置行为，不构成正式支持名单或真实账号写入许可。
 
-推送路径不触发六平台工作流，本版不沿用前一提交的 CI 结果。下一版逐项核验十个 `KeyPlans` 预设。
+推送路径不触发六平台工作流，本版不沿用前一提交的 CI 结果。之后已逐项核验十个 `KeyPlans` 预设。
 
 ### 2026-12-18 · 十个 KeyPlans 预设代理保存核验
 
@@ -176,6 +176,16 @@
 - 新版 Provider 增加 `Edited` 用户编辑时间戳。目标代理变化后时间戳随用户修改前进，这是预期的上游同步元数据变化。兼容探针单独核对该变化，并对除 `edited` 外的全部持久化字段继续逐字段比较。
 - 新版 Provider 增加 `AccountAdded`，用于记录仅属于某账号或 Key 的额外模型。代理保存处理器会从已存 Provider 保留此字段。探针给第二个合成 Key 注入独有模型，保存代理后确认该模型仍只由对应 Key 提供。
 - 固定版本和上游提交上的十预设定向探针分别连续三轮通过，各 **2 个顶层 / 20 个叶用例**，0 跳过。含 P0-H 写锁的固定版本管理接口联合回归 **47 / 221** 连续三轮通过，0 跳过。日志见 admin-api README 与本机忽略目录 `runtime/`。
-- 上游 `ReplaceKey` 代码也把 `AccountAdded` 按 KeyID 迁移。此处仅完成源码核对，尚未对该新增字段的轮换迁移执行运行时探针。所有数据仍为合成值，未接触供应商、真实账号或实际代理流量。
+- 上游 `ReplaceKey` 将 `AccountAdded` 按 KeyID 迁移。新增正式 `/keys/replace` 运行时探针后，固定版本和上游快照均验证了十个预设的轮换、计划与代理映射行为。固定版本早于 `AccountAdded` 字段，仅新版上游能验证该新增模型归属迁移。所有数据仍为合成值，未接触供应商、真实账号或实际代理流量。
 
-这次兼容核对不改变产品支持范围，也不证明公开 DTO 能无损重建含每 Key 模型覆盖的 Provider。下一批补测新增 `AccountAdded` 在 Key 轮换后的模型归属和代理映射迁移。
+这次兼容核对不改变产品支持范围，也不证明公开 DTO 能无损重建含每 Key 模型覆盖的 Provider。轮换和代理映射的合成运行时核验见下节。
+
+### 2026-12-18 · KeyPlans 轮换跨版本核验
+
+通过正式 `/keys/replace` 处理器，给每个 KeyPlans 预设的第二个合成 Key 换值。固定源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf` 和上游快照 `2cf5f35ef09add4d86eb5d5bdf613897b12688be` 均保留了第二 Key 的计划、主 Key 计划和兄弟 Key 代理，只把目标代理从旧 KeyID 移到新 KeyID。
+
+- 新版上游另外将第二 Key 的合成 `AccountAdded` 模型随 KeyID 移至新 Key，旧 KeyID 与主 Key 均不再提供该模型，并在持久化 JSON 中核对了映射。
+- 固定源码与上游快照的 KeyPlans 定向回归分别为 **3 个顶层探针 / 30 个叶用例**，各连续三轮通过、0 跳过。含 P0-H 的固定源码联合回归为 **48 / 231**，连续三轮通过、0 跳过。
+- 日志保存在忽略目录 `runtime/p0-admin-api-key-plans-rotation-fixed-d4ac6cb-repeat-current.log`、`runtime/p0-admin-api-key-plans-rotation-upstream-2cf5f35-repeat-current.log` 和 `runtime/p0-h-key-plans-rotation-regression-current.log`。
+
+此探针只验证固定源码和公开上游快照中的合成 Key 与配置迁移，不访问供应商、真实账号或代理流量，不形成正式支持名单或发布版兼容结论。

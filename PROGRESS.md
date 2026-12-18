@@ -502,4 +502,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 新版 `AccountAdded` 会影响账号和 Key 的模型可服务判断。代理保存处理器保留现有该字段。十个预设均通过第二 Key 独有合成模型的保存与归属核对，确认编辑代理没有清掉覆盖，也没有把模型开放给主 Key。
 - 固定版本与上游快照的 KeyPlans 定向测试分别连续三轮 **2 / 20** 通过，无跳过。固定版本含 P0-H 的管理接口联合回归连续三轮 **47 / 221** 通过，无跳过，运行 199.935 秒。日志位于 `runtime/p0-admin-api-key-plans-upstream-2cf5f35-repeat.log`、`runtime/p0-admin-api-key-plans-fixed-d4ac6cb-repeat.log` 和 `runtime/p0-h-key-plans-cross-version-regression.log`。
 - `git diff --check`、`bash -n`、`gofmt` 检查通过。上游 `ReplaceKey` 把 `AccountAdded` 按 KeyID 迁移目前只有源码依据，尚未有该字段的轮换运行时探针。没有访问真实供应商、账号或代理流量。
-- 下一批核验新增 `AccountAdded` 随 Key 轮换迁移时的模型归属和账号代理映射，再按固定版本与上游版本分别验证。
+- 下一批已补测 `AccountAdded` 随 Key 轮换迁移时的模型归属和账号代理映射，并在固定版本与上游快照分别复跑。
+
+### 2026-12-18 · P0-KeyPlans Key 轮换跨版本核验
+
+- 新增仅用于 test overlay 的轮换探针，通过正式 `/keys/replace` 处理器逐项测试十个 KeyPlans 预设。使用合成 Key，把第二 Key 换成新值，再核对 Key 计划、主 Key 状态及目标与兄弟代理映射。
+- 固定源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf` 和上游快照 `2cf5f35ef09add4d86eb5d5bdf613897b12688be` 均将目标代理从旧 KeyID 迁移到新 KeyID，保留其计划和主 Key 代理。新版的 `AccountAdded` 合成模型只随目标 Key 迁移，旧 KeyID 与主 Key 均不再提供该模型。固定版本早于该字段，因此不据此宣称旧版支持此项行为。
+- 两个源码版本的 KeyPlans 定向选择各为 **3 个顶层探针 / 30 个叶用例**，连续三轮通过、0 跳过。含 P0-H 的管理接口联合回归为 **48 / 231**，连续三轮通过、0 跳过，运行 205.894 秒。日志位于 `runtime/p0-admin-api-key-plans-rotation-fixed-d4ac6cb-repeat-current.log`、`runtime/p0-admin-api-key-plans-rotation-upstream-2cf5f35-repeat-current.log` 和 `runtime/p0-h-key-plans-rotation-regression-current.log`。
+- 新增探针将与网关额度通知无关的本机回调设为空操作。测试只使用固定源码、上游快照、合成 Key 和离线网络保护，没有访问供应商、真实账号或代理流量。
+- 此批只完成合成管理状态的源码兼容核验，不改变产品账号支持范围，也不构成公开发布或真实账号写入许可。该批只涉及 `spikes/` 与文档，不在六平台工作流监听路径内，因此推送后不会触发该 CI。

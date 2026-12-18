@@ -160,6 +160,58 @@ func TestP0ProxyKeyPlansPreservePlanIdentityAcrossProxySave(t *testing.T) {
 	}
 }
 
+func TestP0ProxyKeyPlansAccountAddedFollowsKeyRotation(t *testing.T) {
+	p0ProxyBindingSetup(t)
+	// This probe is about saved KeyID state, not gateway quota-rest
+	// notification. Keep the unrelated local HTTP callback inert.
+	oldLiftRests := liftRests
+	liftRests = func([]string) {}
+	t.Cleanup(func() { liftRests = oldLiftRests })
+	for _, preset := range p0ProxyKeyPlanPresets {
+		t.Run(preset, func(t *testing.T) {
+			before, _, ids, plans := p0ProxyKeyPlanSeed(t, preset)
+			rotated := "p0-" + preset + "-rotated-key-0123456789abcdef"
+			w := adminDo(t, http.MethodPost, "/keys/replace", string(p0ProxyBindingJSON(t, map[string]string{
+				"id": before.ID, "ref": ids[1], "key": rotated,
+			})))
+			if w.Code != http.StatusOK {
+				t.Fatalf("rotate %s secondary Key status %d", preset, w.Code)
+			}
+			newID := provider.KeyID(rotated)
+			after := p0ProxyBindingStored(t, before.ID)
+			if len(after.Keys) != 1 || after.Keys[0].Key != rotated || after.Keys[0].Plan != plans[1] ||
+				after.KeyPlan != plans[0] {
+				t.Fatalf("%s rotation changed Key order or plan metadata", preset)
+			}
+			if after.AccountProxies[newID] != before.AccountProxies[ids[1]] ||
+				after.AccountProxies[ids[0]] != before.AccountProxies[ids[0]] {
+				t.Fatalf("%s rotation did not move only the target Key proxy", preset)
+			}
+			if _, ok := after.AccountProxies[ids[1]]; ok {
+				t.Fatalf("%s rotation retained proxy under the old KeyID", preset)
+			}
+			if _, supported := reflect.TypeOf(after).FieldByName("AccountAdded"); supported {
+				if !after.AccountServes(newID, "p0-key-plan-added-model") ||
+					after.AccountServes(ids[1], "p0-key-plan-added-model") ||
+					after.AccountServes(ids[0], "p0-key-plan-added-model") {
+					t.Fatalf("%s rotation did not move the extra model to the new KeyID alone", preset)
+				}
+				var stored struct {
+					AccountAdded map[string][]string `json:"accountAdded"`
+				}
+				if err := json.Unmarshal(p0ProxyBindingJSON(t, after), &stored); err != nil {
+					t.Fatal(err)
+				}
+				if len(stored.AccountAdded) != 1 ||
+					!reflect.DeepEqual(stored.AccountAdded[newID], []string{"p0-key-plan-added-model"}) {
+					t.Fatalf("%s persisted extra-model map did not follow KeyID rotation", preset)
+				}
+			}
+			t.Logf("%s rotated KeyID %s to %s with its stored proxy and plan", preset, ids[1], newID)
+		})
+	}
+}
+
 func TestP0ProxyKeyPlansPreviewConflictAndEndpointSelection(t *testing.T) {
 	p0ProxyBindingSetup(t)
 	for _, preset := range p0ProxyKeyPlanPresets {

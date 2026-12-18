@@ -787,8 +787,8 @@ offline-network guard. No vendor endpoint or model request is contacted.
 
 | Selection | Result | Package runtime | Local evidence |
 | --- | --- | --- | --- |
-| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3` | 2 top-level probes / 20 leaf cases per repetition; all three pass, no skips | 24.680s | `runtime/p0-admin-api-key-plans-focused-repeat.log` |
-| Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 47 top-level probes / 221 leaf cases per repetition; all three pass, no skips | 198.530s | `runtime/p0-h-key-plans-combined-repeat.log` |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3` | 3 top-level probes / 30 leaf cases per repetition; all three pass, no skips | 32.980s | `runtime/p0-admin-api-key-plans-rotation-fixed-d4ac6cb-repeat-current.log` |
+| Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 48 top-level probes / 231 leaf cases per repetition; all three pass, no skips | 205.894s | `runtime/p0-h-key-plans-rotation-regression-current.log` |
 
 ### Cross-version KeyPlans check, 2026-12-18
 
@@ -808,8 +808,9 @@ under exact comparison. The newer `AccountAdded` field stores account- or
 Key-specific extra models. The real save handler retains that field during a
 proxy edit. Each preset's synthetic second Key was given one extra model,
 then the probe verified that the saved state still lets only that Key serve
-it. The source also shows `ReplaceKey` migrating `AccountAdded` by KeyID,
-but this spot-check does not run that rotation path.
+it. The source also shows `ReplaceKey` migrating `AccountAdded` by KeyID, and
+a separate runtime probe now exercises the replacement path through the real
+`/keys/replace` handler across all ten presets.
 
 These results remain synthetic configuration checks. They do not contact a
 vendor, authenticate a real account, send model requests, or prove live proxy
@@ -818,9 +819,27 @@ reconstruction safe.
 
 | Selection | Result | Package runtime | Local evidence |
 | --- | --- | --- | --- |
-| `GOPROXY=off P0_MAGPIE_SOURCE=/private/tmp/magpie-upstream-compare bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 2 top-level probes / 20 leaf cases per repetition; all three pass, no skips | 35.488s | `runtime/p0-admin-api-key-plans-upstream-2cf5f35-repeat.log` |
-| `GOPROXY=off bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 2 top-level probes / 20 leaf cases per repetition; all three pass, no skips | 24.338s | `runtime/p0-admin-api-key-plans-fixed-d4ac6cb-repeat.log` |
-| `GOPROXY=off bash spikes/p0/write-lock/run.sh -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|KeyPlans|Plugin|Isolated|Copilot|ChatGPTAPI|Cycle|WriteLock)' -count=3 -timeout=6m` | 47 top-level probes / 221 leaf cases per repetition; all three pass, no skips | 199.935s | `runtime/p0-h-key-plans-cross-version-regression.log` |
+| `GOPROXY=off P0_MAGPIE_SOURCE=/private/tmp/magpie-upstream-compare bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 3 top-level probes / 30 leaf cases per repetition; all three pass, no skips | 45.559s | `runtime/p0-admin-api-key-plans-rotation-upstream-2cf5f35-repeat-current.log` |
+| `GOPROXY=off bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyKeyPlans' -count=3 -timeout=3m` | 3 top-level probes / 30 leaf cases per repetition; all three pass, no skips | 32.980s | `runtime/p0-admin-api-key-plans-rotation-fixed-d4ac6cb-repeat-current.log` |
+| `GOPROXY=off bash spikes/p0/write-lock/run.sh -run '^TestP0Proxy(Binding|DTO|Guard|Scope|Gemini|Key|KeyPlans|Plugin|Isolated|Copilot|ChatGPTAPI|Cycle|WriteLock)' -count=3 -timeout=6m` | 48 top-level probes / 231 leaf cases per repetition; all three pass, no skips | 205.894s | `runtime/p0-h-key-plans-rotation-regression-current.log` |
+
+### Key rotation runtime check, 2026-12-18
+
+`TestP0ProxyKeyPlansAccountAddedFollowsKeyRotation` submits a synthetic
+secondary Key replacement to the real `/keys/replace` handler for each
+KeyPlans preset. Both the fixed source and the newer upstream preserve the
+target Key's plan and proxy, preserve the primary Key's plan and proxy, and
+remove the old KeyID mapping. On the newer upstream, the probe additionally
+verifies that the target Key's `AccountAdded` model moves to the new KeyID
+alone and persists under that ID. The fixed source predates `AccountAdded`,
+so it can verify the proxy and plan migration only.
+
+The fixed-source and upstream focused selections each contain 3 top-level
+probes / 30 leaf cases per repetition. Each passed three consecutive
+repetitions with no skips. The combined P0-H selection passed 48 top-level
+probes / 231 leaf cases per repetition three times with no skips. The tests
+use synthetic credentials and offline network protection. They do not contact
+providers, authenticate real accounts, or send model requests.
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

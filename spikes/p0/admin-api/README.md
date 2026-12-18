@@ -1,11 +1,12 @@
 # P0: real admin-handler account-proxy save semantics
 
-**Current selection: 35 top-level probes and 181 leaf cases against the complete fixed-commit fixture.**
+**Current selection: 40 top-level probes and 186 leaf cases against the complete fixed-commit fixture.**
 P0-G adds four top-level probes and 23 leaf cases to A–E. The Gemini-specific
 qualification adds one top-level probe and four leaf cases. The independent
 KeyID and plugin-login qualifications each add one top-level probe and eight
 leaf cases. The isolated-Claude dual-login qualification adds one top-level
-probe and one leaf case. See the
+probe and one leaf case. Copilot adds five top-level probes and five leaf
+cases. See the
 [account matrix](../../../docs/all-account-types-audit.md) for scope and limitations.
 The P0-D and P0-E sections record their separate scoped policies and execution evidence;
 the earlier P0-C results and conservative predicate retain their historical meaning.
@@ -702,6 +703,37 @@ list. Arbitrary plugin network code may also ignore the host's proxy choice.
 | --- | --- | --- | --- |
 | `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyPlugin'` | 1 top-level probe / 8 leaf cases PASS | 4.806s | `runtime/p0-admin-api-plugin-focused.log` |
 | `bash spikes/p0/admin-api/run.sh -count=3 -timeout=6m` | 34 top-level probes / 180 leaf cases per repetition, all three pass, no skips | 152.591s | `runtime/p0-admin-api-plugin-full-repeat.log` |
+
+### Copilot host-scoped identities and legacy rename, 2026-12-18
+
+The test-only candidate admits only the built-in `copilot` account. It reads
+the fixed source's public login names and requires host-qualified enterprise
+identities to use the documented `<login>@<name>.ghe.com` shape. GitHub's
+`mona`, `mona@a.ghe.com` and `mona@b.ghe.com` remain distinct proxy-map keys.
+Malformed host identities are refused, while a mixed-case login with a
+canonical lowercase host remains acceptable.
+
+Synthetic provider state covers the upstream lazy rename of a legacy GHE
+login saved as `mona`. Listing it changes the public name to
+`mona@a.ghe.com`, keeps its stable login ID, and moves its proxy setting.
+Sibling settings and canonical orphan entries remain unchanged. When a
+GitHub login also uses `mona`, the old unqualified mapping stays with that
+GitHub identity and is not transferred to the GHE login. A fresh GHE binding
+can then be saved independently. Removing the GHE login makes its reviewed
+preview stale, and the candidate dispatches no save.
+
+The handler tests compare all persisted provider fields and verify each
+synthetic login resolves to its own proxy. Synthetic tokens, temporary HOME,
+the fixed source and the upstream offline-network guard are used. The probe
+does not access GitHub or a GitHub Enterprise host, launch Copilot, send an
+AI request, or verify real proxy traffic. It does not establish a product
+write approval or a supported-account list.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| `bash spikes/p0/admin-api/run.sh -run '^TestP0ProxyCopilot' -count=3` | 5 top-level probes / 5 leaf cases per repetition; all three pass, no skips | 5.455s | `runtime/p0-admin-api-copilot-focused-repeat.log` |
+| Complete admin-api selection with `-count=3 -timeout=6m` | 40 top-level probes / 186 leaf cases per repetition; all three pass, no skips | 159.803s | `runtime/p0-admin-api-copilot-full-repeat.log` |
+| Admin-api selection plus P0-H with `-count=3 -timeout=6m` | 42 top-level probes / 196 leaf cases per repetition; all three pass, no skips | 173.957s | `runtime/p0-h-copilot-combined-repeat.log` |
 
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 

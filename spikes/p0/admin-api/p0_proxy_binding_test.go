@@ -41,6 +41,10 @@ var p0ProxyBindingSecrets = []string{
 	"sk-p0-canary-preset-disabled-0123456789abcdef",
 	"p0-canary-claude-access-c-0123456789abcdef",
 	"p0-canary-claude-refresh-c-0123456789abcdef",
+	"p0-canary-copilot-github-0123456789abcdef",
+	"p0-canary-copilot-ghe-a-0123456789abcdef",
+	"p0-canary-copilot-ghe-b-0123456789abcdef",
+	"p0-canary-copilot-sibling-0123456789abcdef",
 }
 
 func p0ProxyBindingJSON(t *testing.T, v any) []byte {

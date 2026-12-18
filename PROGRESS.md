@@ -466,3 +466,13 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 静态内置订阅 ID 共 19 个，其中 14 个列入退役并由插件承接。它们不是当前用户的实际登录账号数。迁移状态定义为 `moving`、`plugin`、`back`、`failed`、`removed`。
 - 识别十个 Key 计划预设。现有 Key 探针尚未逐项覆盖。原生账号矩阵还缺 Copilot 和 ChatGPT API。
 - 本版只更新盘点文档，没有改产品代码或扩大账号准入范围。下一版优先开展 Copilot 主机身份区分及旧映射迁移的合成离线探针。
+
+### 2026-12-18 · P0-Copilot 主机身份与旧映射迁移
+
+- 基于固定源码 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，新增只存在于 test overlay 的 Copilot 候选。GitHub `mona` 与不同 GitHub Enterprise 主机上的 `mona@a.ghe.com`、`mona@b.ghe.com` 使用分离的公开身份和代理映射。
+- 通过正式管理处理器及公开 GET 验证旧 GHE 登录从未限定主机的 `mona` 迁至主机限定名称。稳定登录 ID 保留，目标旧代理随账号迁移，兄弟账号与规范孤儿映射保留。同名 GitHub 登录存在时，旧映射继续属于 GitHub 身份，GHE 账号可单独绑定。
+- 账号移除后旧预览零保存冲突。畸形主机名和空登录名拒绝，合法大小写登录名加规范小写主机接受。
+- Copilot 定向探针 **5 个顶层 / 5 个叶用例**连续三轮通过，0 跳过，包运行 5.455 秒。完整 admin-api **40 / 186**、纳入 P0-H 的联合选择 **42 / 196** 均同进程连续三轮通过，0 跳过。包运行分别为 159.803 秒和 173.957 秒。
+- 日志保存在忽略目录 `runtime/p0-admin-api-copilot-focused-repeat.log`、`runtime/p0-admin-api-copilot-full-repeat.log` 与 `runtime/p0-h-copilot-combined-repeat.log`。`git diff --check`、`bash -n` 与 `gofmt` 检查通过。
+- 测试使用合成 token、临时 HOME、固定源码和上游离线网络保护。没有访问 GitHub/GHE、运行 Copilot、发送 AI 请求或验证真实代理流量。六平台工作流的路径过滤不包含本轮 `spikes/` 与文档改动，推送不会触发该 CI，本轮证据不沿用旧提交的结果。
+- 下一项核验 ChatGPT API 同一邮箱的多注册客户端身份，关注公开名称、代理映射隔离以及旧预览处理。仍按固定源码与合成数据边界执行。

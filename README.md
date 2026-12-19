@@ -65,4 +65,4 @@ The original code and documentation in this project are licensed under the [MIT 
 
 本地分发校验：`.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。结果标记为 `development-validation-only`，不上传、不发布，也不包含 Mihomo 二进制。
 
-Management API 适配器已加入严格的公开 DTO 只读观察、最小字段保存、冲突拒写，以及写入异常后的只读读回。它还没有接入页面和加密绑定记录。真实 Codex 测试账号的临时代理映射已通过正式 API 写入并恢复为继承，临时密钥已删除。Magpie 对该次保存返回错误但实际留下了目标映射，适配器现已增加相应恢复检查。真实错误原因仍待隔离复现，项目目前仍不能正式发布。
+Management API 适配器已连接加密绑定记录，具备预览确认、先持久化意图、完整读回、原代理恢复和未知结果只读核对。合成后台生命周期测试通过，官方应用的隔离 Web 保存与恢复也通过，但此前真实环境保存错误的原因仍未知。页面、管理凭据配置和完整真实端到端流程尚未完成，项目目前仍不能正式发布。

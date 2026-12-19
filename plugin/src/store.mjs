@@ -363,6 +363,15 @@ export function openStore(directory, key, existing = false) {
           /[\u0000-\u001f\u007f]/.test(expectedScope))
         return bindingOutcome('unknown', 'EXPECTED_SCOPE_UNKNOWN', row.generation);
 
+      // Magpie saves an entire account proxy map. Elect at most one pending
+      // writer for this provider in the same profile, across SQLite handles.
+      // An unresolved earlier result must be read back before another account
+      // can submit a map based on an older provider snapshot.
+      for (const peer of db.query(`SELECT id FROM account_bindings
+          WHERE id<>? AND pending_exit_id IS NOT NULL`).all(id)) {
+        if (binding(peer.id).provider === row.provider)
+          return bindingOutcome('unknown', 'PROVIDER_OPERATION_UNRESOLVED', row.generation);
+      }
       const pending = {
         operation,
         operationId: randomUUID(),

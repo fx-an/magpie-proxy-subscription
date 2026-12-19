@@ -198,7 +198,7 @@ function publicScope(provider) {
   return scopeHash(copy);
 }
 
-function proxyPlan(observation, proxy) {
+function proxyPlan(observation, proxy, restoring = false) {
   if (!observation?.raw || observation.identity?.state !== 'unique')
     throw error('ADMIN_IDENTITY_UNKNOWN');
   let value;
@@ -206,13 +206,28 @@ function proxyPlan(observation, proxy) {
   else if (proxy?.kind === 'proxy' && Object.keys(proxy).sort().join(',') === 'kind,value' &&
       typeof proxy.value === 'string') {
     const match = /^http:\/\/magpie:[A-Za-z0-9_-]{43}@127\.0\.0\.1:([1-9][0-9]{3,4})$/.exec(proxy.value);
-    if (!match || Number(match[1]) < 1024 || Number(match[1]) > 65535)
+    if (!restoring && (!match || Number(match[1]) < 1024 || Number(match[1]) > 65535))
+      throw error('ADMIN_UNSUPPORTED_DTO');
+    if (restoring && (!proxy.value || Buffer.byteLength(proxy.value) > 4096 ||
+        /[\u0000-\u0020\u007f]/.test(proxy.value)))
       throw error('ADMIN_UNSUPPORTED_DTO');
     value = proxy.value;
   } else throw error('ADMIN_UNSUPPORTED_DTO');
   const form = formFor(observation.raw, observation.identityKey, value);
   return { form, expectedScope: publicScope({ ...observation.raw, ...form }),
     expectedValue: value === null ? { kind: 'inherit' } : { kind: 'proxy', value } };
+}
+
+function originalForRestore(observation, binding) {
+  if (!binding || binding.provider !== observation?.provider ||
+      binding.identityKind !== observation.identityKind || binding.identityKey !== observation.identityKey ||
+      binding.reviewedScope !== observation.currentScope ||
+      !same(binding.acceptedValue, observation.currentValue) ||
+      !(same(binding.managedValue, observation.currentValue) &&
+        same(binding.lastAppliedValue, observation.currentValue) ||
+        binding.phase === 'restored' && same(binding.originalValue, observation.currentValue)))
+    throw error('ADMIN_READBACK_CONFLICT');
+  return binding.originalValue;
 }
 
 export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fetcher } = {}) {
@@ -228,6 +243,15 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
       const { expectedScope, expectedValue } = proxyPlan(observation, proxy);
       return Object.freeze({ expectedScope, expectedValue: Object.freeze(expectedValue) });
     },
+    previewRestore(observation, binding) {
+      const { expectedScope, expectedValue } = proxyPlan(
+        observation, originalForRestore(observation, binding), true);
+      return Object.freeze({ expectedScope, expectedValue: Object.freeze(expectedValue) });
+    },
+    async saveRestore(observation, binding, signal) {
+      const proxy = originalForRestore(observation, binding);
+      return saveProxy(this, observation, proxy, signal, true);
+    },
     async observe(email, signal) {
       const raw = await call('providers', { signal });
       const located = locateProvider(raw, email);
@@ -239,33 +263,36 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
       });
     },
     async saveProxy(observation, proxy, signal) {
-      if (!observation?.raw || observation.identity?.state !== 'unique') throw error('ADMIN_IDENTITY_UNKNOWN');
-      const target = observation.identityRawKey || observation.identityKey;
-      const latest = await this.observe(observation.identityKey, signal);
-      if (latest.currentScope !== observation.currentScope || !same(latest.currentValue, observation.currentValue))
-        throw error('ADMIN_READBACK_CONFLICT');
-      const { form, expectedScope, expectedValue } = proxyPlan(latest, proxy);
-      let writeFailure;
-      try {
-        const result = await call('provider/save', { method: 'POST', body: form, signal });
-        if (result?.error) writeFailure = error('ADMIN_SAVE_REJECTED');
-      } catch (failure) {
-        writeFailure = ERROR_CODES.has(failure?.code) ? failure : error('ADMIN_SAVE_REJECTED');
-      }
-      // Magpie may persist the provider and then return an error from later
-      // work in the same request. A failed or lost response therefore needs
-      // a fresh read before the caller can resolve its durable intent.
-      let after;
-      try { after = await this.observe(target, signal); }
-      catch { throw writeFailure ?? error('ADMIN_UNAVAILABLE'); }
-      if (after.currentScope !== expectedScope || !same(after.currentValue, expectedValue)) {
-        if (writeFailure && after.currentScope === observation.currentScope &&
-            same(after.currentValue, observation.currentValue)) throw writeFailure;
-        throw error('ADMIN_READBACK_CONFLICT');
-      }
-      return Object.freeze({ ...after, expectedScope, expectedValue });
+      return saveProxy(this, observation, proxy, signal, false);
     },
   });
+  async function saveProxy(admin, observation, proxy, signal, restoring) {
+    if (!observation?.raw || observation.identity?.state !== 'unique') throw error('ADMIN_IDENTITY_UNKNOWN');
+    const target = observation.identityRawKey || observation.identityKey;
+    const latest = await admin.observe(observation.identityKey, signal);
+    if (latest.currentScope !== observation.currentScope || !same(latest.currentValue, observation.currentValue))
+      throw error('ADMIN_READBACK_CONFLICT');
+    const { form, expectedScope, expectedValue } = proxyPlan(latest, proxy, restoring);
+    let writeFailure;
+    try {
+      const result = await call('provider/save', { method: 'POST', body: form, signal });
+      if (result?.error) writeFailure = error('ADMIN_SAVE_REJECTED');
+    } catch (failure) {
+      writeFailure = ERROR_CODES.has(failure?.code) ? failure : error('ADMIN_SAVE_REJECTED');
+    }
+    // Magpie may persist the provider and then return an error from later
+    // work in the same request. A failed or lost response therefore needs
+    // a fresh read before the caller can resolve its durable intent.
+    let after;
+    try { after = await admin.observe(target, signal); }
+    catch { throw writeFailure ?? error('ADMIN_UNAVAILABLE'); }
+    if (after.currentScope !== expectedScope || !same(after.currentValue, expectedValue)) {
+      if (writeFailure && after.currentScope === observation.currentScope &&
+          same(after.currentValue, observation.currentValue)) throw writeFailure;
+      throw error('ADMIN_READBACK_CONFLICT');
+    }
+    return Object.freeze({ ...after, expectedScope, expectedValue });
+  }
 }
 
 export { ERROR_CODES };

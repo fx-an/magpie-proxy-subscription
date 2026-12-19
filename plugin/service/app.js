@@ -260,6 +260,7 @@
     let data;
     const current = token;
     writing = true;
+    status.textContent = '正在准备操作。';
     updateControls();
     try { data = await commandData(action); }
     catch (error) { status.textContent = error.message; writing = false; updateControls(); return; }

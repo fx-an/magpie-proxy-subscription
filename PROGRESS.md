@@ -746,3 +746,14 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - [页面管理说明](docs/page-management.md)补充运行权限、上传大小、清理与未知结果边界。
   已安装原生页面、正式账号 API、其他平台真实 GUI/凭据、安装卸载及发布材料继续待验。
   仍未发布可用版本，未修改日常账号、真实订阅、系统代理或 TUN。
+
+### 2026-12-19 · 已安装原生应用页面验收与本地分发校验
+
+- 使用已安装官方 Magpie **0.1.6758** 的原生 GUI 完成配对、订阅导入、停用出口创建/删除、
+  官方内核导入、启停、显式释放持有权和断开清理。最终日志 `runtime/page-installed-native-runtime-first.log`，
+  结构化证据为临时运行目录内的 `proof.json`，独立 HTTP 审计见证 10 次认证写入。测试仅使用合成数据，
+  options 字节保持不变，没有真实账号、真实订阅或目标流量。详见[已安装原生验收](docs/native-installed-validation.md)。
+- 新增 `scripts/package-plugin.mjs` 和 `test/package.test.mjs`。本地开发归档不含内核、profile、交接文件、
+  测试目录或运行数据，包含 MIT、YAML ISC 与第三方来源说明。三项分发校验通过，归档标记为
+  `development-validation-only`，不会上传或发布。许可证审计补充了实际归档边界。
+- 运行控制已推送为 `e8f368a`。安装原生验证和分发校验的改动尚未提交，先继续检查账号 Management API 接入边界。

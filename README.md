@@ -10,7 +10,7 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 **P0-A through P0-H cover native bootstrap, core lifecycle, synthetic account edits and recovery after interrupted writes. Production writes remain unverified. No usable plugin release is available yet.**
 
-**2026-12-19 页面接入进展。** 已在本机 Magpie v0.1.6758 Web 中复验[一次性配对](docs/page-pairing.md)，无需修改 Magpie。配置只读视图也已通过临时 managed profile、合成数据和测试密钥提供方的真实页面实验，两个页面读到同一份订阅、节点和出口信息，宿主重启保留配置并拒绝旧会话。默认入口仍只读取连接状态，显式启用 `profileEnabled` 后的正式入口已通过真实 macOS 凭据与临时配置的原版 Web 实测。桌面入口已通过固定源码的真实 Wails/WKWebView 配对、撤销及插件宿主重启实验，已安装应用的原生 GUI 与业务写入继续待验。详见[桌面与凭据验证](docs/native-page-validation.md)。当前没有可用发布版。
+**2026-12-19 页面接入进展。** 已在本机 Magpie v0.1.6758 Web 中复验[一次性配对](docs/page-pairing.md)，无需修改 Magpie。配置只读视图也已通过临时 managed profile、合成数据和测试密钥提供方的真实页面实验，两个页面读到同一份订阅、节点和出口信息，宿主重启保留配置并拒绝旧会话。默认入口仍只读取连接状态，显式启用 `profileEnabled` 后的正式入口已通过真实 macOS 凭据与临时配置的原版 Web 实测。桌面入口已通过固定源码的真实 Wails/WKWebView 配对、撤销及插件宿主重启实验，已安装应用的原生 GUI 与业务写入继续待验。详见[桌面与凭据验证](docs/native-page-validation.md)。当前没有可用发布版。已增加本地可复现开发归档校验，归档不包含 Mihomo 内核。
 
 P0-G 已在六组合成配置中验证改绑后恢复原代理。P0-H 验证了插件写锁与中断核对，管理接口联合回归每轮 170 个用例，连续三轮通过。正式管理 API 的最小保存与并发写入风险已复现，尚不能开放真实账号写入。当前没有可用插件，也没有经过验证的安装命令；实验代码不应安装到日常使用的 Magpie 中。
 
@@ -62,3 +62,5 @@ The original code and documentation in this project are licensed under the [MIT 
 本项目自主编写的代码与文档采用 [MIT 许可证](LICENSE)。第三方依赖、Magpie 与单独管理的代理内核保留各自的许可；本项目的 MIT 声明不替代它们的许可或再分发要求。内核分发审查仍属于发布前的工作。
 
 订阅与停用出口的管理页面已完成本机官方 Magpie Web 合成验证，使用独立管理配对与固定操作接口。未知写入结果须先核对，详情见[页面管理](docs/page-management.md)。此进展尚未完成正式发布条件。
+
+本地分发校验：`.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。结果标记为 `development-validation-only`，不上传、不发布，也不包含 Mihomo 二进制。

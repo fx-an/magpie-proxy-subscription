@@ -31,7 +31,7 @@ magpie gateway-key admin <id> local
 
 ## 当前验证
 
-`test/magpie-admin.test.mjs` 使用固定合成 Management API 响应通过五项测试，覆盖唯一身份、最小写入字段、只删除目标映射、畸形 DTO 拒绝和保存前冲突拒写。分发归档的三项测试也通过。
+`test/magpie-admin.test.mjs` 使用固定合成 Management API 响应通过六项测试，覆盖唯一身份、最小写入字段、只删除目标映射、畸形 DTO 拒绝、保存前冲突拒写，以及保存报错后读回确认而不重发。分发归档的三项测试也通过。
 
 本机 `anfengx@gmail.com · Team` 已通过适配器只读确认存在、active、可选。获准创建临时 `admin local` 密钥后执行了一次绑定。请求返回固定错误，但随后的独立读取发现代理映射实际已写入，说明该接口可能在后续处理失败时仍留下配置变化。此后按原授权使用 Magpie Management API 恢复为继承，读回确认成功。临时管理密钥与本机临时文件均已删除。
 

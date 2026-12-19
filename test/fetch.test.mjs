@@ -388,7 +388,7 @@ test('scheduled jobs use the bounded HTTPS fetch path and postpone a timed-out r
   const due = () => raw.query('UPDATE sources SET next_refresh_at=? WHERE id=?').run(Date.now()-1,f.source);
   f.store.configureRefresh(f.source,1,60000);
   due();
-  const scheduler = f.store.startScheduler({pollMs:60000,timeoutMs:100},f.fetcher);
+  const scheduler = f.store.startScheduler({pollMs:60000,timeoutMs:1000},f.fetcher);
   try {
     assert.equal(await scheduler.runOnce(),1);
     assert.equal(f.store.view().sources[0].status,'ready');

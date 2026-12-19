@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { readFileSync, lstatSync, readdirSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -24,7 +24,7 @@ function tarFile(path, data) {
   return Buffer.concat([header, data, Buffer.alloc((512 - data.length % 512) % 512)]);
 }
 export function buildPluginPackage({ root = repo, output } = {}) {
-  requireValue(typeof output === 'string' && output.startsWith(sep));
+  requireValue(typeof output === 'string' && isAbsolute(output));
   const plugin = join(root, 'plugin');
   const manifest = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
   requireValue(manifest.name === 'magpie-proxy-subscription' && /^0\.1\.0-dev\.\d+$/.test(manifest.version) && manifest.private === true);

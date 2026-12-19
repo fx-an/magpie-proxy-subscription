@@ -70,6 +70,29 @@ test('saveProxy removes only the target mapping when restoring inherit', async t
   });
 });
 
+test('saveProxy reads back after an error response and confirms a persisted target without replay', async t => {
+  let state = structuredClone(provider);
+  let writes = 0, reads = 0;
+  const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'temporary-admin-key',
+    request: async (url, options) => {
+      if (url.endsWith('/providers')) { reads++; return { providers: [state] }; }
+      if (url.endsWith('/provider/save')) {
+        writes++;
+        state = { ...state, ...options.body, accountProxies: options.body.accountProxies,
+          account: state.account, chosen: [], egress: state.egress, edited: 2 };
+        throw Object.assign(new Error('discarded server diagnostic'), { code: 'ADMIN_SAVE_REJECTED' });
+      }
+      throw new Error('unexpected');
+    } });
+  const before = await admin.observe('anfengx@gmail.com · Team');
+  const after = await admin.saveProxy(before,
+    { kind: 'proxy', value: 'http://magpie:auth@127.0.0.1:29111' });
+  assert.deepEqual(after.currentValue,
+    { kind: 'proxy', value: 'http://magpie:auth@127.0.0.1:29111' });
+  assert.equal(writes, 1);
+  assert.equal(reads, 3);
+});
+
 test('malformed, ambiguous or unsupported DTOs fail closed before save', async t => {
   for (const mutate of [
     value => { value.account.logins.push({ user: 'ANFENGX@GMAIL.COM · TEAM', agent: 'codex' }); },

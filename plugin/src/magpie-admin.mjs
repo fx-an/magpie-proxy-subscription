@@ -93,7 +93,10 @@ function requestJSON(url, { method = 'GET', token, body, signal, timeoutMs = 150
         try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return finish(error('ADMIN_BAD_RESPONSE')); }
         if (response.statusCode === 401) return finish(error('ADMIN_UNAUTHORIZED'));
         if (response.statusCode === 403) return finish(error('ADMIN_FORBIDDEN'));
-        if (response.statusCode < 200 || response.statusCode >= 300) return finish(error('ADMIN_BAD_RESPONSE'));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          return finish(error(method === 'POST' && parsed.pathname.endsWith('/provider/save')
+            ? 'ADMIN_SAVE_REJECTED' : 'ADMIN_BAD_RESPONSE'));
+        }
         finish(null, value);
       });
     });
@@ -217,9 +220,24 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
       if (value !== null && (!value.startsWith('http://magpie:') || !value.includes('@127.0.0.1:')))
         throw error('ADMIN_UNSUPPORTED_DTO');
       const form = formFor(latest.raw, latest.identityRawKey, value);
-      const result = await call('provider/save', { method: 'POST', body: form, signal });
-      if (result?.error) throw error('ADMIN_SAVE_REJECTED');
-      const after = await this.observe(target, signal);
+      let writeFailure;
+      try {
+        const result = await call('provider/save', { method: 'POST', body: form, signal });
+        if (result?.error) writeFailure = error('ADMIN_SAVE_REJECTED');
+      } catch (failure) {
+        writeFailure = ERROR_CODES.has(failure?.code) ? failure : error('ADMIN_SAVE_REJECTED');
+      }
+      // Magpie may persist the provider and then return an error from later
+      // work in the same request. A failed or lost response therefore needs
+      // a fresh read before the caller can resolve its durable intent.
+      let after;
+      try { after = await this.observe(target, signal); }
+      catch { throw writeFailure ?? error('ADMIN_UNAVAILABLE'); }
+      const desiredValue = proxy.kind === 'inherit' ? { kind: 'inherit' } : { kind: 'proxy', value };
+      if (!same(after.currentValue, desiredValue)) {
+        if (writeFailure && same(after.currentValue, observation.currentValue)) throw writeFailure;
+        throw error('ADMIN_READBACK_CONFLICT');
+      }
       return Object.freeze({ ...after, expectedScope: after.currentScope, expectedValue: after.currentValue });
     },
   });

@@ -47,3 +47,27 @@ jobs:
         if: matrix.platform == 'win32'
       - name: Verify native import, configuration and runtime lifecycle
         run: bun test/platform-native.mjs
+      - name: Verify real macOS or Windows credential lifecycle
+        if: matrix.platform != 'linux'
+        timeout-minutes: 3
+        env:
+          MPS_KEY_PROOF: ${{ runner.temp }}/mps-system-keys-native-proof.json
+        run: bun test/system-keys-native.mjs
+      - name: Prepare Linux Secret Service
+        if: matrix.platform == 'linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-keyring libsecret-1-0
+      - name: Verify real Linux credential lifecycle
+        if: matrix.platform == 'linux'
+        timeout-minutes: 3
+        env:
+          MPS_KEY_PROOF: ${{ runner.temp }}/mps-system-keys-native-proof.json
+        run: |
+          dbus-run-session -- bash -euo pipefail <<'CREDENTIAL_TEST'
+          export XDG_DATA_HOME="$(mktemp -d)"
+          trap 'rm -rf "$XDG_DATA_HOME"' EXIT
+          eval "$(printf '%s' 'synthetic-ci-keyring-password' | gnome-keyring-daemon --unlock --components=secrets)"
+          bun test/system-keys-native.mjs
+          CREDENTIAL_TEST

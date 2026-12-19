@@ -23,7 +23,9 @@ macOS 和 Linux 使用所有者、0700 目录及 0600 文件检查。Windows 使
 
 后台可用 `temporaryPrivateDirectory` 创建临时私有根目录，也可用 `createPrivateDirectory` 创建新目录，再经 `privateDirectory` 核对。配置 ID 拒绝 Windows 设备名，保证跨平台恢复时名称有效。PowerShell 路径作为环境数据传入固定脚本，不拼接为表达式。
 
-`systemKeys()` 接口使用固定 Bun 1.4.2 的系统凭据 API。macOS、Linux 和 Windows 分别由系统密钥服务提供，Linux 需要可用的 Secret Service。依据为[固定 Bun 类型定义](https://github.com/oven-sh/bun/blob/bun-v1.4.2/packages/bun-types/bun.d.ts)与[Bun 密钥文档](https://bun.com/docs/runtime/secrets)。不使用该固定版本类型定义没有的持久化选项。系统凭据服务不可用时拒绝打开，不落回明文密钥文件。各平台原生凭据服务当前仍未验收，测试使用内存替身。`macOSKeys` 保留为旧调用方的显式平台入口。
+`systemKeys()` 接口使用固定 Bun 1.4.2 的系统凭据 API。macOS、Linux 和 Windows 分别由系统密钥服务提供，Linux 需要可用的 Secret Service。依据为[固定 Bun 类型定义](https://github.com/oven-sh/bun/blob/bun-v1.4.2/packages/bun-types/bun.d.ts)与[Bun 密钥文档](https://bun.com/docs/runtime/secrets)。不使用该固定版本类型定义没有的持久化选项。系统凭据服务不可用时拒绝打开，不落回明文密钥文件。`macOSKeys` 保留为旧调用方的显式平台入口。
+
+本机 macOS ARM64 已通过真实系统凭据的随机项创建、新进程重开、加密备份恢复及精确删除四项检查，官方 Web 与已安装原生账号页面也已通过真实 profile 凭据验收。2026-12-19 将 `test/system-keys-native.mjs` 加入六平台 CI 的独立步骤，普通后台测试继续使用替身。Linux 步骤在独立 D-Bus 会话中启动真实 GNOME Keyring Secret Service，并使用临时数据目录。其他平台使用 runner 的真实系统凭据服务。六平台新增步骤的结果待运行完成后记录。
 
 ## 跨进程刷新持有者
 

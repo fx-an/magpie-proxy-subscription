@@ -828,3 +828,9 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 实验仅用全新隔离配置与合成身份，OS 沙箱拒绝非回环出站及日常用户文件访问。测试管理密钥已撤销、私有文件删除，随机系统凭据精确删除并读回不存在。
 - 首轮通过后补齐审计次数及删除断言，完整复跑仍通过。最终日志 `runtime/page-installed-accounts-final.log`，证据 `runtime/account-page-installed-native-proof.json`，详见[原生账号页面验收](docs/native-installed-validation.md#已安装原生账号页面)。
 - 真实账号完整页面、其他平台实际 GUI 与凭据服务继续待验。未修改正式版本号，未发布。公开文档将真实测试账号标识统一脱敏。
+
+### 2026-12-19 · 六平台真实系统凭据验收接入
+
+- 原生账号页面验收已提交为 `a9b4020`。继续使用既有随机测试项脚本，给六平台 CI 增加独立的真实系统凭据生命周期步骤。普通后台测试的替身范围保持原样。
+- macOS 和 Windows 使用 runner 的系统凭据服务，Linux 在独立 D-Bus 会话和临时数据目录中启动真实 GNOME Keyring Secret Service。脚本只触及本轮随机引用，验证新进程重开、加密备份恢复和精确删除，不枚举已有凭据。
+- 本机四项凭据检查复跑通过，日志 `runtime/system-keys-resume.log`，证据 `runtime/system-keys-resume-proof.json`。修改后的 YAML 已解析并核对仍为六个平台。远端新增步骤结果仍待确认，不提前计为通过。

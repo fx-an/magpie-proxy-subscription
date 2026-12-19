@@ -887,6 +887,24 @@ These remain synthetic source-handler tests. They do not install or launch the
 Magpie application, qualify the release binary as a plugin host, contact
 vendors, or validate real account and proxy traffic.
 
+### Full P0-H regression on official v0.1.6712
+
+The official Magpie tag `v0.1.6712` points to
+[`439ca1031225f13a4be7d0a1d193d4a31cdba325`](https://github.com/yetone/magpie/commit/439ca1031225f13a4be7d0a1d193d4a31cdba325).
+The same full admin-api and P0-H write-lock selection was run three times on
+that source after applying the test overlay.
+
+| Selection | Result | Package runtime | Local evidence |
+| --- | --- | --- | --- |
+| Official `v0.1.6712` / `439ca1031225f13a4be7d0a1d193d4a31cdba325` | 48 top-level probes / 216 leaf cases per repetition; all three pass, no skips | 234.522s | `runtime/p0-h-key-plans-official-v0.1.6712.log` |
+
+The run included the official source's current KeyPlans preset set and the
+existing binding, identity, readback, cycle, isolation, and write-lock probes.
+The documented `external-between-read-and-save` limit remains. These are
+synthetic source-handler tests. They do not install or launch Magpie, qualify
+the release binary as a plugin host, contact vendors, or validate real
+account and proxy traffic.
+
 ## P0-E: existing isolated Claude and a remaining mode-flip race
 
 This is another **bounded throwaway isolation probe**, not product code or a

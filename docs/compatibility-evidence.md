@@ -44,6 +44,14 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 
 这次只建立了最新官方发布的源码映射和页面安全边界证据。没有下载、安装或运行官方发布应用，也没有在该发布应用中加载本插件。
 
+### 官方 v0.1.6712 源码的完整 P0-H 回归
+
+在官方 `v0.1.6712` 源码提交 [`439ca1031225f13a4be7d0a1d193d4a31cdba325`](https://github.com/yetone/magpie/commit/439ca1031225f13a4be7d0a1d193d4a31cdba325) 上，将项目的 test overlay 应用于 stock `internal/gui`，运行完整管理接口和 P0-H 写锁选择三次。每次包含 48 个顶层探针和 216 个叶用例，均通过且没有跳过。Go 包总运行时间为 234.522 秒，日志保存在 `runtime/p0-h-key-plans-official-v0.1.6712.log`。
+
+这次选择覆盖账号绑定、订阅、Key、KeyPlans、插件 OAuth/API 登录、Copilot 主机身份、ChatGPT API 多注册、Claude 隔离登录、读回冲突、失败状态和写锁中断。探针按官方源码的预设清单动态包含 ModelScope。比较器只排除 `Provider.Edited` 审计时间戳，其他持久化字段继续严格比较。
+
+回归仍记录了已知的 `external-between-read-and-save` 限制。应用内写锁无法阻止锁外部写入发生在最终读回和保存之间，因此该情况不会被描述为已解决。测试使用合成凭据、临时目录和离线网络保护，没有启动 Magpie 应用、访问供应商、认证真实账号或验证代理流量。它增加的是官方源码的管理处理器兼容证据，不能认证发布应用加载插件，也不能越过页面受信 bootstrap 门禁。
+
 ### 账号绑定持久化的六平台后台 CI
 
 账号绑定持久化修复提交 [`5531401d326afee57abbd5d6abe0bfa515ee3daa`](https://github.com/fx-an/magpie-proxy-subscription/commit/5531401d326afee57abbd5d6abe0bfa515ee3daa) 对应六平台工作流运行 [`50184206986`](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/50184206986)。运行在 2026-12-17 23:33:47 UTC 启动，23:39:33 UTC 完成，整体结论为 `success`，并返回六个成功的矩阵任务：

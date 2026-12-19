@@ -11,7 +11,7 @@ A third-party Magpie plugin in development for managing proxy subscriptions and 
 - 官方 Web 页面已通过合成身份的完整账号绑定、继承恢复、非目标设置保留及丢响应后查询同一回执。
 - 已安装 macOS ARM64 原生应用已通过订阅、运行和[账号页面](docs/native-installed-validation.md)验收。账号实验保留真实系统凭据提供方，临时副本追加 DOM 驱动和独立审计。
 - 用户指定的真实 Codex Team 账号通过后台及已安装原生页面的完整绑定、读回、恢复及引用解除，原值与完整公开范围均已恢复，测试密钥与系统凭据已清理。
-- 明确选择的当前后台回归为 329/329，覆盖 28 个文件。六平台后台与官方内核 CI 通过，六平台真实凭据服务四项检查也已通过，其他平台实际 Magpie GUI 继续待验。
+- 明确选择的当前后台回归为 330/330，覆盖 28 个文件。六平台后台与官方内核 CI 通过，六平台真实凭据服务四项检查也已通过，六个平台的官方原生账号页面均已通过。
 
 所有能力默认关闭。页面使用独立的只读、管理、运行或账号配对，账号管理另需用户提供原版 `admin local` 专用管理密钥。密钥经本机私有文件交给后台，不进入页面或插件 options，权限范围与限制见[账号页面说明](docs/page-accounts.md)。
 
@@ -45,8 +45,8 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
 ## Remaining technical gates / 待通过的技术门禁
 
-- 多类型账号逐类页面、真实订阅及真实节点目标连通仍需补充验证，当前没有真实 AI 请求的路由审计。
-- 其他平台实际 Magpie GUI 继续待验，六平台真实凭据与后台 CI 的范围单独记录。
+- 九个合成目标的逐类页面已通过，用户真实订阅和真实节点健康须按具体网络判断，当前没有真实 AI 请求的路由审计。
+- 六个平台的官方原生账号页面均已通过，六平台真实凭据与后台 CI 的范围单独记录。
 - 正式版本信息、最终发布材料与发布批准尚未完成。[许可证与来源说明](docs/release-license-audit.md)已随开发归档保留，插件不分发内核。
 - [管理适配器](docs/magpie-management-adapter.md)保存前后核对完整公开范围，外部客户端仍可能在读取与整表保存之间覆盖配置。此前一次真实保存报错的原因仍未知，后续真实后台完整流程已通过。
 - 宿主异常退出保留运行持有权并拒绝自动接管，恢复方法和限制见[运行器说明](docs/core-runtime.md)。分组出口和异常退出自动恢复仍待实现。
@@ -74,3 +74,5 @@ The original code and documentation in this project are licensed under the [MIT 
 Management API 适配器已连接加密绑定记录与[独立账号管理页面](docs/page-accounts.md)，具备预览确认、先持久化意图、完整读回、原代理恢复和未知结果只读核对。真实账号后台与 macOS ARM64 原生账号页面已有分别记录的验收证据，正式发布缺口见上文。
 
 [多类型账号矩阵](docs/account-types.md)已覆盖五类原生、自定义与预设 API Key、插件 OAuth/API 九个合成目标。丰富配置验收发现并修复了省略编辑字段会重置部分有效设置的问题，完整非目标持久设置比较已通过。
+
+真实官方 Mihomo 的本机数据链已验证 HTTP CONNECT、绝对形式 GET 和 SOCKS5 入口，经两种认证节点转发，并验证双出口隔离、节点失败不直连和稳定入口切换。测试同时发现并修复 HTTP 方法首字节重复问题，详见[运行器验证](docs/core-runtime.md#官方内核真实数据传输)。

@@ -152,6 +152,21 @@ test('HTTP Basic credentials are replaced before forwarding to the internal prox
   assert.match(response.head.toString(), /^HTTP\/1\.1 200/);
   assert.equal(response.rest.toString(), 'forward');
   assert.equal(f.forwards.length, 1);
+  assert.match(f.forwards[0].http.toString(), /^GET http:\/\//);
+});
+
+test('HTTP CONNECT keeps its request method exactly once when forwarding the authenticated header', async t => {
+  const f = ingress(), ports = await f.start();
+  t.after(() => f.stop());
+  const client = createConnection({ host: '127.0.0.1', port: ports.port });
+  client.on('error', () => {});
+  await once(client, 'connect');
+  const auth = Buffer.concat([USER, Buffer.from(':'), externalAuth]).toString('base64');
+  client.write(`CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\nProxy-Authorization: Basic ${auth}\r\n\r\n`);
+  await readRequest(client);
+  assert.equal(f.forwards.length, 1);
+  assert.match(f.forwards[0].http.toString(), /^CONNECT example\.invalid:443 HTTP\/1\.1\r\n/);
+  client.destroy();
 });
 
 test('HTTP without credentials is refused locally and secrets never reach the internal proxy', async t => {

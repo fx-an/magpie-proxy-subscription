@@ -215,8 +215,8 @@ async function httpProxy(client, options, first) {
   const reader = new Reader(client, first);
   let upstream;
   try {
-    const rest = await reader.until(Buffer.from('\r\n\r\n'), MAX_HEADER - first.length);
-    const header = Buffer.concat([first, rest]);
+    // Reader already owns the protocol-detection byte in its initial buffer.
+    const header = await reader.until(Buffer.from('\r\n\r\n'), MAX_HEADER);
     if (header.length > MAX_HEADER) throw new Error('PROXY_HEADER_LIMIT');
     const replaced = parseHTTP(header, options);
     upstream = await connect(options.internalPort);

@@ -757,3 +757,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
   测试目录或运行数据，包含 MIT、YAML ISC 与第三方来源说明。三项分发校验通过，归档标记为
   `development-validation-only`，不会上传或发布。许可证审计补充了实际归档边界。
 - 运行控制已推送为 `e8f368a`。安装原生验证和分发校验的改动尚未提交，先继续检查账号 Management API 接入边界。
+
+
+### 2026-12-19 · Management API 适配器与真实读写尝试
+
+- 本机官方 Magpie `0.1.6758` 的正式 `GET /v1/magpie/admin/providers` 无授权探测返回 `401 admin_key_required`，原版要求具有 `admin local` 权限的网关密钥。页面配对码、Codex 登录 token 和系统凭据不能替代该授权。
+- 新增 `plugin/src/magpie-admin.mjs`，接入 Codex 公开 DTO 的只读观察、完整范围指纹、目标代理保存和保存后读回。读取本机真实 DTO 后修正模型目录误作用户选择、动态字段范围、全小写代理 map 键及继承状态读回。保存只发送 `id` 和 `accountProxies`，不带模型目录、账号凭据或兄弟设置。
+- 五项适配器合成测试与三项归档测试通过。全仓库联合回归 **395/395**，0 失败。第一次完整测试因沙箱不允许本机回环监听而有 121 项环境失败，经允许回环监听后重跑通过。
+- 目标 `anfengx@gmail.com · Team` 经真实 Management API 确认唯一、active、可选，代理状态为继承。获准创建一次临时 `admin local` 密钥后尝试真实绑定，Magpie 拒绝保存。随后独立读回仍为继承，确认配置未改变。临时密钥与本机临时文件已删除。真实拒绝原因未被当前适配器保留。
+- 自动风险审查拒绝再次向真实账号发送写请求。本轮不绕过该决定。下一步须在隔离 Magpie 配置中复现并定位保存拒绝，再完成真实账号绑定与恢复，随后才能接页面、绑定状态机并继续正式发布验收。详见[Management API 适配器](docs/magpie-management-adapter.md)。

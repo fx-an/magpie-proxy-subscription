@@ -1,0 +1,228 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
+
+const MAX_BYTES = 8 * 1024 * 1024;
+const ERROR_CODES = new Set([
+  'ADMIN_UNAVAILABLE', 'ADMIN_UNAUTHORIZED', 'ADMIN_FORBIDDEN', 'ADMIN_BAD_RESPONSE',
+  'ADMIN_TIMEOUT', 'ADMIN_PROVIDER_NOT_FOUND', 'ADMIN_IDENTITY_UNKNOWN',
+  'ADMIN_IDENTITY_AMBIGUOUS', 'ADMIN_UNSUPPORTED_DTO', 'ADMIN_SAVE_REJECTED',
+  'ADMIN_READBACK_CONFLICT',
+]);
+const knownObserved = new Set([
+  'id', 'name', 'icon', 'preset', 'host', 'chat', 'responses', 'anthropic', 'gemini',
+  'unlisted', 'noModels', 'bestInFamily', 'freeOnly',
+  'decide', 'catalog', 'website', 'keysUrl', 'headers', 'extraBody', 'replyHeaders',
+  'passHeaders', 'baseAPI', 'hideWords', 'searches', 'cline', 'pinUpstream',
+  'unredacted', 'countFree', 'billing', 'billingKind', 'insecureTLS',
+  'takesInsecureTLS', 'http1', 'takesHTTP1', 'clientCert', 'clientKey', 'serverCA',
+  'takesClientCert', 'serverPin', 'resolve', 'takesResolve', 'addresses',
+  'takesAddresses', 'takesServerPin', 'socket', 'takesSocket', 'limitRestOff',
+  'takesLimitRestOff', 'limitRestCap', 'retryInPlaceOff', 'upstreamProviders',
+  'imageFilesOff', 'takesImageFiles', 'nativeFetch', 'takesNativeFetch', 'flex',
+  'takesFlex', 'takesCheckin', 'nativeCompaction', 'carriesCompaction',
+  'passUserAgent', 'ownClient', 'passErrors', 'takesPassErrors', 'streamOff',
+  'authHeader', 'bothAuth', 'proxy', 'accountProxies', 'accountModels',
+  'accountModelsAll', 'accountModelsSeen', 'accountCaps', 'accountCapsPermille',
+  'accountWindowCaps', 'accountWindowCapsPermille', 'accountWindowAmounts',
+  'accountNames', 'accountSeats', 'accountUsers', 'balanceURL', 'balancePath',
+  'balanceMethod', 'quotaGroups', 'noBalanceProbe', 'balanceFound',
+  'balanceFoundField', 'balanceQuery', 'balanceProbe', 'auto', 'noAPI', 'same',
+  'merge', 'kind', 'inputs', 'maker', 'route', 'local', 'released', 'system',
+  'tier', 'canFast', 'canUltra', 'upstream', 'effortBy', 'listedEfforts',
+  'override', 'fastOffered', 'offers', 'vendor', 'ids', 'desktop', 'disabled',
+  'price', 'list', 'remoteList', 'listedOutput', 'keys', 'keyCount', 'account',
+  'chosen', 'keyList', 'move', 'egress', 'fetched', 'models', 'exposed', 'draws',
+  'drawIds', 'drawNames', 'drawPicks', 'transcribeIds', 'audioNames', 'agents',
+  'apiModels', 'off', 'maxConcurrency', 'maxAccounts', 'recent', 'routing',
+  'affinity', 'autoSwitch', 'signInMoves', 'sponsored', 'ready', 'edited',
+  'provider', 'idToken', 'fallback', 'key', 'balanceToken',
+]);
+const error = code => Object.assign(new Error(code), { code });
+const record = value => value && typeof value === 'object' && !Array.isArray(value) &&
+  Object.getPrototypeOf(value) === Object.prototype;
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (record(value)) return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+  return value;
+}
+const safeJSON = value => JSON.stringify(canonical(value));
+const scopeHash = value => createHash('sha256').update(safeJSON(value)).digest('hex');
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function parseLoopback(value) {
+  let url;
+  try { url = new URL(value); } catch { throw error('ADMIN_UNAVAILABLE'); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      url.hash || url.search || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
+    throw error('ADMIN_UNAVAILABLE');
+  return url;
+}
+
+function requestJSON(url, { method = 'GET', token, body, signal, timeoutMs = 15000 } = {}) {
+  const parsed = parseLoopback(url);
+  const transport = parsed.protocol === 'https:' ? https : http;
+  const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (failure, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      failure ? reject(failure) : resolve(result);
+    };
+    const abort = () => finish(error('ADMIN_TIMEOUT'));
+    const timer = setTimeout(abort, timeoutMs);
+    const req = transport.request({ hostname: parsed.hostname.replace(/^\[|\]$/g, ''), port: parsed.port,
+      path: `${parsed.pathname}${parsed.search}`, method, headers: {
+        Accept: 'application/json', Authorization: `Bearer ${token}`,
+        ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
+      }, rejectUnauthorized: true }, response => {
+      let size = 0;
+      const chunks = [];
+      response.on('data', chunk => {
+        size += chunk.length;
+        if (size > MAX_BYTES) { req.destroy(); finish(error('ADMIN_BAD_RESPONSE')); }
+        else chunks.push(chunk);
+      });
+      response.on('error', () => finish(error('ADMIN_UNAVAILABLE')));
+      response.on('end', () => {
+        if (settled) return;
+        let value;
+        try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return finish(error('ADMIN_BAD_RESPONSE')); }
+        if (response.statusCode === 401) return finish(error('ADMIN_UNAUTHORIZED'));
+        if (response.statusCode === 403) return finish(error('ADMIN_FORBIDDEN'));
+        if (response.statusCode < 200 || response.statusCode >= 300) return finish(error('ADMIN_BAD_RESPONSE'));
+        finish(null, value);
+      });
+    });
+    req.on('error', () => finish(error('ADMIN_UNAVAILABLE')));
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) return abort();
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+function accountKey(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 512 || /[\u0000-\u001f\u007f]/.test(value))
+    throw error('ADMIN_IDENTITY_UNKNOWN');
+  return value.toLowerCase().trim();
+}
+
+function providerList(value) {
+  const list = Array.isArray(value) ? value : value?.providers;
+  if (!Array.isArray(list) || list.length > 512 || !list.every(record)) throw error('ADMIN_BAD_RESPONSE');
+  return list;
+}
+
+function locateProvider(raw, email) {
+  const providers = providerList(raw);
+  const provider = providers.find(row => row.id === 'codex');
+  if (!provider || !record(provider)) throw error('ADMIN_PROVIDER_NOT_FOUND');
+  const unexpected = Object.keys(provider).filter(key => !knownObserved.has(key));
+  if (unexpected.length) throw error('ADMIN_UNSUPPORTED_DTO');
+  if (!Array.isArray(provider.chosen) || provider.chosen.length !== 0 ||
+      provider.move !== undefined) throw error('ADMIN_UNSUPPORTED_DTO');
+  const logins = provider.account?.logins;
+  if (!Array.isArray(logins)) throw error('ADMIN_IDENTITY_UNKNOWN');
+  const target = accountKey(email);
+  const matches = logins.filter(login => accountKey(login?.user) === target);
+  if (matches.length !== 1 || logins.some(login => !record(login)))
+    throw error(matches.length ? 'ADMIN_IDENTITY_AMBIGUOUS' : 'ADMIN_IDENTITY_UNKNOWN');
+  const identities = new Set(logins.map(login => accountKey(login.user)));
+  if (identities.size !== logins.length) throw error('ADMIN_IDENTITY_AMBIGUOUS');
+  if (matches[0].agent && matches[0].agent !== 'codex' || matches[0].token || matches[0].accessOnly ||
+      matches[0].paused || matches[0].lapsed || matches[0].active !== true || matches[0].on !== true)
+    throw error('ADMIN_IDENTITY_UNKNOWN');
+  const targetKey = matches[0].user;
+  const proxies = provider.accountProxies ?? {};
+  if (!record(proxies) || Object.entries(proxies).some(([key, value]) =>
+      !identities.has(accountKey(key)) || accountKey(key) !== key ||
+      typeof value !== 'string' || !value.trim()))
+    throw error('ADMIN_UNSUPPORTED_DTO');
+  const proxy = proxies[accountKey(targetKey)];
+  return { provider, email: target, targetKey, identities, current: proxy ?
+    { kind: 'proxy', value: proxy } : { kind: 'inherit' } };
+}
+
+function formFor(provider, target, proxy) {
+  // Magpie's provider/save endpoint merges omitted editor fields with the
+  // existing provider. Send only the setting this adapter owns. In particular,
+  // `models` in GET /providers is the full fetched catalog, not the editor's
+  // selected model list. Sending it back would risk changing model policy.
+  const key = accountKey(target);
+  const form = { id: provider.id, accountProxies: { ...(provider.accountProxies ?? {}) } };
+  if (proxy === null) delete form.accountProxies[key];
+  else form.accountProxies[key] = proxy;
+  return form;
+}
+
+function publicScope(provider) {
+  const copy = structuredClone(provider);
+  // These values are observations of a fetched catalog or login heartbeat.
+  // They are not provider settings and must not make an otherwise unchanged
+  // save fail its optimistic readback check.
+  delete copy.fetched;
+  delete copy.models;
+  delete copy.exposed;
+  delete copy.draws;
+  delete copy.drawIds;
+  delete copy.drawNames;
+  delete copy.drawPicks;
+  delete copy.transcribeIds;
+  delete copy.audioNames;
+  if (Array.isArray(copy.account?.logins)) {
+    copy.account.logins = copy.account.logins.map(login => {
+      const stable = { ...login };
+      delete stable.seen;
+      delete stable.until;
+      return stable;
+    });
+  }
+  delete copy.egress;
+  delete copy.edited;
+  return scopeHash(copy);
+}
+
+export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fetcher } = {}) {
+  if (typeof baseUrl !== 'string' || typeof adminKey !== 'string' || !adminKey || typeof request !== 'function')
+    throw error('ADMIN_UNAVAILABLE');
+  const root = new URL('/v1/magpie/admin/', parseLoopback(baseUrl));
+  async function call(path, options = {}) {
+    const url = new URL(path, root).href;
+    return fetcher ? fetcher(url, { ...options, token: adminKey }) : request(url, { ...options, token: adminKey });
+  }
+  return Object.freeze({
+    async observe(email, signal) {
+      const raw = await call('providers', { signal });
+      const located = locateProvider(raw, email);
+      return Object.freeze({
+        provider: 'codex', identity: { state: 'unique', selectable: true },
+        identityKind: 'account-user', identityKey: located.email, identityRawKey: located.targetKey,
+        currentScope: publicScope(located.provider), currentValue: located.current,
+        raw: located.provider,
+      });
+    },
+    async saveProxy(observation, proxy, signal) {
+      if (!observation?.raw || observation.identity?.state !== 'unique') throw error('ADMIN_IDENTITY_UNKNOWN');
+      const target = observation.identityRawKey || observation.identityKey;
+      const latest = await this.observe(observation.identityKey, signal);
+      if (latest.currentScope !== observation.currentScope || !same(latest.currentValue, observation.currentValue))
+        throw error('ADMIN_READBACK_CONFLICT');
+      const value = proxy?.kind === 'inherit' ? null : proxy?.kind === 'proxy' && typeof proxy.value === 'string'
+        ? proxy.value : null;
+      if (proxy?.kind !== 'inherit' && value === null) throw error('ADMIN_UNSUPPORTED_DTO');
+      if (value !== null && (!value.startsWith('http://magpie:') || !value.includes('@127.0.0.1:')))
+        throw error('ADMIN_UNSUPPORTED_DTO');
+      const form = formFor(latest.raw, latest.identityRawKey, value);
+      const result = await call('provider/save', { method: 'POST', body: form, signal });
+      if (result?.error) throw error('ADMIN_SAVE_REJECTED');
+      const after = await this.observe(target, signal);
+      return Object.freeze({ ...after, expectedScope: after.currentScope, expectedValue: after.currentValue });
+    },
+  });
+}
+
+export { ERROR_CODES };

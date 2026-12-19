@@ -64,3 +64,5 @@ The original code and documentation in this project are licensed under the [MIT 
 订阅与停用出口的管理页面已完成本机官方 Magpie Web 合成验证，使用独立管理配对与固定操作接口。未知写入结果须先核对，详情见[页面管理](docs/page-management.md)。此进展尚未完成正式发布条件。
 
 本地分发校验：`.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。结果标记为 `development-validation-only`，不上传、不发布，也不包含 Mihomo 二进制。
+
+Management API 适配器已加入严格的公开 DTO 只读观察、最小字段保存和冲突拒写。它还没有接入页面和加密绑定记录。一次获准的真实账号写入尝试被 Magpie 拒绝，读回确认账号设置未变。原版 Magpie 账号写入需要用户授予的 `admin local` 网关密钥，插件不会绕过该授权，因此目前仍不能正式发布。

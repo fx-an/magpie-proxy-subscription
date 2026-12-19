@@ -44,6 +44,19 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 
 这次只建立了最新官方发布的源码映射和页面安全边界证据。没有下载、安装或运行官方发布应用，也没有在该发布应用中加载本插件。
 
+### 账号绑定持久化的六平台后台 CI
+
+账号绑定持久化修复提交 [`5531401d326afee57abbd5d6abe0bfa515ee3daa`](https://github.com/fx-an/magpie-proxy-subscription/commit/5531401d326afee57abbd5d6abe0bfa515ee3daa) 对应六平台工作流运行 [`50184206986`](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/50184206986)。运行在 2026-12-17 23:33:47 UTC 启动，23:39:33 UTC 完成，整体结论为 `success`，并返回六个成功的矩阵任务：
+
+- `macos-26` ARM64
+- `macos-15-intel` x64
+- `ubuntu-24.04` x64
+- `ubuntu-24.04-arm` ARM64
+- `windows-2025` x64
+- `windows-11-arm` ARM64
+
+六个任务都完成了项目后台测试、原生导入/配置/运行生命周期入口和必要的安装步骤。两个 Windows 任务还完成 ACL 脚本与 Bun ACL 探针。这个运行验证的是该提交在托管运行器上的后台合成测试，不能提升为官方发布版应用兼容、页面受信 bootstrap、真实账号、真实供应商或真实代理流量证据。
+
 ### 官方源码完整 P0-H 回归
 
 官方源码的完整管理接口与 P0-H 写锁选择在统一持久化比较器排除新增

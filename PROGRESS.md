@@ -810,3 +810,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - manifest 增加所有能力默认关闭的 options 示例，不改变默认入口的无副作用行为。打包器增加包与根锁文件身份、版本一致性校验，新增回归。
 - 当前明确列出的完整回归 **318/318**，27 个文件，日志 `runtime/install-guide-suite-final.log`。固定源码清单解析 **1/1**，日志 `runtime/install-guide-manifest.log`。最终安装日志和证据为 `runtime/package-install-isolated-final.log`、`runtime/package-install-proof.json`。
 - 这些检查没有验证跨 schema 正式升级或其他平台真实 GUI。仍未修改正式版本号或发布。
+
+### 2026-12-19 · 指定真实账号的后台完整验收
+
+- 延续用户对 `anfengx@gmail.com · Team` 和临时 `admin local` 密钥的授权，已在本机官方 Magpie `0.1.6758` 完成真实账号的加密草稿、预览、绑定、完整公开范围读回、原代理恢复和本地引用解除。更新中断后只核对原日志及结构化证据，没有重复执行真实写入。
+- 绑定到测试进程自有且拒绝请求的回环监听。预览零写入，后台绑定保存入口调用一次、恢复入口调用一次，原值 `inherit` 及完整公开供应商范围均恢复。入口计数不是独立网络抓包计数，没有发送模型请求、节点目标流量或修改系统代理与 TUN。
+- 本轮随机 profile 系统凭据已精确删除并读回不存在。临时管理密钥已由官方 CLI 撤销，核对 ID 不存在并删除私有密钥文件。日志为 `runtime/live-binding-validation.log`，证据另存 `runtime/live-binding-proof.json`。
+- 新增显式真实验收脚本 `test/live-binding-validation.mjs`，仅在提供已授权密钥文件和完整目标时运行，不纳入普通测试或 CI。合成回环 API 演练脚本 `test/live-binding-harness.mjs` 已确认两次保存、恢复原值及测试系统凭据清理。
+- 此结果覆盖真实账号后台完整流程。真实账号页面、已安装原生账号页面和其他平台实际 GUI 仍须分别验证。此前保存报错的具体原因仍未知，本次完整流程已通过，不能继续归类为接口无法绑定。
+- 更新续接后的当前测试文件列表回归 **318/318**，27 个文件，日志 `runtime/live-binding-current-suite.log`。固定源码清单解析 **1/1**，日志 `runtime/live-binding-manifest.log`。

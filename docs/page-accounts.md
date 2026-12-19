@@ -44,4 +44,6 @@
 
 最终日志为 `runtime/account-page-official-web-final.log`，结构化证据为 `runtime/account-page-web-proof.json`，截图为 `runtime/account-page-web.png`。当前明确列出的完整回归 **317/317**，覆盖 27 个文件。
 
-该证据没有覆盖日常账号的完整页面生命周期、已安装原生账号页面、其他平台真实 GUI 或真实代理目标流量。此前真实账号保存错误的原因仍未复现。
+另已在指定真实账号 `anfengx@gmail.com · Team` 上通过后台完整生命周期，包含加密草稿、预览零写入、绑定及完整公开范围读回、恢复 `inherit` 和解除本地引用。临时管理密钥与测试系统凭据均已清理，证据为 `runtime/live-binding-proof.json`。测试使用自有拒绝请求的回环监听，没有发送模型请求。
+
+这些证据没有覆盖真实账号的完整页面生命周期、已安装原生账号页面、其他平台真实 GUI 或真实代理目标流量。此前真实账号保存错误的原因仍未复现。

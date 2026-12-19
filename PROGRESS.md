@@ -656,3 +656,13 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 本批仍为隔离开发与验证，没有改动日常 Magpie 配置、真实账号或订阅，没有调用系统钥匙串，
   没有验证真实代理流量。产品 native 配对、正式 profile 入口、真实密钥提供方、页面业务写入
   和 Management API 接线继续待验，尚不能发布可用插件。无需改造 Magpie。
+
+#### 本批提交与六平台 CI
+
+- 本批实现、测试和文档已提交并推送为
+  `e14b060cd1b59cf9533c9ebb38d25a16ea053906`。
+- 六平台工作流运行 `50468183487` 已完成，整体 `completed/success`。
+  macOS ARM64、macOS Intel、Linux x64、Linux ARM64、Windows x64 与 Windows ARM64
+  六个任务全部成功。各平台适用的后台测试与原生内核步骤通过，Windows 的两项 ACL 探针也通过。
+- 条件分支按平台跳过不适用步骤。此结果不表示 Windows 运行了非 Windows 的完整测试选择，
+  也不扩大为六平台真实 Magpie GUI、真实凭据或账号验证。

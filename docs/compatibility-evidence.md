@@ -178,6 +178,11 @@ parent、SDK、iframe、Bun 插件进程、页面服务与 HTTP 响应。没有�
 | 本机联合后台回归 | 217/217，0 失败 | `runtime/page-profile-full-v6758-final.log` |
 | 固定源码的清单识别 | 1/1 | `runtime/page-profile-manifest.log` |
 
+实现提交 `e14b060cd1b59cf9533c9ebb38d25a16ea053906` 对应的六平台工作流
+`50468183487` 已整体 `completed/success`，六个任务均成功。
+各自适用的后台选择与原生内核步骤全部通过，Windows 的两项 ACL 探针也成功。
+平台条件下不适用的步骤按工作流跳过，不将其计为该平台已执行。
+
 配置模式由隔离的测试入口注入 `test/fixtures/page-profile.mjs`，使用既有 profile manager
 与托管数据库，仅密钥提供方和目录内容为测试数据。产品页面和服务保持实际实现。
 默认产品入口没有注入 manager，不会因此操作系统钥匙串。

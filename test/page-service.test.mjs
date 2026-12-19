@@ -10,6 +10,7 @@ import { startPageService } from '../plugin/src/page-service.mjs';
 import { startMagpiePageHost } from '../plugin/src/page-host.mjs';
 import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
+import { startProfileFixture } from './fixtures/page-profile.mjs';
 
 const timeout = { timeout: 120000 };
 function request(base, path = '/', { method = 'GET', token, origin, host, headers = {}, body } = {}) {
@@ -38,9 +39,9 @@ function request(base, path = '/', { method = 'GET', token, origin, host, header
     req.end(body);
   });
 }
-async function fixture(t) {
+async function fixture(t, options = {}) {
   let time = 1000000;
-  const service = await startPageService({ now: () => time });
+  const service = await startPageService({ now: () => time, ...options });
   t.after(() => service.close());
   const call = (path, options) => request(service.url, path, options);
   const issue = async () => {
@@ -171,11 +172,12 @@ test('pairing accepts bounded JSON only and errors never echo submitted credenti
   assert.equal((await f.pair(code)).status, 200);
 });
 
-test('opaque-origin preflights permit only the three fixed credentialed operations', timeout, async t => {
+test('opaque-origin preflights permit only the fixed credentialed operations', timeout, async t => {
   const f = await fixture(t);
   for (const [path, method, header] of [
     ['/api/pair', 'POST', 'content-type'], ['/api/state', 'GET', 'authorization'],
     ['/api/session', 'DELETE', 'authorization'],
+    ['/api/profile', 'GET', 'authorization'],
   ]) {
     const res = await f.call(path, {
       method: 'OPTIONS', origin: 'null',
@@ -242,4 +244,180 @@ test('page app keeps credentials in memory and uses no options or browser storag
   assert.doesNotMatch(js, /localStorage|sessionStorage|document\.cookie|options\.set|innerHTML/);
   assert.match(js, /credentials: 'omit'/);
   assert.match(js, /redirect: 'error'/);
+});
+
+test('profile route remains unavailable by default and rejects writes', timeout, async t => {
+  const f = await fixture(t);
+  assert.equal((await f.call('/api/profile')).status, 401);
+  const token = (await f.pair((await f.issue()).code)).json().token;
+  assert.deepEqual((await f.call('/api/profile', { token })).json(), { error: 'profile_unavailable' });
+  for (const method of ['POST', 'PUT', 'DELETE'])
+    assert.equal((await f.call('/api/profile', { token, method })).status, 405);
+  assert.equal((await f.call('/api/profile?directory=elsewhere', { token })).status, 404);
+});
+
+test('profile manager is lazy, shared, allowlisted and owned by the page service', timeout, async t => {
+  let opens = 0, reads = 0, closes = 0;
+  const secret = 'private-canary-connection';
+  const store = {
+    view() {
+      reads++;
+      return {
+        sources: [{ id: 's', name: '<img src=x onerror=alert(1)>', url: secret,
+          last_error: secret, generation: 1, revision: 1, status: 'ready' }],
+        nodes: [{ id: 'n', name: 'N', connection: secret }],
+        groups: [],
+        exits: [{ id: 'e', name: 'E', auth: secret, enabled: false }],
+        controlToken: secret, accountBindings: [{ credential: secret }],
+      };
+    },
+    close() { closes++; },
+    controlToken() { throw new Error('page must never request the long-term identity'); },
+  };
+  const f = await fixture(t, { profileManager: { open() { opens++; return store; } } });
+  assert.equal(opens, 0);
+  assert.equal((await f.call('/api/profile')).status, 401);
+  const first = (await f.pair((await f.issue()).code)).json().token;
+  const second = (await f.pair((await f.issue()).code)).json().token;
+  assert.equal((await f.call('/api/state', { token: first })).json().profileConnected, true);
+  assert.equal((await f.call('/api/profile', { token: first, origin: 'https://evil.invalid' })).status, 403);
+  assert.equal((await f.call('/api/profile', { token: f.service.issuer })).status, 401);
+  assert.equal(opens, 0);
+  const replies = await Promise.all([first, second].map(token => f.call('/api/profile', { token })));
+  assert.deepEqual(replies.map(res => res.status), [200, 200]);
+  assert.equal(replies[0].text, replies[1].text);
+  assert.equal(opens, 1);
+  assert.equal(reads, 2);
+  assert.equal(replies[0].text.includes(secret), false);
+  assert.equal(replies[0].json().sources[0].name, '<img src=x onerror=alert(1)>');
+  assert.equal(replies[0].json().sources[0].last_error, null);
+  assert.equal(replies[0].json().runtimeObserved, false);
+  assert.deepEqual(replies[0].json().runtime, []);
+  await f.service.close();
+  await f.service.close();
+  assert.equal(closes, 1);
+});
+
+test('revoked or expired sessions cannot receive a delayed profile open', timeout, async t => {
+  for (const revoke of [false, true]) {
+    let release, entered;
+    const started = new Promise(resolve => { entered = resolve; });
+    const wait = new Promise(resolve => { release = resolve; });
+    const f = await fixture(t, { profileManager: { async open() {
+      entered();
+      await wait;
+      return { view: () => ({ sources: [], nodes: [], groups: [], exits: [] }), close() {} };
+    } } });
+    const token = (await f.pair((await f.issue()).code)).json().token;
+    const pending = f.call('/api/profile', { token });
+    await started;
+    if (revoke) await f.call('/api/session', { token, method: 'DELETE' });
+    else f.advance(15 * 60000);
+    release();
+    const response = await pending;
+    assert.equal(response.status, 401);
+    assert.deepEqual(response.json(), { error: 'unauthorized' });
+  }
+});
+
+test('profile failures and invalid managers stay bounded and disclose no diagnostics', timeout, async t => {
+  await assert.rejects(startPageService({ profileManager: {} }), /INVALID_PAGE_SERVICE_OPTIONS/);
+  for (const manager of [
+    { open() { throw new Error('keychain-canary-sensitive-path'); } },
+    { open() { return {}; } },
+    { open() { return { view() { throw new Error('database-canary'); }, close() {} }; } },
+    { open() { return { view() { return {
+      sources: [{ name: 'x'.repeat(8 * 1024 * 1024) }], nodes: [], groups: [], exits: [],
+    }; }, close() {} }; } },
+  ]) {
+    const f = await fixture(t, { profileManager: manager });
+    const token = (await f.pair((await f.issue()).code)).json().token;
+    const result = await f.call('/api/profile', { token });
+    assert.equal(result.status, 503);
+    assert.match(result.text, /^\{"error":"profile_(unavailable|too_large)"\}$/);
+  }
+});
+
+test('closing an unread profile service does not open its manager', timeout, async () => {
+  let opens = 0;
+  const service = await startPageService({ profileManager: { open() { opens++; } } });
+  await service.close();
+  assert.equal(opens, 0);
+});
+
+test('service close waits for and closes an in-flight profile handle exactly once', timeout, async t => {
+  let release, entered, closes = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const wait = new Promise(resolve => { release = resolve; });
+  const f = await fixture(t, { profileManager: { async open() {
+    entered();
+    await wait;
+    return {
+      view: () => ({ sources: [], nodes: [], groups: [], exits: [] }),
+      close() { closes++; },
+    };
+  } } });
+  const token = (await f.pair((await f.issue()).code)).json().token;
+  const pending = f.call('/api/profile', { token }).catch(() => undefined);
+  await started;
+  const closing = f.service.close();
+  assert.equal(closes, 0);
+  release();
+  await closing;
+  await pending;
+  assert.equal(closes, 1);
+});
+
+test('a failed profile open is retried only by a new authenticated read', timeout, async t => {
+  let opens = 0;
+  const f = await fixture(t, { profileManager: { open() {
+    opens++;
+    if (opens === 1) throw new Error('private-key-provider-detail');
+    return { view: () => ({ sources: [], nodes: [], groups: [], exits: [] }), close() {} };
+  } } });
+  const token = (await f.pair((await f.issue()).code)).json().token;
+  assert.equal((await f.call('/api/profile', { token })).status, 503);
+  assert.equal(opens, 1);
+  assert.equal((await f.call('/api/state', { token })).status, 200);
+  assert.equal((await f.call('/api/profile')).status, 401);
+  assert.equal(opens, 1);
+  assert.equal((await f.call('/api/profile', { token })).status, 200);
+  assert.equal(opens, 2);
+});
+
+test('real managed profile is shared by two sessions and survives service restart', timeout, async t => {
+  const config = temporaryPrivateDirectory(tmpdir(), 'mps-page-profile-');
+  const hosts = [];
+  t.after(async () => {
+    for (const host of hosts) await host.close();
+    rmSync(config, { recursive: true, force: true });
+  });
+  async function open() {
+    const host = await startProfileFixture({ configDirectory: config, port: 0 });
+    hosts.push(host);
+    const pair = async () => {
+      const code = (await requestPagePairing(host.handoffPath)).code;
+      const res = await request(host.url, '/api/pair', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
+      });
+      return res.json().token;
+    };
+    return { host, pair };
+  }
+  const first = await open();
+  assert.equal(existsSync(join(config, 'magpie-proxy-subscription', 'default')), false);
+  const a = await first.pair(), b = await first.pair();
+  const before = await request(first.host.url, '/api/profile', { token: a });
+  assert.equal(before.status, 200);
+  assert.equal((await request(first.host.url, '/api/profile', { token: b })).text, before.text);
+  const canaries = JSON.parse(readFileSync(join(config, 'page-profile-test-private.json'), 'utf8'));
+  for (const value of Object.values(canaries)) assert.equal(before.text.includes(value), false);
+  assert.equal(before.json().sources.length, 1);
+  assert.equal(before.json().nodes.length, 1);
+  assert.equal(before.json().exits.length, 1);
+  await first.host.close();
+  const second = await open();
+  assert.equal((await request(second.host.url, '/api/profile', { token: a })).status, 401);
+  const c = await second.pair();
+  assert.equal((await request(second.host.url, '/api/profile', { token: c })).text, before.text);
 });

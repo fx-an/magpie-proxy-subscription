@@ -17,11 +17,25 @@
 
 `Origin: null`、`Host` 和宿主 service 路径只参与传输边界检查。授权依据是用户取得的一次性码及后续会话。没有创建匿名 token bootstrap 接口。
 
-当前会话只允许读取 `{status: "paired", instance, profileConnected: false}`。本轮没有打开 managed profile、系统钥匙串、订阅或账号，也没有启动内核和代理。将这些后续操作接到本会话上时，还需分别限定权限、确认范围和完成业务验收。
+默认入口的会话仍只读取 `{status: "paired", instance, profileConnected: false}`，不打开 managed profile 或系统钥匙串。后台现在可以注入专用 profile manager，供已配对页面读取脱敏业务视图。当前接线仅通过临时配置与测试密钥提供方启用，尚未增加公开选项或开启日常环境的 profile 接入。
+
+## 已配对页面的配置只读视图
+
+后台调用 `startMagpiePageHost({ configDirectory, port, profileManager })`，将既有 `createMagpieProfileManager` 创建的专用管理器接到服务。`profileManager` 是后台依赖，页面、URL 和 Magpie options 均不能指定密钥提供方或目录。服务拥有其打开的 store 句柄，调用方不得与其他服务共用该句柄。
+
+- `GET /api/state` 的 `profileConnected` 表示后台是否已接入管理器。此请求不打开配置，也不认证配置密钥是否可用。
+- 只有通过页面会话认证的 `GET /api/profile` 才首次打开或创建托管配置。同一服务的并发页面共用一次打开。默认入口没有注入管理器，访问此接口返回固定的 `profile_unavailable`。
+- 页面只展示订阅、节点和出口的白名单字段。与已有控制服务共用 `public-state.mjs`，不返回订阅地址、节点连接、出口认证、profile control token、绑定记录或管理 key。
+- 响应明确带 `runtimeObserved: false`。页面显示运行状态尚未接入，空的运行观察列表不能被解释为出口已经停止。此路径不创建内核运行器、调度器或账号适配器。
+- 名称通过 `textContent` 显示。断开、读取失败或会话失效时立即清除旧配置显示。并发读取使用页面代次，迟到响应不能恢复旧视图。
+- 此接口只允许 GET，响应上限 8 MiB。打开失败返回固定错误，不回显钥匙串或数据库诊断。新认证请求可显式重试打开，不后台重放。异步打开期间撤销或过期的会话不能取得结果。
+- 服务关闭时等待已经发起的打开结束，并关闭成功打开的专用句柄。没有发生配置读取时不会为清理而打开配置。
+
+这里的“只读”限定页面业务接口。托管管理器首次打开时仍可能初始化数据库或执行既有迁移。本轮只在临时目录执行这些操作，真实系统钥匙串与日常配置接线继续待验。
 
 ## 本地复跑
 
-本机新增配对测试 13/13 通过，与既有后台联合回归为 209/209。固定宿主清单测试通过。
+本轮本机页面服务测试 21/21 通过，与既有后台联合回归为 217/217。固定宿主清单测试通过。
 官方 v0.1.6730 Web 的完整实测两次通过七项检查，包含两个独立页面与真实宿主重启。
 具体证据和未验范围见[兼容性记录](compatibility-evidence.md#v016730-原版-web-的一次性配对实测)。
 
@@ -47,9 +61,17 @@ BUN_INSTALL_AUTO=disable .tools/bun-1.4.2/bun test --timeout 120000 test/page-se
 node test/page-web-experiment.mjs /absolute/magpie /absolute/playwright/index.js /absolute/chrome
 ```
 
+加入 `--profile` 会生成隔离的测试插件入口。该入口保持产品页面、配对服务和 SDK 引导不变，只从 `test/fixtures/page-profile.mjs` 注入合成密钥提供方及合成目录。测试密钥保存在临时目录，仅用于宿主重启复验，产品入口不导入此夹具。
+
+```sh
+node test/page-web-experiment.mjs /absolute/magpie /absolute/playwright/index.js /absolute/chrome --profile
+```
+
+2026-12-19 已在本机更新后的 Magpie **0.1.6758** 完成默认模式七项检查，以及配置模式十项检查。配置模式覆盖两个真实页面读取同一配置、敏感字段过滤、不可信名称按文本显示、单独断开清除显示，以及真实宿主重启后配置保留、旧会话拒绝和重新配对。详情见[兼容性证据](compatibility-evidence.md#v016758-原版-web-与临时配置只读视图)。
+
 ## 后续验收
 
-- 将实际 profile 的脱敏只读视图接到已配对会话，验证两个页面读到同一个 profile。
+- 将已通过临时配置实验的只读接线接入正式入口，单独验证真实系统凭据提供方与故障处理。
 - 在官方桌面宿主上验证 loopback 页面导航与配对。当前静态入口在桌面 `service` 为空时显示待验提示，不自动访问猜测端口。
 - 加入订阅和出口操作，逐项验证代次、确认、未知结果和重启后的处理。
 - 通过官方 Management API 接入账号预览、保存、读回及解绑，再补真实账号的小范围授权实验。

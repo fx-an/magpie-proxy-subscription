@@ -157,3 +157,48 @@ been modified)` 和 `internal error in Code Signing subsystem`。2026-12-19 继�
 当前只读接口仅证明连接身份，不返回实际 profile、订阅或账号。两次实验是本机 Chromium
 与官方 Magpie Web 的证据，不能认证 WKWebView、其他平台真实宿主、正式账号写入或代理流量。
 可用版本仍需完成这些业务与平台验收。
+
+## v0.1.6758 原版 Web 与临时配置只读视图
+
+2026-12-19，用户更新本机应用后，`Info.plist` 和隔离环境下的 CLI 均核对为 **0.1.6758**。
+本轮直接使用 `/Applications/magpie.app/Contents/MacOS/magpie`，没有修改或重新安装应用。
+沙箱外 `codesign --verify --deep --strict --verbose=2` 与 `spctl --assess --type execute --verbose=4`
+均返回 0，分别报告 `valid on disk` 和 `accepted`，Gatekeeper 来源为 `Notarized Developer ID`。
+该核验确认本机安装状态，没有核对 v0.1.6758 的发布归档摘要或源码提交映射。
+
+`test/page-web-experiment.mjs` 使用全新 HOME、配置、缓存与浏览器上下文，关闭账号及钥匙串发现，
+设置拒绝公网的代理并在浏览器拦截非回环请求。测试从实际宿主列表获取页面地址，使用实际
+parent、SDK、iframe、Bun 插件进程、页面服务与 HTTP 响应。没有替换 SDK 响应或业务接口。
+
+| 范围 | 结果 | 本机日志 |
+| --- | --- | --- |
+| 改动前的默认配对模式 | 七项通过 | `runtime/page-web-v6758-baseline.log` |
+| 配置接线后的默认配对模式 | 七项通过，未创建 profile | `runtime/page-web-v6758-post-profile.log` |
+| 注入临时 managed profile 的配置模式 | 完整复跑均为十项通过，最终页面明确显示出口的期望状态 | `runtime/page-profile-web-v6758-final.log`、`runtime/page-profile-web-v6758-repeat.log`、`runtime/page-profile-web-v6758-final-ui.log` |
+| 本机联合后台回归 | 217/217，0 失败 | `runtime/page-profile-full-v6758-final.log` |
+| 固定源码的清单识别 | 1/1 | `runtime/page-profile-manifest.log` |
+
+配置模式由隔离的测试入口注入 `test/fixtures/page-profile.mjs`，使用既有 profile manager
+与托管数据库，仅密钥提供方和目录内容为测试数据。产品页面和服务保持实际实现。
+默认产品入口没有注入 manager，不会因此操作系统钥匙串。
+
+十项检查覆盖原有配对链路，以及如下业务观察。
+
+- 匿名配置请求返回 401，profile 在第一次有效的配置读取前不存在。
+- 页面显示一条合成订阅、一个节点和一个停用出口。订阅名称包含 HTML 片段，实际 DOM 仍为纯文本，没有生成图片元素。
+- 订阅地址、节点密码、出口认证和 profile control token 均未出现在响应或页面文本中。
+- 两个页面的独立会话读取相同的配置视图，断开一页会清除该页旧内容，另一页仍可读取。
+- 实际宿主进程重启后旧会话返回 401，显式重新配对可读回相同 profile。options 没有变化。
+
+首轮配置实测的业务显示与重新配对已通过，附加的重启后 HTTP 核对遇到 404。
+原因是测试驱动持有重启前的宿主资源路径。修正为重新读取 `/api/plugin-pages` 后整轮通过。
+失败日志 `runtime/page-profile-web-v6758.log` 保留，不计为通过。
+
+补跑还观察到一次浏览器驱动的鼠标坐标落入父页面侧栏，iframe 内没有收到连接按钮事件，
+配对请求也没有发出。日志为 `runtime/page-profile-web-v6758-pointer-diagnostic.log`。
+最终驱动改用真实键盘事件激活已定位的连接按钮，仍独立断言 iframe 收到按钮 click，
+没有直接调用页面业务函数；最终完整十项通过。
+
+这批结果限于本机 Magpie Web、临时配置与测试密钥提供方。未验证产品 native 配对、
+真实系统凭据、日常配置、真实订阅、账号保存、真实代理流量或其他平台 GUI。
+只读接口没有创建内核运行器或调度器，页面明确显示运行状态尚未接入。当前仍没有可用发布版。

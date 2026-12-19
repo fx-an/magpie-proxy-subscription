@@ -1,11 +1,11 @@
 // Explicit stock-release integration experiment. Uses a fresh HOME/config,
 // disabled account/keychain discovery and an isolated browser profile.
-// Usage: node test/page-web-experiment.mjs <magpie> <playwright-module> <browser>
+// Usage: node test/page-web-experiment.mjs <magpie> <playwright-module> <browser> [--profile]
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync,
-  readdirSync, openSync, closeSync, realpathSync } from 'node:fs';
+  readdirSync, openSync, closeSync, realpathSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -14,6 +14,8 @@ import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
 
 const [binary, playwrightModule, browserExecutable] = process.argv.slice(2);
 assert(binary && playwrightModule && browserExecutable, 'three absolute tool paths required');
+const withProfile = process.argv[5] === '--profile';
+assert(process.argv.length === 5 || (process.argv.length === 6 && withProfile), 'unexpected experiment arguments');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'mps-page-web-')));
 const home = join(work, 'home'), configBase = join(work, 'config');
@@ -31,8 +33,29 @@ const [webPort, gatewayPort, servicePort] = await Promise.all([freePort(), freeP
 const key = randomBytes(24).toString('base64url');
 const base = `http://127.0.0.1:${webPort}`;
 const pluginOptions = { experimentalPageService: true, port: servicePort };
+let pluginSpec = join(repo, 'plugin');
+if (withProfile) {
+  // Keep the actual product page, SDK bootstrap and service unchanged. Only
+  // the isolated plugin initializer supplies a synthetic backend key provider.
+  pluginSpec = join(work, 'fixture-plugin');
+  mkdirSync(pluginSpec, { mode: 0o700 });
+  cpSync(join(repo, 'plugin/page'), join(pluginSpec, 'page'), { recursive: true });
+  const manifest = JSON.parse(readFileSync(join(repo, 'plugin/package.json'), 'utf8'));
+  manifest.main = 'index.mjs';
+  writeFileSync(join(pluginSpec, 'package.json'), JSON.stringify(manifest), { mode: 0o600 });
+  writeFileSync(join(pluginSpec, 'index.mjs'), `
+    import { startProfileFixture } from ${JSON.stringify(pathToFileURL(join(repo, 'test/fixtures/page-profile.mjs')).href)};
+    let host;
+    export default { async server(_input, options) {
+      if (options?.experimentalPageService !== true) return {};
+      host ??= startProfileFixture({ port: options.port });
+      await host;
+      return {};
+    } };
+  `, { mode: 0o600 });
+}
 writeFileSync(join(config, 'plugins.json'), JSON.stringify({
-  plugins: [{ spec: join(repo, 'plugin'), options: pluginOptions }],
+  plugins: [{ spec: pluginSpec, options: pluginOptions }],
 }), { mode: 0o600 });
 writeFileSync(join(config, 'settings.json'), JSON.stringify({
   noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: true, gatewayMode: 'on',
@@ -77,14 +100,16 @@ async function start() {
   }
   throw new Error('isolated Magpie did not answer');
 }
-const proof = { version, checks: [], work };
+const proof = { version, mode: withProfile ? 'synthetic-managed-profile' : 'transport-only', checks: [], work };
 function record(check) { proof.checks.push(check); console.log(`PASS ${check}`); }
 try {
   await start();
   const imported = await import(pathToFileURL(playwrightModule).href);
   const { chromium } = imported.default || imported;
   browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
-  const context = await browser.newContext();
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: withProfile ? 1100 : 720 },
+  });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (['http:', 'https:'].includes(url.protocol) && url.hostname !== '127.0.0.1') await route.abort();
@@ -122,8 +147,10 @@ try {
   const handoff = join(config, 'magpie-proxy-subscription', `page-service-${servicePort}.json`);
   assert(existsSync(handoff));
   const firstInstance = JSON.parse(readFileSync(handoff, 'utf8')).instance;
-  const serviceRoot = new URL(plugin.service, new URL(plugin.url, base)).href;
+  let serviceRoot = new URL(plugin.service, new URL(plugin.url, base)).href;
   assert.equal((await context.request.get(`${serviceRoot}api/state`)).status(), 401);
+  assert.equal((await context.request.get(`${serviceRoot}api/profile`)).status(), 401);
+  assert.equal(existsSync(join(config, 'magpie-proxy-subscription', 'default')), false);
   record('stock service proxy rejects anonymous state request');
   const enterPairing = async (target, owner = page) => {
     await owner.bringToFront();
@@ -134,7 +161,9 @@ try {
       document.addEventListener('click', event => window.__pairingTestClicks.push(event.target.id), true);
       button.dataset.testObserved = '1';
     });
-    await target.getByRole('button', { name: '连接', exact: true }).click();
+    // Activate the real focused button with a browser key event. Pointer
+    // coordinates can drift into the parent sidebar after host navigation.
+    await target.getByRole('button', { name: '连接', exact: true }).press('Enter');
     const clicked = await target.locator('#connect').evaluate(button => ({
       clicks: window.__pairingTestClicks, observed: button.dataset.testObserved,
       disabled: button.disabled, codeLength: document.getElementById('code').value.length,
@@ -153,6 +182,32 @@ try {
   });
   const used = await enterPairing(frame);
   record('CLI-issued single-use code pairs and reads state through real iframe');
+  let profileBefore;
+  const checkProfile = async (target, activeSession) => {
+    await target.locator('#profile:not([hidden])').waitFor();
+    assert.match(await target.locator('#profile-summary').textContent(), /订阅 1 · 节点 1 · 出口 1/);
+    assert.equal(await target.locator('#sources li').textContent(), '<img src=x onerror=alert(1)> · ready');
+    assert.equal(await target.locator('#sources img').count(), 0, 'untrusted labels must remain text');
+    assert.equal(await target.locator('#nodes li').textContent(), 'Synthetic Node · socks5');
+    assert.equal(await target.locator('#exits li').textContent(),
+      'Synthetic Exit · Synthetic Node · 127.0.0.1 端口 29111 · 期望停用');
+    const reply = await context.request.get(`${serviceRoot}api/profile`, {
+      headers: { Authorization: activeSession },
+    });
+    assert.equal(reply.status(), 200);
+    const text = await reply.text();
+    const canaries = JSON.parse(readFileSync(join(config, 'page-profile-test-private.json'), 'utf8'));
+    for (const secret of Object.values(canaries)) assert.equal(text.includes(secret), false);
+    assert.equal((await reply.json()).runtimeObserved, false);
+    const pageText = await target.locator('body').textContent();
+    for (const secret of Object.values(canaries)) assert.equal(pageText.includes(secret), false);
+    return text;
+  };
+  if (withProfile) {
+    assert(session);
+    profileBefore = await checkProfile(frame, session);
+    record('real iframe shows allowlisted managed profile and renders untrusted labels as text');
+  }
   const reuse = await context.request.post(`${serviceRoot}api/pair`, {
     data: { code: used.code }, headers: { Origin: 'null' },
   });
@@ -161,11 +216,23 @@ try {
   await secondPage.goto(`${base}/?view=${encodeURIComponent(plugin.key)}`);
   await secondPage.locator(`button[data-plugin-page][data-view="${plugin.key}"]`).click();
   const second = secondPage.frameLocator('iframe.plugin-frame');
+  let secondSession;
+  secondPage.on('request', req => {
+    if (req.url().includes('/_magpie/service/api/state') && req.headers().authorization)
+      secondSession = req.headers().authorization;
+  });
   await second.locator('#pair-form').waitFor();
   await enterPairing(second, secondPage);
+  if (withProfile) {
+    assert(secondSession);
+    assert.equal(await checkProfile(second, secondSession), profileBefore);
+    record('two independently paired real pages observe the same managed profile');
+  }
   await page.bringToFront();
   await frame.getByRole('button', { name: '断开连接' }).click();
   await frame.locator('#status').filter({ hasText: '已断开' }).waitFor();
+  assert.equal(await frame.locator('#profile').isVisible(), false);
+  assert.equal(await frame.locator('#sources').textContent(), '');
   await secondPage.bringToFront();
   await second.getByRole('button', { name: '读取状态' }).click();
   await second.locator('#status').filter({ hasText: '配对成功' }).waitFor();
@@ -186,11 +253,25 @@ try {
   assert.equal(stale.status(), 401);
   await enterPairing(fresh);
   record('official host restart invalidates old session and permits explicit re-pairing');
+  if (withProfile) {
+    const renewed = await context.request.get(`${base}/api/plugin-pages`);
+    assert.equal(renewed.status(), 200);
+    const listing = (await renewed.json()).find(item => item.name === 'magpie-proxy-subscription');
+    assert(listing?.service);
+    serviceRoot = new URL(listing.service, new URL(listing.url, base)).href;
+    assert.equal(await checkProfile(fresh, session), profileBefore);
+    record('managed profile survives real host restart while the old page session is rejected');
+  }
   const saved = JSON.parse(readFileSync(join(config, 'plugins.json'), 'utf8'));
-  assert.deepEqual(saved.plugins.find(row => row.spec === join(repo, 'plugin')).options, pluginOptions);
-  assert.equal(existsSync(join(config, 'magpie-proxy-subscription', 'default')), false);
-  assert(readdirSync(join(config, 'magpie-proxy-subscription')).every(name => name.startsWith('page-service-')));
-  record('plugin options unchanged and no managed profile or keychain adapter opened');
+  assert.deepEqual(saved.plugins.find(row => row.spec === pluginSpec).options, pluginOptions);
+  if (withProfile) {
+    assert.equal(existsSync(join(config, 'page-profile-test-keys.json')), true);
+    record('plugin options unchanged and profile uses only the injected synthetic key provider');
+  } else {
+    assert.equal(existsSync(join(config, 'magpie-proxy-subscription', 'default')), false);
+    assert(readdirSync(join(config, 'magpie-proxy-subscription')).every(name => name.startsWith('page-service-')));
+    record('plugin options unchanged and no managed profile or keychain adapter opened');
+  }
   await page.screenshot({ path: join(work, 'paired.png'), fullPage: true });
   writeFileSync(join(work, 'proof.json'), JSON.stringify(proof, null, 2), { mode: 0o600 });
   console.log(`Evidence ${join(work, 'proof.json')}`);

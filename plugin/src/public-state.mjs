@@ -1,0 +1,36 @@
+// Shared allowlist for authenticated, read-only page and control views.
+export function publicState(store, runtime) {
+  const data = store.view();
+  const sources = data.sources.map(row => ({
+    id: row.id,
+    name: row.name,
+    generation: row.generation,
+    revision: row.revision,
+    status: row.status,
+    last_error: /^[A-Z][A-Z0-9_]{0,63}$/.test(row.last_error ?? '') ? row.last_error : null,
+    attempted: row.attempted,
+    succeeded: row.succeeded,
+    refresh_interval_ms: row.refresh_interval_ms,
+    next_refresh_at: row.next_refresh_at,
+  }));
+  const nodes = data.nodes.map(row => ({
+    source: row.source, revision: row.revision, id: row.id, name: row.name, protocol: row.protocol,
+  }));
+  const groups = data.groups.map(row => ({
+    source: row.source, revision: row.revision, index: row.index,
+    name: row.name, type: row.type,
+    members: row.members.map(member => member.node !== undefined
+      ? { node: member.node } : { group: member.group }),
+  }));
+  const exits = data.exits.map(row => ({
+    id: row.id, name: row.name, source: row.source, revision: row.revision, node: row.node,
+    generation: row.generation, port: row.port, host: '127.0.0.1', enabled: Boolean(row.enabled),
+    needsReview: Boolean(row.needsReview), nodeName: row.nodeName,
+  }));
+  const statuses = runtime.status().map(row => ({
+    exit: row.exit, generation: row.generation, state: row.state,
+    last_error: /^[A-Z][A-Z0-9_]{0,63}$/.test(row.last_error ?? '') ? row.last_error : null,
+    ingress: row.ingress === 'forwarding' ? 'forwarding' : 'rejecting',
+  }));
+  return { sources, nodes, groups, exits, runtime: statuses };
+}

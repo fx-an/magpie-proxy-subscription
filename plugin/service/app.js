@@ -7,12 +7,40 @@
   const status = document.getElementById('status');
   const refresh = document.getElementById('refresh');
   const disconnect = document.getElementById('disconnect');
+  const profile = document.getElementById('profile');
+  function clearProfile() {
+    profile.hidden = true;
+    document.getElementById('profile-summary').textContent = '';
+    for (const id of ['sources', 'nodes', 'exits']) document.getElementById(id).replaceChildren();
+  }
+  function showList(id, entries, describe) {
+    const list = document.getElementById(id);
+    const items = entries.length ? entries.map(describe) : ['暂无记录'];
+    list.replaceChildren(...items.map(text => {
+      const item = document.createElement('li');
+      item.textContent = text;
+      return item;
+    }));
+  }
+  function showProfile(data) {
+    if (data.profile !== 'default' || data.runtimeObserved !== false ||
+        !['sources', 'nodes', 'groups', 'exits'].every(name => Array.isArray(data[name])))
+      throw new Error('INVALID_PROFILE');
+    document.getElementById('profile-summary').textContent =
+      `订阅 ${data.sources.length} · 节点 ${data.nodes.length} · 出口 ${data.exits.length}。运行状态尚未接入。`;
+    showList('sources', data.sources, row => `${row.name} · ${row.status}`);
+    showList('nodes', data.nodes, row => `${row.name} · ${row.protocol}`);
+    showList('exits', data.exits, row =>
+      `${row.name} · ${row.nodeName} · 127.0.0.1 端口 ${row.port} · ${row.enabled ? '期望启用' : '期望停用'}`);
+    profile.hidden = false;
+  }
   function reset(message) {
     generation++;
     token = undefined;
     code.value = '';
     form.hidden = false;
     refresh.hidden = disconnect.hidden = true;
+    clearProfile();
     status.textContent = message;
   }
   async function call(path, options = {}) {
@@ -28,13 +56,20 @@
   }
   async function readState() {
     const current = token;
+    const attempt = ++generation;
+    clearProfile();
     try {
       const state = await call('api/state', { headers: { Authorization: `Bearer ${current}` } });
-      if (token !== current) return;
+      if (token !== current || attempt !== generation) return;
       if (state.status !== 'paired') throw new Error('INVALID_STATE');
+      if (state.profileConnected) {
+        const data = await call('api/profile', { headers: { Authorization: `Bearer ${current}` } });
+        if (token !== current || attempt !== generation) return;
+        showProfile(data);
+      }
       status.textContent = '配对成功，已通过身份验证读取连接状态。';
     } catch (error) {
-      if (token !== current) return;
+      if (token !== current || attempt !== generation) return;
       reset(error.status === 401 ? '连接已失效，请重新配对。' : '读取失败，请重新配对。');
     }
   }

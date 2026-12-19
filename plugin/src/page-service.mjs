@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { publicState } from './public-state.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 const validSecret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -9,6 +10,7 @@ const matches = (supplied, expected) => typeof supplied === 'string' &&
   timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
 const PAIR_TTL = 120000;
 const SESSION_TTL = 15 * 60000;
+const MAX_PROFILE_BYTES = 8 * 1024 * 1024;
 const files = new Map([
   ['/', ['text/html; charset=utf-8', new URL('../service/index.html', import.meta.url)]],
   ['/app.js', ['text/javascript; charset=utf-8', new URL('../service/app.js', import.meta.url)]],
@@ -35,15 +37,27 @@ async function bodyJSON(req) {
 
 // A loopback address and Origin:null are transport checks only. State requires
 // a short-lived session obtained with an out-of-band, single-use pairing code.
-// This first transport experiment deliberately opens no profile or keychain.
-export async function startPageService({ port = 0, now = Date.now } = {}) {
-  if (!Number.isInteger(port) || port < 0 || port > 65535 || typeof now !== 'function')
+// A backend-injected manager owns a dedicated read-only profile handle.
+// Public plugin options cannot choose the manager, key provider or directory.
+export async function startPageService({ port = 0, now = Date.now, profileManager } = {}) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535 || typeof now !== 'function' ||
+      (profileManager !== undefined && typeof profileManager?.open !== 'function'))
     throw new Error('INVALID_PAGE_SERVICE_OPTIONS');
   const assets = new Map([...files].map(([path, [type, url]]) => [path, { type, data: readFileSync(url) }]));
   const issuer = secret();
   const instance = secret();
   const pending = new Map(), sessions = new Map();
-  let host, closing;
+  let host, closing, profileOpening;
+  function openProfile() {
+    if (!profileOpening) {
+      profileOpening = Promise.resolve().then(() => profileManager.open()).then(store => {
+        if (!store || typeof store.view !== 'function' || typeof store.close !== 'function')
+          throw new Error('INVALID_PAGE_PROFILE');
+        return store;
+      }).catch(error => { profileOpening = undefined; throw error; });
+    }
+    return profileOpening;
+  }
   let attempts = 0, attemptWindow = 0;
   const prune = () => {
     const time = now();
@@ -66,12 +80,12 @@ export async function startPageService({ port = 0, now = Date.now } = {}) {
       if (closing) throw fail(503, 'service_closing');
       if (req.headers.host !== host) throw fail(403, 'bad_host');
       const path = req.url;
-      if (!files.has(path) && !['/internal/pairing', '/api/pair', '/api/state', '/api/session'].includes(path))
+      if (!files.has(path) && !['/internal/pairing', '/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path))
         throw fail(404, 'not_found');
       if (req.headers.origin && req.headers.origin !== 'null') throw fail(403, 'bad_origin');
       const hasBody = req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0;
-      if (req.method === 'OPTIONS' && ['/api/pair', '/api/state', '/api/session'].includes(path)) {
-        const method = path === '/api/pair' ? 'POST' : path === '/api/state' ? 'GET' : 'DELETE';
+      if (req.method === 'OPTIONS' && ['/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path)) {
+        const method = path === '/api/pair' ? 'POST' : path === '/api/session' ? 'DELETE' : 'GET';
         const header = path === '/api/pair' ? 'content-type' : 'authorization';
         if (req.headers.origin !== 'null' || hasBody ||
             req.headers['access-control-request-method'] !== method ||
@@ -128,7 +142,30 @@ export async function startPageService({ port = 0, now = Date.now } = {}) {
       if (hasBody) throw fail(400, 'body_forbidden');
       if (path === '/api/state') {
         if (req.method !== 'GET') throw fail(405, 'method_not_allowed');
-        return send(200, { status: 'paired', instance, profileConnected: false });
+        return send(200, { status: 'paired', instance, profileConnected: Boolean(profileManager) });
+      }
+      if (path === '/api/profile') {
+        if (req.method !== 'GET') throw fail(405, 'method_not_allowed');
+        if (!profileManager) throw fail(503, 'profile_unavailable');
+        let data;
+        try {
+          const store = await openProfile();
+          // No runtime, account adapter, scheduler or network operation is
+          // created by this view. Empty runtime observations mean unobserved.
+          data = JSON.stringify({
+            profile: 'default', runtimeObserved: false,
+            ...publicState(store, { status: () => [] }),
+          });
+        } catch { throw fail(503, 'profile_unavailable'); }
+        prune();
+        if (closing) throw fail(503, 'service_closing');
+        if (!sessions.has(token)) throw fail(401, 'unauthorized');
+        if (Buffer.byteLength(data) > MAX_PROFILE_BYTES) throw fail(503, 'profile_too_large');
+        if (!res.destroyed && !res.writableEnded) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(data);
+        }
+        return;
       }
       if (req.method !== 'DELETE') throw fail(405, 'method_not_allowed');
       sessions.delete(token);
@@ -157,6 +194,15 @@ export async function startPageService({ port = 0, now = Date.now } = {}) {
         closing = new Promise(resolve => {
           server.close(() => resolve());
           server.closeAllConnections();
+        }).then(async () => {
+          // A manager that was never requested never opens. An in-flight
+          // successful open is still closed when the service is shutting down.
+          const opening = profileOpening;
+          if (opening) {
+            let store;
+            try { store = await opening; } catch { return; }
+            store.close();
+          }
         });
       }
       return closing;

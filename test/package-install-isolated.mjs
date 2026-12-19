@@ -5,13 +5,19 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync,
   writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPluginPackage } from '../scripts/package-plugin.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 import { openProfile } from '../plugin/index.mjs';
 
-assert.equal(process.platform, 'darwin', 'this explicit OS sandbox experiment is macOS-only');
+const ci = process.argv[3] === '--ci' && process.env.CI === 'true';
+if (ci) {
+  assert.equal(typeof Bun, 'object');
+  assert(isAbsolute(process.env.MPS_MAGPIE_ASSET_ROOT ?? ''));
+}
+assert(process.platform === 'darwin' || ci, 'other platforms require disposable CI');
+assert(process.argv.length === 3 || ci && process.argv.length === 4);
 const binary = realpathSync(process.argv[2] ?? '');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const root = temporaryPrivateDirectory(tmpdir(), 'mps-package-install-');
@@ -26,23 +32,35 @@ writeFileSync(sandbox, `(version 1)
 (deny file-read* file-write* (subpath ${JSON.stringify(homedir())}))
 (allow file-read-metadata (subpath ${JSON.stringify(homedir())}))
 (allow file-read* (subpath ${JSON.stringify(repo)}))
+${ci ? `(allow file-read* (subpath ${JSON.stringify(process.env.MPS_MAGPIE_ASSET_ROOT)}))
+(allow file-read* (literal ${JSON.stringify(process.execPath)}))` : ''}
 (deny network-outbound)
 `, { mode: 0o600 });
-const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, TMPDIR: root,
+const env = { ...(ci ? process.env : {}),
+  PATH: ci ? process.env.PATH : '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, TMPDIR: root,
   XDG_CONFIG_HOME: configBase, XDG_CACHE_HOME: join(root, 'cache'),
   XDG_DATA_HOME: join(root, 'data'), XDG_STATE_HOME: join(root, 'state'),
   CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
   MAGPIE_NO_ACCOUNTS: '1', MAGPIE_NO_KEYCHAIN: '1',
-  MAGPIE_BUN: join(repo, '.tools/bun-1.4.2/bun'), DO_NOT_TRACK: '1', BUN_INSTALL_AUTO: 'disable',
+  MAGPIE_BUN: ci ? process.execPath : join(repo, '.tools/bun-1.4.2/bun'),
+  DO_NOT_TRACK: '1', BUN_INSTALL_AUTO: 'disable',
+  HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9',
+  ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost,::1',
 };
-const cli = (...args) => execFileSync('/usr/bin/sandbox-exec', ['-f', sandbox, binary, ...args], {
-  env, cwd: root, encoding: 'utf8', timeout: 60000,
+if (ci && process.platform === 'win32') Object.assign(env, {
+  USERPROFILE: home, APPDATA: join(root, 'appdata'), LOCALAPPDATA: join(root, 'localappdata'),
+  TEMP: root, TMP: root,
 });
+const cli = (...args) => process.platform === 'darwin'
+  ? execFileSync('/usr/bin/sandbox-exec', ['-f', sandbox, binary, ...args], {
+    env, cwd: root, encoding: 'utf8', timeout: 60000,
+  }) : execFileSync(binary, args, { env, cwd: root, encoding: 'utf8', timeout: 120000 });
 const proof = { version: cli('--version').trim(), root, checks: [] };
 function record(check) { proof.checks.push(check); console.log(`PASS ${check}`); }
 const unpack = (archive, directory) => {
   mkdirSync(directory, { mode: 0o700 });
-  execFileSync('/usr/bin/tar', ['-xzf', archive, '-C', directory]);
+  execFileSync(process.platform === 'win32' ? 'tar.exe' : '/usr/bin/tar',
+    ['-xzf', archive, '-C', directory]);
   return join(directory, 'package');
 };
 const first = buildPluginPackage({ output: join(root, 'artifact-one') });

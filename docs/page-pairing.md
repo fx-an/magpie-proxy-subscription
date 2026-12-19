@@ -17,7 +17,7 @@
 
 `Origin: null`、`Host` 和宿主 service 路径只参与传输边界检查。授权依据是用户取得的一次性码及后续会话。没有创建匿名 token bootstrap 接口。
 
-默认入口的会话仍只读取 `{status: "paired", instance, profileConnected: false}`，不打开 managed profile 或系统钥匙串。后台现在可以注入专用 profile manager，供已配对页面读取脱敏业务视图。当前接线仅通过临时配置与测试密钥提供方启用，尚未增加公开选项或开启日常环境的 profile 接入。
+默认入口的会话仍只读取 `{status: "paired", instance, profileConnected: false}`，不打开 managed profile 或系统钥匙串。显式设置 `profileEnabled: true` 后，正式入口会接入系统凭据提供方，供已配对页面首次创建或打开托管配置。该入口已在临时配置、真实 macOS 凭据提供方和本机原版 Magpie Web 中通过实测，日常配置没有启用。
 
 ## 已配对页面的配置只读视图
 
@@ -31,7 +31,7 @@
 - 此接口只允许 GET，响应上限 8 MiB。打开失败返回固定错误，不回显钥匙串或数据库诊断。新认证请求可显式重试打开，不后台重放。异步打开期间撤销或过期的会话不能取得结果。
 - 服务关闭时等待已经发起的打开结束，并关闭成功打开的专用句柄。没有发生配置读取时不会为清理而打开配置。
 
-这里的“只读”限定页面业务接口。托管管理器首次打开时仍可能初始化数据库或执行既有迁移。本轮只在临时目录执行这些操作，真实系统钥匙串与日常配置接线继续待验。
+这里的“只读”限定页面业务接口。托管管理器首次打开时仍可能初始化数据库或执行既有迁移。真实 macOS 凭据提供方与正式入口的隔离实测已通过，测试只创建并精确删除随机测试项。日常配置、其他平台凭据提供方与业务写入仍待验。
 
 ## 本地复跑
 
@@ -49,7 +49,7 @@
 BUN_INSTALL_AUTO=disable .tools/bun-1.4.2/bun test --timeout 120000 test/page-service.test.mjs
 ```
 
-实验服务在隔离的 Magpie 配置中显式启用。配置选项只有 `experimentalPageService` 与端口，不放任何秘密。本机配对命令的参数是该实验服务生成的私有交接文件。
+实验服务在隔离的 Magpie 配置中显式启用。配置选项为实验开关、端口和可选的 `profileEnabled` 布尔值，不放任何秘密。本机配对命令的参数是该实验服务生成的私有交接文件。
 
 ```sh
 .tools/bun-1.4.2/bun plugin/pair.mjs /absolute/private/config/magpie-proxy-subscription/page-service-3477.json
@@ -75,8 +75,8 @@ node test/page-web-experiment.mjs /absolute/magpie /absolute/playwright/index.js
 
 ## 后续验收
 
-- 将已通过临时配置实验的只读接线接入正式入口，单独验证真实系统凭据提供方与故障处理。
-- 在官方桌面宿主上验证 loopback 页面导航与配对。当前静态入口在桌面 `service` 为空时显示待验提示，不自动访问猜测端口。
+- 正式入口与真实 macOS 系统凭据的隔离实测已通过，继续补齐其他平台与实际发布版桌面的生命周期验收。
+- native 已支持经真实 SDK 握手后的严格 loopback 导航，并通过缓存源码的真实 Wails/WKWebView 配对、撤销、宿主重启和重新配对。仍需已安装原生应用完整验收，详情见[桌面配对与系统凭据验证](native-page-validation.md)。
 - 加入订阅和出口操作，逐项验证代次、确认、未知结果和重启后的处理。
 - 通过官方 Management API 接入账号预览、保存、读回及解绑，再补真实账号的小范围授权实验。
 - 保留六平台后台和真实宿主的独立支持状态。配对通过不会自动放行正式发布。

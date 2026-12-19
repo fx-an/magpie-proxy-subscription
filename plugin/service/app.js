@@ -44,15 +44,21 @@
     status.textContent = message;
   }
   async function call(path, options = {}) {
-    const response = await fetch(path, {
-      ...options, credentials: 'omit', cache: 'no-store', redirect: 'error',
-    });
-    if (!response.ok) {
-      const error = new Error('REQUEST_FAILED');
-      error.status = response.status;
-      throw error;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(path, {
+        ...options, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
+      });
+      if (!response.ok) {
+        const error = new Error('REQUEST_FAILED');
+        error.status = response.status;
+        throw error;
+      }
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
     }
-    return response.json();
   }
   async function readState() {
     const current = token;

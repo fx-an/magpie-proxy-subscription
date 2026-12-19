@@ -1,12 +1,12 @@
 // Explicit stock-release integration experiment. Uses a fresh HOME/config,
 // disabled account/keychain discovery and an isolated browser profile.
-// Usage: node test/page-web-experiment.mjs <magpie> <playwright-module> <browser> [--profile]
+// Usage: node test/page-web-experiment.mjs <magpie> <playwright-module> <browser> [--profile|--system-profile]
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync,
   readdirSync, openSync, closeSync, realpathSync, cpSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -14,7 +14,9 @@ import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
 
 const [binary, playwrightModule, browserExecutable] = process.argv.slice(2);
 assert(binary && playwrightModule && browserExecutable, 'three absolute tool paths required');
-const withProfile = process.argv[5] === '--profile';
+const withSystemProfile = process.argv[5] === '--system-profile';
+if (withSystemProfile) assert.equal(process.platform, 'darwin', 'this OS credential host experiment is macOS-only');
+const withProfile = process.argv[5] === '--profile' || withSystemProfile;
 assert(process.argv.length === 5 || (process.argv.length === 6 && withProfile), 'unexpected experiment arguments');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'mps-page-web-')));
@@ -33,8 +35,9 @@ const [webPort, gatewayPort, servicePort] = await Promise.all([freePort(), freeP
 const key = randomBytes(24).toString('base64url');
 const base = `http://127.0.0.1:${webPort}`;
 const pluginOptions = { experimentalPageService: true, port: servicePort };
+if (withSystemProfile) pluginOptions.profileEnabled = true;
 let pluginSpec = join(repo, 'plugin');
-if (withProfile) {
+if (withProfile && !withSystemProfile) {
   // Keep the actual product page, SDK bootstrap and service unchanged. Only
   // the isolated plugin initializer supplies a synthetic backend key provider.
   pluginSpec = join(work, 'fixture-plugin');
@@ -69,7 +72,25 @@ const env = {
   MAGPIE_ADDR: `127.0.0.1:${gatewayPort}`, MAGPIE_WEB_KEY: key,
   HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9',
   ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost,::1',
+  CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
 };
+let sandboxProfile;
+if (withSystemProfile) {
+  // Bun's macOS secrets API needs the login account's HOME to find its default
+  // keychain. Keep the Magpie process away from every other user-home file
+  // with an additional OS sandbox. XDG and agent homes remain temporary.
+  const realHome = homedir();
+  env.HOME = realHome;
+  sandboxProfile = join(work, 'credential-host.sb');
+  writeFileSync(sandboxProfile, `(version 1)
+(allow default)
+(deny file-read* file-write* (subpath ${JSON.stringify(realHome)}))
+(allow file-read-metadata (subpath ${JSON.stringify(realHome)}))
+(allow file-read* (subpath ${JSON.stringify(repo)}))
+(allow file-read* file-write* (subpath ${JSON.stringify(join(realHome, 'Library/Keychains'))}))
+(allow file-read* (literal ${JSON.stringify(join(realHome, 'Library/Preferences/com.apple.security.plist'))}))
+`, { mode: 0o600 });
+}
 const version = execFileSync(binary, ['--version'], { env, encoding: 'utf8' }).trim();
 const log = openSync(join(work, 'magpie.log'), 'a', 0o600);
 let child, browser;
@@ -83,7 +104,12 @@ async function stop() {
   if (!ended) { child.kill('SIGKILL'); await exit; }
 }
 async function start() {
-  child = spawn(binary, ['web', '--addr', `127.0.0.1:${webPort}`, '--no-open', '--gateway'], {
+  const arguments_ = ['web', '--addr', `127.0.0.1:${webPort}`, '--no-open', '--gateway'];
+  child = sandboxProfile
+    ? spawn('/usr/bin/sandbox-exec', ['-f', sandboxProfile, binary, ...arguments_], {
+      env, cwd: work, stdio: ['ignore', log, log],
+    })
+    : spawn(binary, arguments_, {
     env, cwd: work, stdio: ['ignore', log, log],
   });
   child.on('error', () => {});
@@ -100,7 +126,8 @@ async function start() {
   }
   throw new Error('isolated Magpie did not answer');
 }
-const proof = { version, mode: withProfile ? 'synthetic-managed-profile' : 'transport-only', checks: [], work };
+const proof = { version, mode: withSystemProfile ? 'real-system-credentials-synthetic-profile'
+  : withProfile ? 'synthetic-managed-profile' : 'transport-only', checks: [], work };
 function record(check) { proof.checks.push(check); console.log(`PASS ${check}`); }
 try {
   await start();
@@ -205,6 +232,19 @@ try {
   };
   if (withProfile) {
     assert(session);
+    if (withSystemProfile) {
+      await frame.locator('#profile:not([hidden])').waitFor();
+      assert.match(await frame.locator('#profile-summary').textContent(), /订阅 0 · 节点 0 · 出口 0/);
+      execFileSync(join(repo, '.tools/bun-1.4.2/bun'), ['-e', `
+        import { createMagpieProfileManager } from ${JSON.stringify(pathToFileURL(join(repo, 'plugin/src/magpie-profile.mjs')).href)};
+        import { populateProfileFixture } from ${JSON.stringify(pathToFileURL(join(repo, 'test/fixtures/page-profile.mjs')).href)};
+        const store = await createMagpieProfileManager({configDirectory: ${JSON.stringify(config)}}).open();
+        try { populateProfileFixture(store, ${JSON.stringify(config)}); } finally { store.close(); }
+      `], { env, timeout: 30000, stdio: 'pipe' });
+      await frame.getByRole('button', { name: '读取状态' }).press('Enter');
+      await frame.locator('#profile-summary').filter({ hasText: /订阅 1/ }).waitFor();
+      record('unchanged product entry creates and reopens its temporary profile using real OS credentials');
+    }
     profileBefore = await checkProfile(frame, session);
     record('real iframe shows allowlisted managed profile and renders untrusted labels as text');
   }
@@ -264,7 +304,10 @@ try {
   }
   const saved = JSON.parse(readFileSync(join(config, 'plugins.json'), 'utf8'));
   assert.deepEqual(saved.plugins.find(row => row.spec === pluginSpec).options, pluginOptions);
-  if (withProfile) {
+  if (withSystemProfile) {
+    assert.equal(existsSync(join(config, 'page-profile-test-keys.json')), false);
+    record('product entry uses OS credentials without a test key-provider file');
+  } else if (withProfile) {
     assert.equal(existsSync(join(config, 'page-profile-test-keys.json')), true);
     record('plugin options unchanged and profile uses only the injected synthetic key provider');
   } else {
@@ -291,4 +334,18 @@ try {
   await browser?.close();
   await stop();
   closeSync(log);
+  if (withSystemProfile) {
+    const refPath = join(config, 'magpie-proxy-subscription/default/key.ref');
+    if (existsSync(refPath)) {
+      const reference = readFileSync(refPath, 'utf8');
+      assert.match(reference, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      execFileSync(join(repo, '.tools/bun-1.4.2/bun'), ['-e', `
+        import assert from 'node:assert/strict';
+        const item = { service: 'magpie-proxy-subscription.profile.v1', name: ${JSON.stringify(reference)} };
+        await Bun.secrets.delete(item);
+        assert.equal(await Bun.secrets.get(item), null);
+      `], { env, timeout: 30000, stdio: 'pipe' });
+      console.log('PASS only the temporary profile OS credential was deleted and absence confirmed');
+    }
+  }
 }

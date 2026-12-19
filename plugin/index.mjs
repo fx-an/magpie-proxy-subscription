@@ -5,7 +5,14 @@ async function initialize(_input, options) {
   if (options?.experimentalPageService !== true) return {};
   if (!pageHost) {
     pageHost = import('./src/page-host.mjs')
-      .then(({ startMagpiePageHost }) => startMagpiePageHost({ port: options.port }))
+      .then(async ({ startMagpiePageHost }) => {
+        let profileManager;
+        if (options.profileEnabled === true) {
+          const { createMagpieProfileManager } = await import('./src/magpie-profile.mjs');
+          profileManager = createMagpieProfileManager();
+        }
+        return startMagpiePageHost({ port: options.port, profileManager });
+      })
       .catch(error => { pageHost = undefined; throw error; });
   }
   await pageHost;

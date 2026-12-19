@@ -68,13 +68,20 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy',
-      `default-src 'none'; script-src 'self' http://${host}; style-src 'self' http://${host}; ` +
-      `connect-src 'self' http://${host}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`);
+    if (files.has(req.url)) {
+      res.setHeader('Content-Security-Policy',
+        `default-src 'none'; script-src 'self' http://${host}; style-src 'self' http://${host}; ` +
+        `connect-src 'self' http://${host}; base-uri 'none'; form-action 'none'; ` +
+        `sandbox allow-scripts; frame-ancestors 'self' wails://localhost http://wails.localhost`);
+    }
     const send = (status, value) => {
       if (res.destroyed || res.writableEnded) return;
-      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(value === undefined ? undefined : JSON.stringify(value));
+      const data = value === undefined ? undefined : JSON.stringify(value);
+      res.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        ...(status === 204 ? {} : { 'Content-Length': Buffer.byteLength(data ?? '') }),
+      });
+      res.end(data);
     };
     try {
       if (closing) throw fail(503, 'service_closing');
@@ -101,7 +108,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         if (!['GET', 'HEAD'].includes(req.method)) throw fail(405, 'method_not_allowed');
         if (hasBody) throw fail(400, 'body_forbidden');
         const asset = assets.get(path);
-        res.writeHead(200, { 'Content-Type': asset.type });
+        res.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': asset.data.length });
         res.end(req.method === 'HEAD' ? undefined : asset.data);
         return;
       }
@@ -162,7 +169,8 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         if (!sessions.has(token)) throw fail(401, 'unauthorized');
         if (Buffer.byteLength(data) > MAX_PROFILE_BYTES) throw fail(503, 'profile_too_large');
         if (!res.destroyed && !res.writableEnded) {
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': Buffer.byteLength(data) });
           res.end(data);
         }
         return;

@@ -246,6 +246,25 @@ test('page app keeps credentials in memory and uses no options or browser storag
   assert.match(js, /redirect: 'error'/);
 });
 
+test('JSON APIs keep credential checks and CORS without document sandbox response policies', timeout, async t => {
+  const f = await fixture(t);
+  const anonymous = await f.call('/api/state', { origin: 'null' });
+  assert.equal(anonymous.status, 401);
+  assert.equal(anonymous.headers['access-control-allow-origin'], 'null');
+  assert.equal(anonymous.headers['content-security-policy'], undefined);
+  assert.equal(anonymous.headers['x-content-type-options'], 'nosniff');
+  assert.match(anonymous.headers['content-type'], /^application\/json/);
+  assert.equal(Number(anonymous.headers['content-length']), Buffer.byteLength(anonymous.text));
+  const root = await f.call('/');
+  assert.match(root.headers['content-security-policy'], /sandbox allow-scripts/);
+  assert.match(root.headers['content-security-policy'], /frame-ancestors 'self' wails:\/\/localhost http:\/\/wails\.localhost/);
+  const preflight = await f.call('/api/pair', { method: 'OPTIONS', origin: 'null', headers: {
+    'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type',
+  } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers['content-length'], undefined);
+});
+
 test('profile route remains unavailable by default and rejects writes', timeout, async t => {
   const f = await fixture(t);
   assert.equal((await f.call('/api/profile')).status, 401);

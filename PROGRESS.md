@@ -576,12 +576,41 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 该版本仍没有页面专属受信 bootstrap、profile control token 交付或可信页面身份 API。
   `Origin: null`、opaque origin、loopback `Host` 和公开 service 路由仍不能作为页面身份，
   也不能把控制 token 写入 Magpie options。
-- 早期升级记录曾把签名和 Gatekeeper 记为通过。当前 macOS 15.7.3 对同一归档复验时，
+- 早期升级记录曾把签名和 Gatekeeper 记为通过。随后在默认沙箱内、macOS 15.7.3 上复验时，
   `codesign -v --deep --strict` 报 `invalid signature`，`spctl --assess --type execute`
-  报 `internal error in Code Signing subsystem`。因此签名复验不计为当前通过项。应用实际启动
-  只证明本机实验可运行。
+  报 `internal error in Code Signing subsystem`。当时未计为通过。后续沙箱外复验已通过，
+  这一环境限制及更正见下节。
 - 这批实验确认了“可以安装和加载页面资源”，没有确认后台受信控制、真实账号、真实订阅、
   真实代理流量、native 重连或宿主重启恢复。结论仍是插件不能发布为可用版本。
 - 文档推送后按六平台工作流的非 Windows 同一 15 个测试文件在允许本机回环监听的环境中复跑，
  结果为 **196 pass / 0 fail**，用时 17.67 秒。日志为
   `runtime/local-after-v6730-doc-push.log`。该复跑只确认后台回归没有被文档批次影响。
+
+### 2026-12-19 · 原版 Magpie 的用户主动配对
+
+- 用户明确说明不依赖 Magpie 上游改造。复核已有的 `magpie.page.service` 后，纠正“必须等待
+  上游提供秘密 bootstrap API 才能继续”的判断，采用[本机命令签发一次性码、用户主动配对](docs/page-pairing.md)。
+- 新增 opt-in 页面服务。默认入口不打开 profile、钥匙串或代理，页面只读取实验开关并导航到
+  SDK 提供的 Web service。签发凭据留在私有交接文件，配对码两分钟有效且只能使用一次，
+  页面换得十五分钟只读会话。profile control token 和 Magpie 管理 key 不进入页面或 options。
+- 公开页面壳不包含凭据。状态读取、过期、单独撤销、并发用码、宿主替换、Origin/Host、
+  请求体限制和私有文件校验均有测试。当前只返回实验连接身份，不接业务写入。
+- 本机新增测试 **13/13**，与既有后台联合回归 **209/209**、0 失败，17.75 秒。
+  日志为 `runtime/page-service-focused.log` 与 `runtime/page-pairing-full-final.log`。
+  固定宿主清单测试 **1/1**，日志为 `runtime/page-pairing-manifest.log`。
+- 官方 Magpie **v0.1.6730** Web 已完成两次完整成功的真实 parent/SDK/iframe 实验，每次
+  七项检查通过，覆盖配对、重复用码拒绝、两个独立页面、单独撤销、真实宿主重启、旧会话拒绝
+  和显式重新配对。日志为 `runtime/page-web-click-diagnostic.log` 与
+  `runtime/page-web-official-verified.log`，结构化结果保存在
+  `runtime/page-web-official-verified-proof.json`，截图为 `runtime/page-web-official-paired.png`。
+- 补齐“实验未开启时不导航服务端口”的页面保护后，再以全新隔离环境通过同样七项检查，
+  记录为 `runtime/page-web-opt-in-final.log`。
+- 实验修正了 sandbox 不允许 HTML 表单提交的问题，改用按钮及键盘事件。浏览器驱动显式选择
+  实际侧栏入口、激活待操作页面，并验证点击送达当前 iframe，不模拟 SDK 返回值或网络响应。
+  早期驱动失败和诊断日志保留。
+- 全部应用实验使用独立 HOME、配置和浏览器上下文，关闭账号和钥匙串发现并阻断公网请求。
+  没有修改 Magpie 源码、应用包、用户账号或日常配置。options 保持原值，managed profile 未创建。
+- 在沙箱外重做 macOS 校验，`codesign` 返回 `valid on disk`，Gatekeeper 返回 `accepted` 与
+  `source=Notarized Developer ID`，两者退出码均为 0。此前沙箱内的报错不再作为签名失效证据。
+- 页面配对测试已加入六平台工作流。此批仍是连接实验，native 桌面配对、实际 profile 脱敏视图、
+  订阅/出口页面操作和正式账号保存继续待验，不发布可用插件。

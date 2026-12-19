@@ -24,7 +24,7 @@
 | 保存结果与健康 | 仅排除审计过的只读 egress，严格比较其余公开快照；状态为配置已观察/健康未核验 | 页面不能合并成“流量已生效”；真实检测要绑定快照摘要和时间，失败不触发自动换路 |
 | 并发修改 | [P0-H](../spikes/p0/write-lock/README.md) 同配置互斥、过期预览拒写和中断后只读核对通过。外部修改仍可能被覆盖 | 统一真实宿主的配置目录，接入差异预览和明确确认。无法核对时暂停写入，提示避免同时在其他客户端编辑 |
 | Claude 客户端环境 | [P0-C](p0-c-findings.md) 普通保存可能同步 HTTP env；P0-E 已有 isolated=true 的独立合成登录状态中，客户端文件精确不变；外部翻 false 后正式 save 仍会同步 CLI 其他账号 | 已接受原版同步行为，保存与解绑前说明影响。普通模式仍须通过其他保存检查。隔离状态仍可能被外部修改。不得自动开模式或删除登录来取得准入，不把同步当 CLI 路由证明 |
-| web 认证引导 | 既有实际 Handler/bridge/options/Bun/service 与真实 Chromium 探针；schema v6 已用跨进程测试验证 profile 级加密控制身份，schema v7 增加后台加密绑定记录 | 固定 bridge 没有只向当前插件 iframe 交付秘密的调用。不能以 `Origin: null`、opaque origin 或 loopback `Host` 替代认证。当前不接入或放行产品管理页面；等待受信 bootstrap 能力，再验证双页面与重连。旧固定 canary 在前端断言拼回，不作完整后台保管证明 |
+| web 认证引导 | 2026-12-19 的[用户主动配对实验](page-pairing.md)在官方 v0.1.6730 Web 通过实际 parent/SDK、双页面独立会话、单独撤销及宿主重启后重新配对。使用原版 `magpie.page.service` 和本机私有签发凭据 | 无需等待上游 API，继续完成实际 profile 及业务接线。当前只读接口仅验证连接身份，不读取 profile 或账号。`Origin: null`、Host 和 service 路径均不充当授权依据。native 另验 |
 | options 并发与页面实例 | 固定 Magpie 在锁内重读配置，只替换目标插件的整个 options 对象，因此不会覆盖其他插件条目。真实双页面探针复现同一插件的旧快照回写会覆盖其兄弟字段 | 产品页面不得调用 `magpie.options.set`，运行态和用户设置写入 profile 数据库。单窗口 iframe 复用、`keepAlive` 与桌面单实例均不构成跨窗口独占保证；不以“用户只开一页”作为修复 |
 | web 失联恢复 | P0-D 旧页面显式重连，不重载 parent、不再写 options、不重放假内核启动 | 不是自动恢复或未知账号写入恢复；不得盲目重试可能已提交的操作 |
 | 原生桌面认证 | P0-E 真实隐藏 WKWebView/实际 parent/SDK/Bun 单页首次引导通过；2026-12-17 fixture 显式重连会重新读取 options，不重载主窗口、不重放启停；null HTTP Origin、无/错 key 拒绝、明确关闭有审计 | 仅固定源码 macOS 探针，仍使用 fixture 的 options token；不是产品新身份接线或产品 native 重连，也未验证发布版兼容、双页面并发或宿主重启恢复；旧轮次固定 canary 检查不作最终秘密隔离证据 |

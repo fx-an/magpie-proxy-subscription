@@ -57,7 +57,7 @@ A 完成初始化后，B 在一秒限流间隔以外提交其旧空快照，实�
 
 2026-12-17 下一轮新增 [Magpie profile manager](../plugin/src/magpie-profile.mjs)，固定从 Magpie settings directory 映射 `default` profile，不使用随 workspace 改变的 `input.directory`。同一宿主的多个页面初始化共享同一个打开 Promise；独立宿主通过私有初始化锁收敛到同一 profile，并在成功校验密钥与数据库后开放旧 profile。相关测试及回归记录见[项目进度](../PROGRESS.md#2026-12-17--p3-下一轮--magpie-稳定-profile-映射与引导安全边界)。此处只解决 profile 选择和身份首次创建的后台竞态。真实双页面 options 写入仍是整对象替换，页面尚未集成，所以首次初始化竞争仍未关闭。
 
-另外，固定 page bridge 没有插件页面专属的秘密传递 API。Opaque origin、`Origin: null` 和 loopback `Host` 都无法确认请求者是本插件页面。故不能通过匿名 bootstrap 把控制 token 发给页面。安全闭环依赖宿主提供仅向当前插件 iframe 开放的引导调用，并避免用陈旧 options 对象覆盖其他字段。
+另外，固定 page bridge 没有插件页面专属的秘密传递 API。Opaque origin、`Origin: null` 和 loopback `Host` 都无法确认请求者是本插件页面，不能通过匿名 bootstrap 把控制 token 发给页面。2026-12-19 采用[本机命令签发一次性码、用户主动配对](page-pairing.md)验证另一条认证路径，取消“必须等待宿主新增引导 API”的前提。页面仍不写 options。
 
 ## 6. 源码审计锚点
 
@@ -114,6 +114,6 @@ A 完成初始化后，B 在一秒限流间隔以外提交其旧空快照，实�
 
 现有限制内的产品策略是把 profile 数据库作为运行身份、运行状态和用户设置的唯一写入来源，产品页面不调用 `magpie.options.set`，也不把 token 放进 options。这样可以避免本插件制造旧 options 快照写竞争，但不会改变 Magpie API 对其他调用方的整对象替换行为。单窗口页面复用只能作为宿主已有行为，不能作为全局单实例保证。
 
-**P0 处置结论。** profile 映射和首次身份选举的后台工作已通过既有测试。P0 调查和架构决策在现有范围内收敛。固定上游没有安全页面引导能力，所以当前不接入或放行产品管理页面。P0 产品验收仍未通过，双窗口产品接线、产品 native 重连和宿主重启恢复均未验证。已有 native fixture 的显式重连结果只属于探针证据。
+**P0 处置结论更新于 2026-12-19。** profile 映射和首次身份选举的后台工作已有既有测试。页面集成改用用户主动配对，可在原版 Magpie 的扩展接口上继续验证，不再等待上游 API。实验连接通过后，还需将页面接到 profile、完成 native 产品重连及业务恢复验收。已有 native fixture 的显式重连结果继续只属于探针证据。
 
-重新打开页面集成的门槛是 Magpie 提供并在 web 与 native 验证只对已识别 iframe 交付的受信 bootstrap 能力。产品接线后还须通过两个独立页面读取同一 profile 身份、无 options 写入、旧页面明确重连以及 native 宿主重启恢复测试。只有在产品另有“同一 profile 同时只允许一个控制页面”的需求时，才需要再设计带过期与 fencing 语义的共享租约；单页约定不能替代它。
+页面接线须分别验证一次性配对、过期与撤销、两个页面读取同一 profile、无 options 写入、旧页面明确重连及 native 宿主重启。当前没有新增“同一 profile 同时只允许一个控制页面”的产品限制。

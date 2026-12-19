@@ -119,12 +119,41 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 token 交付或可信页面身份 API。因此仍不能使用 `Origin: null`、opaque origin、loopback
 `Host` 或公开 `magpie.service` 路由来冒充页面身份，也不能把控制 token 写入 Magpie options。
 
-需要单独披露一个复验差异。升级实验的早期记录曾把应用签名和 Gatekeeper 记为通过。当前在
+需要单独披露一个复验差异。升级实验的早期记录曾把应用签名和 Gatekeeper 记为通过。随后在默认沙箱内，
 macOS 15.7.3 上对同一 SHA-256 已核对的归档重新解压后执行 `codesign -v --deep --strict`
 和 `spctl --assess --type execute`，分别得到 `invalid signature (code or signature have
-been modified)` 和 `internal error in Code Signing subsystem`。因此本文件不把签名或
-Gatekeeper 复验列为当前通过项。应用实际启动成功只能证明本机这次实验可运行，不能替代可重复的
-签名验证。
+been modified)` 和 `internal error in Code Signing subsystem`。2026-12-19 继续在同一电脑的
+沙箱外执行相同检查，`codesign` 返回 `valid on disk` 和 `satisfies its Designated Requirement`，
+`spctl` 返回 `accepted`、`source=Notarized Developer ID`，两个退出码均为 0。
+据此更正早先的结论。沙箱内报错不能证明应用签名无效，当前本机签名和 Gatekeeper 复验均通过。
 
 这批实验仍不能证明真实账号写入、真实订阅、供应商请求、代理流量、native 宿主重连或宿主重启
 恢复。结论保持不变。插件目前可以安装和加载页面资源，但还不能发布为可用插件。
+
+## v0.1.6730 原版 Web 的一次性配对实测
+
+2026-12-19 使用当前官方应用的现有可执行文件，新增并运行
+`test/page-web-experiment.mjs`。所有 Magpie HOME、配置、缓存和浏览器上下文均为新建隔离环境。
+通过 `MAGPIE_NO_ACCOUNTS=1` 和 `MAGPIE_NO_KEYCHAIN=1` 关闭发现，公网请求由拒绝代理及浏览器路由拦截。
+没有修改 Magpie 源码、应用包或用户日常配置。
+
+两次完整成功的记录分别为 `runtime/page-web-click-diagnostic.log` 和
+`runtime/page-web-official-verified.log`。每次均完成七项检查。
+
+| 检查 | 结果 |
+| --- | --- |
+| 官方宿主识别 `magpie.page.service` | 通过 |
+| 实际 parent/SDK 导航 sandbox iframe 到配对页 | 通过 |
+| 经宿主反代的匿名状态请求 | 返回 401 |
+| 本机命令签发一次性码，iframe 配对并读取连接状态 | 通过，重复用码返回 401 |
+| 两个独立页面配对，单独断开且另一页保持可用 | 通过 |
+| 停止并重启官方宿主，旧会话失效，显式重新配对 | 通过 |
+| options 保持不变，无 managed profile 创建 | 通过 |
+
+这项结果纠正了“必须等待 Magpie 新增秘密 bootstrap API 才能继续”的工程判断。
+新方案使用用户主动取得的一次性码建立会话，profile control token 和 Magpie 管理 key
+均不交给页面。完整设计见[页面配对实验](page-pairing.md)。
+
+当前只读接口仅证明连接身份，不返回实际 profile、订阅或账号。两次实验是本机 Chromium
+与官方 Magpie Web 的证据，不能认证 WKWebView、其他平台真实宿主、正式账号写入或代理流量。
+可用版本仍需完成这些业务与平台验收。

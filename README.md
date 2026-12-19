@@ -10,6 +10,8 @@ A planned third-party Magpie plugin for managing proxy subscriptions and dedicat
 
 **P0-A through P0-H cover native bootstrap, core lifecycle, synthetic account edits and recovery after interrupted writes. Production writes remain unverified. No usable plugin release is available yet.**
 
+**2026-12-19 页面接入进展。** 已在官方 Magpie v0.1.6730 Web 中验证[一次性配对](docs/page-pairing.md)，无需修改 Magpie。现有页面服务、实际 parent/SDK、双页面独立配对、单独撤销和宿主重启后显式重新配对均已通过实验。此入口默认关闭，目前只读取连接状态，profile、订阅、出口和账号业务仍待接入。新增测试加入六平台后台工作流。
+
 P0-G 已在六组合成配置中验证改绑后恢复原代理。P0-H 验证了插件写锁与中断核对，管理接口联合回归每轮 170 个用例，连续三轮通过。正式管理 API 的最小保存与并发写入风险已复现，尚不能开放真实账号写入。当前没有可用插件，也没有经过验证的安装命令；实验代码不应安装到日常使用的 Magpie 中。
 
 This is an independent project, not an official Magpie product. No affiliation or endorsement is implied.
@@ -41,7 +43,7 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 ## Remaining technical gates / 待通过的技术门禁
 
 - Lossless binding requests using only public Management API data, and an honest external-concurrency contract.
-- Real Magpie page authorization bootstrap, cross-process ownership and restart recovery.
+- Attach the paired page session to the actual profile, complete native desktop pairing, and verify runtime ownership and recovery. The stock Web transport now has an isolated official-release pairing experiment.
 - [Frozen-node configurations](docs/v0.1.0-plan.md#固定节点配置与离线校验) pass offline checks with the ARM64 macOS core and the Intel core under Rosetta. Six platform artifacts and backend adapters are registered in the [platform matrix](docs/platform-support.md). The [offline registry](docs/core-offline-import.md) verifies and retains registered official artifacts. The [backend runtime](docs/core-runtime.md) owns child processes and forwards authenticated SOCKS5 and HTTP proxy requests through a stable loopback listener. [Host exit handling](docs/core-host-lifecycle.md) is tested with the pinned macOS source. Interrupted hosts retain their leases and refuse takeover. Live snapshot switching and backend ingress have local synthetic tests, and the account-binding batch passed the six-platform CI run `50184206986`. Real-target connectivity, official-host integration, page integration, automatic crash recovery and third-party license review remain pending.
 - The [offline importer](docs/v0.1.0-plan.md#离线订阅导入) validates inline YAML/JSON and plain or Base64 URI lists. [Explicit fetching](docs/v0.1.0-plan.md#显式订阅抓取) is tested against synthetic local HTTPS services. [Scheduled refresh](docs/v0.1.0-plan.md#定时订阅刷新) is opt-in and requires an explicitly started backend scheduler. Group-based exits remain pending.
 

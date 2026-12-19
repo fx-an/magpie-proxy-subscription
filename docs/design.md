@@ -52,7 +52,8 @@ Magpie 账号请求 → 用户配置的稳定回环入口 → 该出口快照对
 - 用户设置、运行身份、高频订阅状态、节点切换和检测结果保存在插件自己的私有 profile 数据中。产品页面不调用 `magpie.options.set`，避免同插件多窗口拿旧 options 快照回写时覆盖兄弟字段。
 - 后台只监听回环地址，管理 API 必须独立鉴权、校验 Host、限制请求规模并防止 CSRF/DNS rebinding。不能把“localhost”或 `Origin: null` 单独作为授权依据。
 - 管理凭据如何安全到达页面、在桌面和 web 模式如何工作，需要先做技术验证；验证失败就停止，不先开放无鉴权的管理接口。
-- 两种凭据必须分开：页面在受信 bootstrap 可用后可持有本插件的随机**控制 token**，但不得把它写入 Magpie options；广权限 Magpie 管理 key 只在后台。profile 数据库在 schema v6 保存加密控制身份。固定 bridge 缺少只向当前插件 iframe 交付秘密的调用，所以现阶段不能安全接入产品控制页面。Magpie 在锁内重读并替换目标插件的整个 options 对象，不会覆盖其他插件条目；同插件的陈旧 options 快照仍可能覆盖兄弟字段。每个窗口复用一个 iframe 不约束其他窗口。P0-C 的真实双页面探针复现了同插件旧快照竞争，native fixture 的显式重连不是产品重连证明。当前安全策略是产品页面不写 options，并将产品页面接入列为固定宿主能力阻塞。旧 web 固定 canary 断言不作完整后台保管证明。
+- 2026-12-19 调整为[用户主动配对](page-pairing.md)。页面使用本机命令签发的一次性码换取短期只读会话，profile 控制身份和广权限 Magpie 管理 key 均留后台。会话只存页面内存，不写入 Magpie options。已有 `magpie.page.service` 用于 Web 页面导航和服务转发。此设计不依赖 Magpie 新增秘密引导 API，仍须实测 native 页面接入和 profile 业务集成。
+- Magpie 在锁内重读并替换目标插件的整个 options 对象，不会覆盖其他插件条目，同插件的陈旧快照仍可能覆盖兄弟字段。产品页面不调用 `magpie.options.set`，运行身份和用户设置继续由 profile 数据库持有。每窗口 iframe 复用不能代替后台实例所有权。此前 P0 双页面反例与 native fixture 的证据范围继续保留。
 
 ### 全部关联在插件内完成
 

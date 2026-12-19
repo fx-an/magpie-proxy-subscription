@@ -23,6 +23,7 @@ Status: **design direction approved for isolated P0 validation on 2026-12-14; P1
 
 17. On 2026-12-16 the owner clarified that Windows, Linux and Intel Mac must be supported. Platform and architecture coverage must remain an implementation target, with native validation recorded separately from artifact verification or Rosetta checks.
 18. On 2026-12-16 the owner selected the MIT License for this project's original code and documentation. Third-party materials and separately managed proxy cores retain their own licenses and distribution requirements.
+19. On 2026-12-19 the owner reiterated that upstream Magpie changes are not a viable dependency because the original feature issue received no response. Continue through stock extension points and independently implemented plugin functionality. The owner has also authorized upgrading the local Magpie for experiments. This supersedes the earlier installation restriction only for that local experiment, while live account writes and public release remain separately gated.
 
 Upstream use case: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 

@@ -8,7 +8,12 @@
   "magpie": {
     "page": {
       "title": "代理订阅",
-      "file": "page/index.html"
+      "file": "page/index.html",
+      "service": {
+        "port": 3477,
+        "option": "port"
+      },
+      "keepAlive": true
     }
   },
   "dependencies": {

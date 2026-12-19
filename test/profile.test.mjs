@@ -35,7 +35,9 @@ test('host starts inert and the private manifest references real assets', async 
   assert.deepEqual(await initialize.server(), {});
   const manifest = JSON.parse(readFileSync(new URL('../plugin/package.json', import.meta.url)));
   assert.equal(manifest.private, true);
-  assert.equal(manifest.magpie.page.service, undefined);
+  assert.equal(manifest.magpie.page.service.option, 'port');
+  assert.ok(Number.isInteger(manifest.magpie.page.service.port) &&
+    manifest.magpie.page.service.port >= 1024 && manifest.magpie.page.service.port <= 65535);
   for (const file of [manifest.main, manifest.magpie.page.file]) assert.ok(statSync(new URL('../plugin/'+file, import.meta.url)).isFile());
 });
 

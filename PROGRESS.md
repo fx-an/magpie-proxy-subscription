@@ -533,3 +533,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 使用项目六平台工作流相同的 15 个 Bun 测试文件，在允许本机回环监听的环境中运行 **196 / 196**，0 失败，运行 17.33 秒。日志为 `runtime/local-full-bun-after-v0.1.6663-privileged.log`。
 - 同一命令在默认沙箱中出现 60 个失败，全部集中在 `127.0.0.1` 监听被拒绝，未把该环境结果计入产品回归。获得本机回环权限后所有失败消失。
 - 这次回归覆盖后台存储、订阅解析与抓取、计划刷新、固定内核配置、离线导入、运行器、宿主生命周期、SOCKS5/HTTP 入口、只读控制服务、账号绑定策略和绑定记录。它没有改变页面受信 bootstrap、真实账号、真实供应商、真实发布版宿主和六平台 CI 的未验状态。
+
+### 2026-12-19 · Magpie v0.1.6712 发布映射与页面引导安全审计
+
+- 官方源码标签 `v0.1.6712` 的带注释标签对象 `d19e8afd2a7b24b1e24a1dfc1b5911bf56881f24` 指向提交 `439ca1031225f13a4be7d0a1d193d4a31cdba325`。发布工作流 `50412351813` 总体成功，macOS ARM64 日志确认检出该标签，Developer ID 签名、公证、staple 和 Gatekeeper 检查均成功。
+- Windows amd64 与 ARM64 的发布运行检查均启动并响应网关，但两项 `Check the signatures` 都是 `skipped`，因此不记录为 Windows 签名已验证。
+- 只读审计 `internal/gui/pluginpage.go`、`internal/gui/pagebridge.js` 和 `internal/gui/assets/pluginpages.js`。页面 `hello` 只提供主题、上下文、服务地址和可见状态，窗口只处理对应 iframe 的消息。页面资源 HMAC token 只用于资源路径和页面隔离，没有与项目 profile control token 建立认证契约。`Origin: null`、opaque origin 和 loopback `Host` 不能作为受信页面身份。
+- 本批没有下载、安装或运行官方发布应用，也没有在该发布应用中加载插件。196 / 196 本机回归仍是合成/隔离证据，未替代发布应用端到端验收。
+- 结论保持不变：最新官方发布的源码映射已补齐，但受信页面 bootstrap 门禁未通过，插件仍不能发布。不得用 loopback 或 `Origin: null` 引导后台 token，也不得把 token 写进 Magpie options。
+- 详细记录见 [兼容性证据](docs/compatibility-evidence.md#官方-v016712-发布版的源码引用与页面引导审计)。下一步继续只做不挂载宿主的合成后台工作，页面接入等待 Magpie 提供页面专属受信引导能力。

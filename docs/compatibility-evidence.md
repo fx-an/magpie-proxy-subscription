@@ -36,6 +36,14 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 
 上述运行只编译并执行隔离的 Go 测试及真实管理处理器路径，使用合成账号、合成 Key 和测试网络保护。没有安装或启动 Magpie 应用，没有访问供应商、真实账号或代理流量。它确认的是这个源码提交和所覆盖操作下的合成行为，不是产品兼容承诺或发布许可。
 
+## 官方 v0.1.6712 发布版的源码引用与页面引导审计
+
+2026-12-19 对官方最新发布进行了只读核对。源码仓库标签 `v0.1.6712` 的带注释标签对象 `d19e8afd2a7b24b1e24a1dfc1b5911bf56881f24` 指向完整提交 [`439ca1031225f13a4be7d0a1d193d4a31cdba325`](https://github.com/yetone/magpie/commit/439ca1031225f13a4be7d0a1d193d4a31cdba325)。发布记录于 2026-12-19 00:05:18 UTC 发布。官方发布工作流 [50412351813](https://github.com/yetone/magpie-releases/actions/runs/50412351813) 整体成功，macOS ARM64 作业日志显示检出 `v0.1.6712`、`HEAD is now at 439ca10`，并记录 Developer ID 签名、公证接受、staple 成功和 Gatekeeper `accepted`。Windows amd64 与 ARM64 的运行检查成功启动并响应网关，但两个 `Check the signatures` 步骤均为 `skipped`，不能把它们记录为 Windows 签名验证。
+
+本版还只读审计了 `internal/gui/pluginpage.go`、`internal/gui/pagebridge.js` 和 `internal/gui/assets/pluginpages.js`。`hello` 只返回主题、页面上下文、服务地址和可见状态；窗口只接受对应 iframe 的 `postMessage`，页面 API 读取仍受声明权限限制。页面资源 token 是按插件规格计算的本次运行 HMAC，用于资源路径和页面文件隔离，没有建立它与项目 profile control token 的认证契约。`Origin: null`、sandbox iframe 的 opaque origin 和 loopback `Host` 也不能充当页面专属身份。因此本次审计没有发现可安全复用的受信 bootstrap 能力，不能用这些属性引导后台控制 token，也不能把 token 写入 Magpie options。
+
+这次只建立了最新官方发布的源码映射和页面安全边界证据。没有下载、安装或运行官方发布应用，也没有在该发布应用中加载本插件。
+
 ### 官方源码完整 P0-H 回归
 
 官方源码的完整管理接口与 P0-H 写锁选择在统一持久化比较器排除新增
@@ -54,7 +62,7 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 
 ## 支持版本放行还需要什么
 
-1. v0.1.6663 的源码引用已按上节建立映射，KeyPlans 路径也已有合成处理器测试。尚未在独立环境加载该发布版应用并验证插件运行，因此不能将此项提升为实际发布版兼容认证。未知或自行修改的构建不能被顺手称为已经验证。
+1. v0.1.6712 的源码引用已按上节建立映射，官方发布工作流也已核对。KeyPlans 路径已有合成处理器测试，但尚未在独立环境加载该发布版应用并验证插件运行，因此不能将此项提升为实际发布版兼容认证。Windows 发布检查没有执行签名验证，未知或自行修改的构建不能被顺手称为已经验证。
 2. 正式设计区分“检测到版本/能力”“该版本已测试”“当前账号状态可准入”三层。严格 schema 拒绝未知字段只能发现一部分变化，不是未来行为兼容性保证。
 3. 版本或模式变化后重新核对，不能沿用过期“配置已核对”；错误/不确定不重试可能已提交的操作，也不为了继续工作更改用户模型/隔离模式。
 4. 在上述结果形成前，保留最低 release/支持矩阵待定。项目所有者允许补齐固定 Go 构建缓存，不等于允许安装或升级用户现有 Magpie。

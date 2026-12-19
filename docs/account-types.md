@@ -42,3 +42,11 @@
 早期实验分别发现后台探测使用的 Node fetch 元数据被接口拒绝、测试端点和预设元数据非规范、异步插件列表尚未完成，以及 `servedCheck` 只读字段未纳入旧清单。均保留失败记录并修正相应来源，没有跳过目标或删除比较字段。`servedCheck` 已按官方 `v0.1.6758` 的 `internal/gui/providers.go` 核对后接纳。
 
 最终日志 `runtime/multi-account-official-final-2.log`，证据 `runtime/multi-account-official-proof.json`。未替换产品入口的官方 Web 账号主流程另完整复跑十五项通过，包括丢响应后核对原回执、双页面和重启，日志 `runtime/multi-account-web-final.log`。多类型页面输入与供应商切换清理另有单元测试，其他平台实际 GUI 继续待验。
+
+## 九个目标的完整页面矩阵
+
+同一脚本增加显式 `--page` 模式后，已在官方 Web 的实际 parent、SDK 和未替换产品入口下逐一完成上述九个目标的读取、草稿、预览零写入、确认绑定、原代理恢复、完整非目标持久设置比较及引用解除。页面实际填写供应商 ID 和公开身份，所有保存经正式 Management API。
+
+测试使用真实 macOS profile 系统凭据。管理密钥没有进入浏览器请求，最后断开清理、测试密钥撤销与随机系统凭据精确删除均通过。没有访问真实供应商或节点目标。
+
+日志为 `runtime/multi-account-page-matrix-first.log`，结构化证据另存 `runtime/multi-account-page-proof.json`，截图为 `runtime/multi-account-page.png`。该结果覆盖本机官方 Web 的九个合成目标，其他平台的实际原生 WebView 由独立矩阵验证。

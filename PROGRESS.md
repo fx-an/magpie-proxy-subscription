@@ -868,3 +868,10 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 原生账号实验增加 `--ci` 模式，其他平台只允许在 `CI=true` 的临时 runner 中使用，并要求固定 Bun。保留原版 parent、SDK、原生 WebView、正式 API 与真实系统凭据，仍以 DOM 驱动和独立 HTTP 审计验证账号页面。
 - Linux 准备 GTK 3、WebKitGTK 4.1、Xvfb 和独立 D-Bus Secret Service，会在同一会话内执行真实凭据与原生账号页面。macOS 和 Windows 使用原生 runner。Windows 测试根目录使用产品私有 ACL helper，配置、WebView 用户目录与代理设置隔离。
 - 本机已有安装的合成原生流程复跑通过，日志 `runtime/native-ci-generalization-local.log`。脚本语法与六平台 YAML 解析通过。远端真实原生步骤尚未执行完成，不提前标记支持。
+
+### 2026-12-19 · 多类型逐类页面矩阵
+
+- 在原版官方 Web、实际 parent/SDK、未替换产品入口及真实随机 profile 系统凭据下，九个合成目标逐一完成读取、加密草稿、预览零写入、确认绑定、完整恢复和本地引用解除。
+- 每个目标在恢复后比较整份非目标持久设置，仍只排除 `edited`。供应商 ID、公开 KeyID、插件 OAuth/API 身份均由实际页面提交，管理密钥没有进入浏览器请求。
+- 测试结束断开页面，测试管理密钥撤销及随机系统凭据精确删除通过。日志 `runtime/multi-account-page-matrix-first.log`，证据 `runtime/multi-account-page-proof.json`，已检查截图 `runtime/multi-account-page.png`。
+- 多类型修复 `6b902d8` 的六平台运行 `50501685932` 已全部成功，包含新增测试和六平台真实凭据步骤。原生宿主六平台入口已推送为 `a797ba5`，运行 `50502294797` 继续待最终结果。

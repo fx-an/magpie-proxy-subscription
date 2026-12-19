@@ -561,3 +561,24 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 文档提交 `85f1b4f` 推送后，按 `.github/workflows/platforms.yml` 非 Windows 任务使用的同一 15 个测试文件，在允许本机回环监听的隔离环境中运行 **196/196**，0 失败，运行 17.31 秒。日志为 `runtime/local-ci-15-files-after-doc-push.log`。
 - 默认沙箱先运行同一命令时，失败全部来自 `127.0.0.1` 监听权限拒绝。放行本机回环后所有用例通过，因此不把沙箱失败计入产品回归。
 - 该回归仍只覆盖合成数据、隔离目录和后台代码。它没有验证官方发布应用加载插件、页面专属受信 bootstrap、真实宿主重连、真实账号或真实代理流量，发布门禁仍未通过。
+
+### 2026-12-19 · Magpie v0.1.6730 本机页面加载实验
+
+- 按用户授权升级本机 Magpie。官方 `magpie-darwin-arm64.zip` 本地副本的 SHA-256
+  `cd0623f36da7f32966d2fbd0285de3d76e9b9db8793a4a76f676ab16ad1775cf` 与官方
+  `SHA256SUMS` 一致。当前应用和 CLI 均为 `0.1.6730`，旧应用副本保存在
+  `/private/tmp/magpie-upgrade-20261219-v6730/old-install-6712/magpie.app`。
+- v0.1.6730 CLI 已识别并启用本项目插件，Web 宿主启动于
+  `http://127.0.0.1:3441/?k=local-plugin-experiment-20261219`。页面列表返回插件资源地址，
+  bridge 返回 `HTTP 200`，CSP 为 `sandbox allow-scripts` 且 `connect-src 'none'`。
+  证据见 `runtime/magpie-plugin-list-v6730.json`、`runtime/magpie-web-plugin-experiment-v6730.log`、
+  `runtime/magpie-v6730-plugin-pages.json` 和 `runtime/magpie-v6730-bridge.headers`。
+- 该版本仍没有页面专属受信 bootstrap、profile control token 交付或可信页面身份 API。
+  `Origin: null`、opaque origin、loopback `Host` 和公开 service 路由仍不能作为页面身份，
+  也不能把控制 token 写入 Magpie options。
+- 早期升级记录曾把签名和 Gatekeeper 记为通过。当前 macOS 15.7.3 对同一归档复验时，
+  `codesign -v --deep --strict` 报 `invalid signature`，`spctl --assess --type execute`
+  报 `internal error in Code Signing subsystem`。因此签名复验不计为当前通过项。应用实际启动
+  只证明本机实验可运行。
+- 这批实验确认了“可以安装和加载页面资源”，没有确认后台受信控制、真实账号、真实订阅、
+  真实代理流量、native 重连或宿主重启恢复。结论仍是插件不能发布为可用版本。

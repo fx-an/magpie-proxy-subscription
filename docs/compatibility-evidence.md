@@ -1,6 +1,6 @@
 # 兼容性证据的含义与缺口
 
-状态：**源审计记录，不是最低版本或发布支持声明。** 2026-12-15。
+状态：**源审计记录，不是最低版本或发布支持声明。** 2026-12-19。
 
 ## 已知的测试基线
 
@@ -91,3 +91,40 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 4. 在上述结果形成前，保留最低 release/支持矩阵待定。项目所有者允许补齐固定 Go 构建缓存，不等于允许安装或升级用户现有 Magpie。
 
 当前相关门禁及实际结果见 [验收矩阵](acceptance-matrix.md)、[P0-E](p0-e-findings.md)、[设计提案](design.md#5-平台和兼容性)。
+
+## 本机 Magpie v0.1.6730 页面加载实验
+
+2026-12-19 已获准升级本机 Magpie 做页面加载实验。官方 `magpie-darwin-arm64.zip` 的本地副本
+`/private/tmp/magpie-upgrade-20261219-v6730/gh/magpie-darwin-arm64.zip` 的 SHA-256 为
+`cd0623f36da7f32966d2fbd0285de3d76e9b9db8793a4a76f676ab16ad1775cf`，与同目录
+`SHA256SUMS` 中的 `magpie-darwin-arm64.zip` 完全一致。当前 `/Applications/magpie.app`
+的 `CFBundleShortVersionString` 和 CLI 均报告 `0.1.6730`。升级前的应用副本保存在
+`/private/tmp/magpie-upgrade-20261219-v6730/old-install-6712/magpie.app`。
+
+本机 v0.1.6730 实验记录如下。
+
+- CLI 插件列表识别并启用了项目目录 `/Users/anfengxin/Project/magpie-proxy-subscription/plugin`，
+  显示页面标题 `代理订阅`，且声明 `reads nothing`。原始输出见
+  `runtime/magpie-plugin-list-v6730.json`。
+- Web 宿主成功启动于 `http://127.0.0.1:3441/?k=local-plugin-experiment-20261219`，
+  日志见 `runtime/magpie-web-plugin-experiment-v6730.log`。
+- 页面列表返回项目插件的资源地址，记录在 `runtime/magpie-v6730-plugin-pages.json`。
+- 页面 bridge 请求返回 `HTTP/1.1 200 OK`，同时返回 `Content-Security-Policy: sandbox allow-scripts`
+  和 `connect-src 'none'`。原始响应头和脚本见
+  `runtime/magpie-v6730-bridge.headers` 与 `runtime/magpie-v6730-bridge.js`。
+
+这组证据确认“v0.1.6730 可以识别、加载本插件资源并返回 bridge”，没有确认页面能取得本插件
+后台的受信控制身份。v0.1.6730 的 bridge 仍只提供 `hello`、`options`、`read`、`theme`、
+`visibility`、`service` 和 UI 辅助能力，没有发现页面专属秘密 bootstrap、profile control
+token 交付或可信页面身份 API。因此仍不能使用 `Origin: null`、opaque origin、loopback
+`Host` 或公开 `magpie.service` 路由来冒充页面身份，也不能把控制 token 写入 Magpie options。
+
+需要单独披露一个复验差异。升级实验的早期记录曾把应用签名和 Gatekeeper 记为通过。当前在
+macOS 15.7.3 上对同一 SHA-256 已核对的归档重新解压后执行 `codesign -v --deep --strict`
+和 `spctl --assess --type execute`，分别得到 `invalid signature (code or signature have
+been modified)` 和 `internal error in Code Signing subsystem`。因此本文件不把签名或
+Gatekeeper 复验列为当前通过项。应用实际启动成功只能证明本机这次实验可运行，不能替代可重复的
+签名验证。
+
+这批实验仍不能证明真实账号写入、真实订阅、供应商请求、代理流量、native 宿主重连或宿主重启
+恢复。结论保持不变。插件目前可以安装和加载页面资源，但还不能发布为可用插件。

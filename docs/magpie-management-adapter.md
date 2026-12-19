@@ -14,7 +14,7 @@ magpie gateway-key admin <id> local
 
 ## 适配器边界
 
-`plugin/src/magpie-admin.mjs` 当前实现 Codex 原生订阅的后台读回和受限代理保存。它已通过[后台绑定操作](binding-operations.md)连接加密绑定记录，尚未接入产品页面。
+`plugin/src/magpie-admin.mjs` 当前实现 Codex 原生订阅的后台读回和受限代理保存。它已通过[后台绑定操作](binding-operations.md)连接加密绑定记录，并通过独立账号配对接入[产品页面](page-accounts.md)。
 
 - 只接受 loopback HTTP 或 HTTPS 地址。
 - 只调用 `GET /providers` 和 `POST /provider/save`。
@@ -39,4 +39,4 @@ magpie gateway-key admin <id> local
 
 合成测试已覆盖保存请求报错但目标值已持久化时，适配器只读回确认、不重发。真实目标账号的代理保存和继承恢复均有 API 读回证据。[官方应用隔离保存实验](magpie-save-isolated.md)两次返回 200，没有复现此前错误，真实错误原因仍未知。
 
-后台绑定操作现已连接加密记录与本适配器，合成生命周期测试通过。页面、后台管理凭据配置和该完整流程的真实端到端验收尚未完成，不能发布。
+后台绑定操作现已连接加密记录、专用配对凭据通道与产品页面。官方 Web 的合成身份完整生命周期通过十五项检查，测试管理密钥与随机系统凭据已清理。日常账号、已安装原生账号页面及其他平台 GUI 仍待验，目前不能发布。

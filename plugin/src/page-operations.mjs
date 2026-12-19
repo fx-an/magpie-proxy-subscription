@@ -19,10 +19,18 @@ const shapes = {
   'schedule.start': ['confirm'],
   'schedule.stop': ['confirm'],
   'runtime.reset': ['confirm'],
+  'account.observe': ['target'],
+  'binding.create': ['exit', 'exitGeneration', 'reviewedScope', 'target'],
+  'binding.previewChange': ['binding', 'exit', 'exitGeneration', 'generation'],
+  'binding.previewRestore': ['binding', 'generation'],
+  'binding.apply': ['confirm', 'preview'],
+  'binding.reconcile': ['binding', 'generation'],
+  'binding.release': ['binding', 'confirm', 'generation'],
 };
 const operating = new Set(['core.import', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
   'source.schedule', 'schedule.start', 'schedule.stop', 'runtime.reset']);
 export const requiresOperatingScope = action => operating.has(action);
+export const requiresAccountScope = action => action === 'account.observe' || action.startsWith('binding.');
 const knownErrors = new Set([
   'INVALID_NAME', 'INVALID_SOURCE', 'UNKNOWN_SOURCE', 'STALE_SOURCE', 'SOURCE_IN_USE',
   'INVALID_CATALOG', 'DUPLICATE_NODE', 'INVALID_NODE', 'STALE_REFRESH', 'STORAGE_FAILED',
@@ -35,6 +43,13 @@ const knownErrors = new Set([
   'UNKNOWN_CORE_ARTIFACT', 'FOREIGN_CORE_ARTIFACT', 'STALE_CORE_SELECTION', 'INVALID_CORE_REGISTRY',
   'UNSUPPORTED_CORE', 'RUNTIME_CLOSED', 'RUNTIME_OWNER_UNAVAILABLE', 'RUNTIME_INTERRUPTED',
   'SCHEDULER_RUNNING', 'INVALID_REFRESH_INTERVAL',
+  'ACCOUNTS_UNAVAILABLE', 'INVALID_BINDING_OPERATION', 'BINDING_CONFIRM_REQUIRED',
+  'BINDING_PREVIEW_EXPIRED', 'BINDING_PREVIEW_LIMIT', 'BINDING_OPERATIONS_CLOSED',
+  'STALE_BINDING', 'UNKNOWN_BINDING', 'BINDING_EXISTS', 'EXIT_STILL_REFERENCED',
+  'NO_PENDING_BINDING_OPERATION', 'BINDING_RELEASE_BLOCKED',
+  'ADMIN_UNAVAILABLE', 'ADMIN_UNAUTHORIZED', 'ADMIN_FORBIDDEN', 'ADMIN_BAD_RESPONSE',
+  'ADMIN_TIMEOUT', 'ADMIN_PROVIDER_NOT_FOUND', 'ADMIN_IDENTITY_UNKNOWN',
+  'ADMIN_IDENTITY_AMBIGUOUS', 'ADMIN_UNSUPPORTED_DTO', 'ADMIN_SAVE_REJECTED', 'ADMIN_READBACK_CONFLICT',
 ]);
 function requireValue(ok) { if (!ok) throw new Error('INVALID_OPERATION'); }
 const record = value => value && typeof value === 'object' && !Array.isArray(value) &&
@@ -52,7 +67,7 @@ export function validatePageOperation(command) {
   requireValue(exact(data, shapes[action]));
   if (Object.hasOwn(data, 'generation')) requireValue(generation(data.generation) ||
     action === 'core.activate' && data.generation === 0);
-  for (const field of ['source', 'exit']) {
+  for (const field of ['source', 'exit', 'binding']) {
     if (Object.hasOwn(data, field)) requireValue(identifier(data[field]));
   }
   if (Object.hasOwn(data, 'name')) requireValue(typeof data.name === 'string' &&
@@ -75,6 +90,13 @@ export function validatePageOperation(command) {
     data.archive.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(data.archive));
   if (Object.hasOwn(data, 'intervalMs')) requireValue(Number.isInteger(data.intervalMs) &&
     (data.intervalMs === 0 || data.intervalMs >= 60000 && data.intervalMs <= 604800000));
+  if (Object.hasOwn(data, 'target')) requireValue(typeof data.target === 'string' &&
+    data.target.trim().length > 0 && data.target.length <= 512 && !/[\u0000-\u001f\u007f]/.test(data.target));
+  if (Object.hasOwn(data, 'exitGeneration')) requireValue(generation(data.exitGeneration));
+  if (Object.hasOwn(data, 'reviewedScope')) requireValue(typeof data.reviewedScope === 'string' &&
+    /^[a-f0-9]{64}$/.test(data.reviewedScope));
+  if (Object.hasOwn(data, 'preview')) requireValue(typeof data.preview === 'string' &&
+    /^[A-Za-z0-9_-]{32}$/.test(data.preview));
   return command;
 }
 
@@ -82,7 +104,7 @@ export function pageOperationError(error) {
   return knownErrors.has(error?.message) ? error.message : 'OPERATION_FAILED';
 }
 
-export function createPageOperations({ store, fetcher, backend } = {}) {
+export function createPageOperations({ store, fetcher, backend, bindings } = {}) {
   if (!store || typeof store.view !== 'function' || (fetcher !== undefined && typeof fetcher !== 'function'))
     throw new Error('INVALID_PAGE_OPERATIONS');
   return Object.freeze({
@@ -90,6 +112,22 @@ export function createPageOperations({ store, fetcher, backend } = {}) {
       validatePageOperation(command);
       if (signal?.aborted) throw new Error('OPERATION_CANCELLED');
       const { action, data } = command;
+      if (requiresAccountScope(action)) {
+        if (!bindings) throw new Error('ACCOUNTS_UNAVAILABLE');
+        let result;
+        switch (action) {
+          case 'account.observe': result = await bindings.observe(data.target, signal); break;
+          case 'binding.create': result = await bindings.createDraft({ target: data.target,
+            exitId: data.exit, exitGeneration: data.exitGeneration, reviewedScope: data.reviewedScope }, signal); break;
+          case 'binding.previewChange': result = await bindings.previewChange(data.binding, data.generation,
+            data.exit, data.exitGeneration, signal); break;
+          case 'binding.previewRestore': result = await bindings.previewRestore(data.binding, data.generation, signal); break;
+          case 'binding.apply': result = await bindings.apply(data.preview, data.confirm, signal); break;
+          case 'binding.reconcile': result = await bindings.reconcile(data.binding, data.generation, signal); break;
+          case 'binding.release': result = await bindings.release(data.binding, data.generation, data.confirm, signal); break;
+        }
+        return { ...result, id: result.binding ?? data.binding ?? result.identityKey ?? 'binding' };
+      }
       if (requiresOperatingScope(action)) {
         if (!backend) throw new Error('RUNTIME_UNAVAILABLE');
         return backend.execute(action, data, signal);

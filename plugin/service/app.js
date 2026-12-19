@@ -3,6 +3,13 @@
   let scope = 'read';
   let snapshot;
   let writing = false;
+  let accountObservation, accountBinding, accountPreview;
+  const accountActions = new Map([
+    ['account-observe', 'account.observe'], ['binding-create', 'binding.create'],
+    ['binding-preview-change', 'binding.previewChange'], ['binding-preview-restore', 'binding.previewRestore'],
+    ['binding-apply', 'binding.apply'], ['binding-reconcile', 'binding.reconcile'], ['binding-release', 'binding.release'],
+  ]);
+  const isAccountAction = action => action === 'account.observe' || action.startsWith('binding.');
   const selectionValues = new Map();
   const choiceKey = (id, row) => ['node-select', 'runtime-node-select'].includes(id) ? `${row.source}/${row.revision}/${row.id}` : row.id;
   // Memory-only receipt. A lost response must never cause an automatic replay.
@@ -18,14 +25,29 @@
     for (const id of actionIds) element(id).disabled = writing || Boolean(unresolved) || !snapshot;
     element('runtime-management').hidden = scope !== 'operate' || !snapshot?.backend;
     for (const id of runtimeActionIds) element(id).disabled = writing || Boolean(unresolved) || !snapshot?.backend;
+    element('account-management').hidden = scope !== 'accounts' || !snapshot?.accountsAvailable;
+    element('account-target').disabled = writing || Boolean(unresolved);
+    element('account-exit-select').disabled = writing || Boolean(unresolved);
+    for (const id of accountActions.keys())
+      element(id).disabled = writing || Boolean(unresolved) || !snapshot?.accountsAvailable || scope !== 'accounts';
+    if (!writing && !unresolved && scope === 'accounts' && snapshot?.accountsAvailable) {
+      element('binding-create').disabled = !accountObservation || Boolean(accountBinding);
+      element('binding-preview-change').disabled = !accountBinding || accountBinding.pending || accountBinding.needsReview;
+      element('binding-preview-restore').disabled = !accountBinding ||
+        !['configObserved', 'restored'].includes(accountBinding.phase) || accountBinding.pending || accountBinding.needsReview;
+      element('binding-apply').disabled = !accountPreview;
+      element('binding-reconcile').disabled = !accountBinding?.pending;
+      element('binding-release').disabled = !accountBinding || accountBinding.pending || accountBinding.needsReview;
+    }
     element('operation-recovery').hidden = !unresolved;
-    element('operation-check').disabled = !token || !['manage', 'operate'].includes(scope) || writing || !unresolved;
+    element('operation-check').disabled = !token || !['manage', 'operate', 'accounts'].includes(scope) || writing || !unresolved;
     element('operation-dismiss').disabled = !snapshot || !unresolved?.unknown;
     refresh.disabled = writing;
   }
   function clearInputs() {
     for (const id of ['source-url', 'source-input', 'source-name', 'exit-name', 'exit-port', 'core-file']) element(id).value = '';
     for (const id of ['source-confirm', 'exit-confirm', 'operation-reviewed', 'core-confirm', 'runtime-confirm', 'schedule-confirm']) element(id).checked = false;
+    element('account-confirm').checked = false;
   }
   function choices(id, rows, describe) {
     const select = element(id);
@@ -51,7 +73,7 @@
   function clearProfile() {
     snapshot = undefined;
     profile.hidden = true;
-    for (const id of ['source-select', 'node-select', 'exit-select', 'core-select', 'runtime-exit-select', 'runtime-node-select', 'schedule-source-select']) {
+    for (const id of ['source-select', 'node-select', 'exit-select', 'core-select', 'runtime-exit-select', 'runtime-node-select', 'schedule-source-select', 'account-exit-select']) {
       if (element(id).value) selectionValues.set(id, element(id).value);
       element(id).replaceChildren();
     }
@@ -82,6 +104,7 @@
     choices('source-select', data.sources, row => row.name);
     choices('node-select', data.nodes, row => `${row.name} · ${row.protocol}`);
     choices('exit-select', data.exits, row => `${row.name} · ${row.enabled ? '期望启用' : '期望停用'}`);
+    choices('account-exit-select', data.exits, row => `${row.name} · ${row.enabled ? '期望启用' : '期望停用'}`);
     if (data.backend) {
       const core = data.backend.core;
       element('core-summary').textContent = `固定内核 ${core.version} · ${core.platform}/${core.arch} · ${core.active.artifact ? '已选择' : '尚未选择'}`;
@@ -93,6 +116,7 @@
       choices('schedule-source-select', data.sources, row => `${row.name} · 间隔 ${row.refresh_interval_ms / 60000} 分钟`);
     }
     profile.hidden = false;
+    renderAccount();
     updateControls();
   }
   function reset(message) {
@@ -105,6 +129,9 @@
     refresh.hidden = disconnect.hidden = true;
     clearProfile();
     selectionValues.clear();
+    accountObservation = accountBinding = accountPreview = undefined;
+    element('account-target').value = '';
+    renderAccount();
     status.textContent = message;
   }
   async function call(path, options = {}) {
@@ -140,6 +167,7 @@
       status.textContent = scope === 'operate'
         ? '配对成功，已获得配置与运行管理权限。' : scope === 'manage'
         ? '配对成功，已获得订阅和停用出口配置管理权限。'
+        : scope === 'accounts' ? '配对成功，当前仅有 Codex 账号代理管理权限。'
         : '配对成功，当前为只读权限。';
       updateControls();
       return true;
@@ -162,7 +190,7 @@
       if (attempt !== generation) return;
       if (!/^[A-Za-z0-9_-]{43}$/.test(result.token)) throw new Error('INVALID_SESSION');
       token = result.token;
-      if (result.scope !== undefined && !['read', 'manage', 'operate'].includes(result.scope)) throw new Error('INVALID_SCOPE');
+      if (result.scope !== undefined && !['read', 'manage', 'operate', 'accounts'].includes(result.scope)) throw new Error('INVALID_SCOPE');
       scope = result.scope ?? 'read';
       form.hidden = true;
       refresh.hidden = disconnect.hidden = false;
@@ -193,6 +221,26 @@
   function commandData(action) {
     const name = element('source-name').value.trim();
     switch (action) {
+      case 'account.observe': return { target: element('account-target').value.trim() };
+      case 'binding.create':
+        if (!accountObservation || accountObservation.target !== element('account-target').value.trim())
+          throw new Error('请先读取并核对当前账号。');
+        return { target: accountObservation.target, reviewedScope: accountObservation.scope,
+          exit: selectedExit('account-exit-select').exit, exitGeneration: selectedExit('account-exit-select').generation };
+      case 'binding.previewChange':
+        if (!accountBinding) throw new Error('请先建立或读取本地绑定。');
+        return { binding: accountBinding.binding, generation: accountBinding.generation,
+          exit: selectedExit('account-exit-select').exit, exitGeneration: selectedExit('account-exit-select').generation };
+      case 'binding.previewRestore':
+      case 'binding.reconcile':
+      case 'binding.release':
+        if (!accountBinding) throw new Error('请先读取本地绑定。');
+        return { binding: accountBinding.binding, generation: accountBinding.generation,
+          ...(action === 'binding.release' ? { confirm: confirmation('account-confirm') } : {}) };
+      case 'binding.apply':
+        if (!accountPreview || accountPreview.target !== element('account-target').value.trim())
+          throw new Error('请先重新生成账号预览。');
+        return { preview: accountPreview.preview, confirm: confirmation('account-confirm') };
       case 'source.add': return { name, url: element('source-url').value };
       case 'source.rename': return { ...selectedSource(), name };
       case 'source.update': return { ...selectedSource(), name, url: element('source-url').value };
@@ -239,15 +287,48 @@
   function operationId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
   }
+  function renderAccount() {
+    const phases = { draft: '草稿', applying: '保存待核对', configObserved: '配置已读回',
+      restored: '原代理已恢复', conflict: '存在冲突', unknown: '结果未知' };
+    const kinds = { inherit: '继承 Magpie 设置', proxy: '已有代理', unknown: '未知' };
+    element('account-summary').textContent = accountObservation
+      ? `${accountObservation.target} · ${accountBinding ? `${phases[accountBinding.phase] ?? '需要核对'} · 记录版本 ${accountBinding.generation}` : `当前为${kinds[accountObservation.currentKind] ?? '未知代理状态'} · 尚无本地绑定`} · 出口健康未验证。`
+      : '尚未读取账号。';
+    element('account-preview').textContent = accountPreview
+      ? `${accountPreview.operation === 'restore' ? `将恢复为${kinds[accountPreview.restoresKind] ?? '原代理'}` : '将绑定到所选出口'}。预览两分钟内有效，尚未写入 Magpie。`
+      : '';
+  }
+  function acceptAccountResult(action, result) {
+    if (action === 'account.observe') {
+      accountObservation = { target: element('account-target').value.trim(),
+        scope: result.scope, currentKind: result.currentKind };
+      accountBinding = result.bindingState ?? undefined;
+      accountPreview = undefined;
+    } else if (action === 'binding.release') {
+      accountBinding = accountPreview = accountObservation = undefined;
+    } else {
+      if (result.binding) accountBinding = result;
+      accountPreview = result.preview
+        ? { ...result, target: element('account-target').value.trim() } : undefined;
+    }
+    renderAccount();
+  }
   async function finishOperation(reply) {
     if (!unresolved || reply.operation !== unresolved.operation ||
         !['completed', 'failed'].includes(reply.outcome) || reply.action !== unresolved.action ||
         (reply.outcome === 'completed' && typeof reply.result?.id !== 'string') ||
         (reply.outcome === 'failed' && !/^[A-Z][A-Z0-9_]{0,63}$/.test(reply.error ?? '')))
       throw new Error('INVALID_RECEIPT');
-    const partial = ['partial', 'not_applied'].includes(reply.result?.outcome);
+    const partial = ['partial', 'not_applied', 'unknown', 'conflict'].includes(reply.result?.outcome);
+    const accountAction = isAccountAction(reply.action);
+    if (accountAction && reply.outcome === 'completed') acceptAccountResult(reply.action, reply.result);
+    if (accountAction && reply.outcome === 'failed') accountPreview = undefined;
     const message = reply.outcome === 'failed' ? `操作未完成（${reply.error}）。`
-      : partial ? '配置与运行状态尚未确认一致，请核对最新状态。' : '操作已完成。';
+      : partial ? accountAction ? '配置结果未知或存在冲突，请只读核对，不会自动重试。'
+        : '配置与运行状态尚未确认一致，请核对最新状态。'
+      : accountAction ? reply.result?.outcome === 'confirmed' ? '账号配置已读回确认，出口健康与实际流量未验证。'
+        : reply.result?.preview ? '预览已生成，尚未保存。' : '账号操作已完成。'
+      : '操作已完成。';
     unresolved = undefined;
     element('operation-review').hidden = true;
     writing = false;
@@ -255,7 +336,8 @@
     updateControls();
   }
   async function operate(action) {
-    if (!token || !['manage', 'operate'].includes(scope) || writing || unresolved || !snapshot) return;
+    if (!token || !['manage', 'operate', 'accounts'].includes(scope) || writing || unresolved || !snapshot) return;
+    if (isAccountAction(action) !== (scope === 'accounts')) return;
     if (runtimeActionIds.includes(action.replace('.', '-')) && scope !== 'operate') return;
     let data;
     const current = token;
@@ -290,8 +372,16 @@
     } finally { writing = false; updateControls(); }
   }
   for (const id of [...actionIds, ...runtimeActionIds]) element(id).addEventListener('click', () => operate(id.replace('-', '.')));
+  for (const [id, action] of accountActions) element(id).addEventListener('click', () => operate(action));
+  element('account-target').addEventListener('input', () => {
+    accountObservation = accountBinding = accountPreview = undefined;
+    renderAccount(); updateControls();
+  });
+  element('account-exit-select').addEventListener('change', () => {
+    accountPreview = undefined; renderAccount(); updateControls();
+  });
   element('operation-check').addEventListener('click', async () => {
-    if (!token || !['manage', 'operate'].includes(scope) || !unresolved || writing) return;
+    if (!token || !['manage', 'operate', 'accounts'].includes(scope) || !unresolved || writing) return;
     const current = token, receipt = unresolved;
     writing = true;
     updateControls();

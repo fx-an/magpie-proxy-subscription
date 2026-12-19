@@ -2,7 +2,9 @@ import http from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { publicState } from './public-state.mjs';
-import { createPageOperations, pageOperationError, validatePageOperation, requiresOperatingScope } from './page-operations.mjs';
+import { createPageOperations, pageOperationError, validatePageOperation,
+  requiresOperatingScope, requiresAccountScope } from './page-operations.mjs';
+import { createMagpieAdmin } from './magpie-admin.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 const validSecret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -42,15 +44,17 @@ async function bodyJSON(req, { pairing = true, limit = 256 } = {}) {
 // A backend-injected manager owns a dedicated profile handle. Writes require
 // a separate manage-scoped pairing and the fixed operation dispatcher.
 // Public plugin options cannot choose the manager, key provider or directory.
-export async function startPageService({ port = 0, now = Date.now, profileManager, backendFactory } = {}) {
+export async function startPageService({ port = 0, now = Date.now, profileManager, backendFactory, bindingFactory } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535 || typeof now !== 'function' ||
       (profileManager !== undefined && typeof profileManager?.open !== 'function') ||
-      (backendFactory !== undefined && (typeof backendFactory !== 'function' || !profileManager)))
+      (backendFactory !== undefined && (typeof backendFactory !== 'function' || !profileManager)) ||
+      (bindingFactory !== undefined && (typeof bindingFactory !== 'function' || !profileManager)))
     throw new Error('INVALID_PAGE_SERVICE_OPTIONS');
   const assets = new Map([...files].map(([path, [type, url]]) => [path, { type, data: readFileSync(url) }]));
   const issuer = secret();
   const instance = secret();
   const pending = new Map(), sessions = new Map(), operations = new Map(), jobs = new Map();
+  const bindingCloses = new Set();
   let host, closing, profileOpening, backendOpening;
   function openBackend(store) {
     if (!backendFactory) return undefined;
@@ -74,12 +78,24 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
   }
   let attempts = 0, attemptWindow = 0;
   function revoke(token) {
+    const session = sessions.get(token);
     sessions.delete(token);
+    clearTimeout(session?.timer);
     for (const controller of jobs.get(token) ?? []) controller.abort();
+    if (session?.bindingOpening) {
+      const job = session.bindingOpening.then(bindings => bindings.close()).catch(() => {});
+      bindingCloses.add(job);
+      job.finally(() => bindingCloses.delete(job));
+    }
+    if (session) session.admin = undefined;
   }
   const prune = () => {
     const time = now();
-    for (const [key, value] of pending) if (value.expires <= time) pending.delete(key);
+    for (const [key, value] of pending) if (value.expires <= time) {
+      value.admin = undefined;
+      clearTimeout(value.timer);
+      pending.delete(key);
+    }
     for (const [key, value] of sessions) if (value.expires <= time) revoke(key);
     for (const [key, value] of operations)
       if (value.expires <= time && value.outcome !== 'pending') operations.delete(key);
@@ -141,12 +157,27 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         if (req.headers.origin !== undefined || req.headers['sec-fetch-mode'] !== undefined ||
             !matches(req.headers.authorization, `Bearer ${issuer}`)) throw fail(401, 'unauthorized');
         if (req.method !== 'POST') throw fail(405, 'method_not_allowed');
-        if (hasBody) throw fail(400, 'body_forbidden');
         const scope = req.headers['x-mps-pairing-scope'] ?? 'read';
-        if (!['read', 'manage', 'operate'].includes(scope)) throw fail(400, 'invalid_pairing_scope');
+        if (!['read', 'manage', 'operate', 'accounts'].includes(scope)) throw fail(400, 'invalid_pairing_scope');
+        let admin;
+        if (scope === 'accounts') {
+          if (!bindingFactory) throw fail(503, 'accounts_unavailable');
+          admin = await bodyJSON(req, { pairing: false, limit: 8192 });
+          if (Object.keys(admin).sort().join(',') !== 'adminKey,baseUrl' ||
+              typeof admin.adminKey !== 'string' || !/^[\x21-\x7e]{8,256}$/.test(admin.adminKey))
+            throw fail(400, 'invalid_admin_configuration');
+          try { createMagpieAdmin(admin); }
+          catch { throw fail(400, 'invalid_admin_configuration'); }
+        } else if (hasBody) throw fail(400, 'body_forbidden');
         if (pending.size >= 8 || sessions.size >= 16) throw fail(429, 'pairing_limit');
         const code = secret(), expires = now() + PAIR_TTL;
-        pending.set(code, { expires, scope });
+        const pairing = { expires, scope, admin };
+        pairing.timer = setTimeout(() => {
+          pairing.admin = undefined;
+          pending.delete(code);
+        }, PAIR_TTL);
+        pairing.timer.unref?.();
+        pending.set(code, pairing);
         return send(200, { code, expires, instance, scope });
       }
       if (req.headers.origin === 'null') {
@@ -163,9 +194,14 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         // No await between consume and session creation, including across two
         // concurrent requests using one code.
         pending.delete(code);
+        clearTimeout(issued.timer);
         if (sessions.size >= 16) throw fail(429, 'session_limit');
         const token = secret(), sessionExpires = now() + SESSION_TTL;
-        sessions.set(token, { expires: sessionExpires, scope: issued.scope });
+        const session = { expires: sessionExpires, scope: issued.scope, admin: issued.admin };
+        session.timer = setTimeout(() => revoke(token), SESSION_TTL);
+        session.timer.unref?.();
+        sessions.set(token, session);
+        issued.admin = undefined;
         return send(200, { token, expires: sessionExpires, instance, scope: issued.scope });
       }
       const supplied = req.headers.authorization;
@@ -174,7 +210,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
       const token = supplied.slice(7);
       if (operationPath) {
         if (req.method !== 'POST') throw fail(405, 'method_not_allowed');
-        if (!['manage', 'operate'].includes(sessions.get(token).scope)) throw fail(403, 'read_only_session');
+        if (!['manage', 'operate', 'accounts'].includes(sessions.get(token).scope)) throw fail(403, 'read_only_session');
         if (!profileManager) throw fail(503, 'profile_unavailable');
         const command = await bodyJSON(req, { pairing: false, limit: 32 * 1024 * 1024 });
         prune();
@@ -184,10 +220,16 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
               typeof command.operation !== 'string' ||
               !/^[a-f0-9]{32}$/.test(command.operation)) throw fail(400, 'invalid_operation');
           const found = operations.get(command.operation);
+          if (found && (found.scope === 'accounts') !== (sessions.get(token).scope === 'accounts'))
+            throw fail(403, 'account_session_required');
           return send(200, found?.response ?? { operation: command.operation,
             outcome: found ? 'pending' : 'unknown' });
         }
         try { validatePageOperation(command); } catch { throw fail(400, 'invalid_operation'); }
+        if (requiresAccountScope(command.action) && sessions.get(token).scope !== 'accounts')
+          throw fail(403, 'account_session_required');
+        if (!requiresAccountScope(command.action) && sessions.get(token).scope === 'accounts')
+          throw fail(403, 'configuration_session_required');
         if (requiresOperatingScope(command.action) && sessions.get(token).scope !== 'operate')
           throw fail(403, 'operating_session_required');
         const digest = createHmac('sha256', issuer).update(JSON.stringify(command)).digest('hex');
@@ -203,7 +245,8 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           const timeout = setTimeout(() => controller.abort(),
             Math.max(1, sessions.get(token).expires - now()));
           timeout.unref?.();
-          operation = { digest, outcome: 'pending', expires: sessions.get(token).expires + SESSION_TTL };
+          operation = { digest, outcome: 'pending', scope: sessions.get(token).scope,
+            expires: sessions.get(token).expires + SESSION_TTL };
           operations.set(command.operation, operation);
           const owned = operation;
           owned.promise = (async () => {
@@ -212,9 +255,28 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             if (closing || !sessions.has(token) || res.destroyed || controller.signal.aborted)
               throw new Error('OPERATION_CANCELLED');
             const backend = requiresOperatingScope(command.action) ? await openBackend(store) : undefined;
+            let bindings;
+            if (requiresAccountScope(command.action)) {
+              const session = sessions.get(token);
+              if (!bindingFactory || !session?.admin) throw new Error('ACCOUNTS_UNAVAILABLE');
+              if (!session.bindingOpening) {
+                const credentials = session.admin;
+                session.bindingOpening = Promise.resolve().then(() => {
+                  if (closing || !sessions.has(token) || controller.signal.aborted)
+                    throw new Error('OPERATION_CANCELLED');
+                  return bindingFactory({ store, ...credentials });
+                }).then(bindings => {
+                  if (!bindings || !['observe', 'createDraft', 'previewChange', 'previewRestore',
+                    'apply', 'reconcile', 'release', 'close'].every(name => typeof bindings[name] === 'function'))
+                    throw new Error('ACCOUNTS_UNAVAILABLE');
+                  return bindings;
+                }).catch(error => { session.bindingOpening = undefined; throw error; });
+              }
+              bindings = await session.bindingOpening;
+            }
             if (closing || !sessions.has(token) || res.destroyed || controller.signal.aborted)
               throw new Error('OPERATION_CANCELLED');
-            const result = await createPageOperations({ store, backend }).execute(command, controller.signal);
+            const result = await createPageOperations({ store, backend, bindings }).execute(command, controller.signal);
             return { operation: command.operation, action: command.action, outcome: 'completed', result };
           })().catch(error => ({
             operation: command.operation, action: command.action,
@@ -253,6 +315,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           const backend = await openBackend(store);
           data = JSON.stringify({
             profile: 'default', runtimeObserved: Boolean(backend),
+            accountsAvailable: Boolean(bindingFactory),
             ...publicState(store, backend ?? { status: () => [] }),
             ...(backend ? { backend: backend.view() } : {}),
           });
@@ -290,6 +353,10 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
     url: `http://${host}`, issuer, instance,
     close() {
       if (!closing) {
+        for (const value of pending.values()) {
+          value.admin = undefined;
+          clearTimeout(value.timer);
+        }
         pending.clear();
         for (const token of sessions.keys()) revoke(token);
         operations.clear();
@@ -300,6 +367,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           // A manager that was never requested never opens. An in-flight
           // successful open is still closed when the service is shutting down.
           const opening = profileOpening;
+          await Promise.all([...bindingCloses]);
           if (opening) {
             let store;
             try { store = await opening; } catch { return; }

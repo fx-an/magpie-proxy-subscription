@@ -106,6 +106,29 @@
         </div>
       </div>
     </section>
+    <section id="account-management" hidden aria-label="Codex 账号代理">
+      <h2>Codex 账号代理</h2>
+      <p>需要独立的账号管理配对。管理密钥由本机私有文件交给后台，页面不会获得密钥。此配对不能修改订阅或运行内核。</p>
+      <p>当前只支持通过兼容检查的 Codex 原生账号。请保留完整账号标识，包括工作区或组织后缀。配置确认与实际流量、出口健康分别核验。</p>
+      <div class="editor" role="group" aria-label="账号绑定">
+        <label for="account-target">Magpie 中的完整 Codex 账号标识</label>
+        <input id="account-target" maxlength="512" autocomplete="off" spellcheck="false">
+        <button id="account-observe" type="button">读取并核对账号</button>
+        <p id="account-summary" role="status"></p>
+        <label for="account-exit-select">目标出口</label><select id="account-exit-select"></select>
+        <p>绑定不会启动出口。停用或未就绪的出口可能使该账号无法连接，Magpie 自身的其他账号故障转移不由本插件控制。</p>
+        <button id="binding-create" type="button">保存原代理并建立本地草稿</button>
+        <button id="binding-preview-change" type="button">预览绑定或改绑</button>
+        <button id="binding-preview-restore" type="button">预览恢复原代理</button>
+        <p id="account-preview" role="status"></p>
+        <label><input id="account-confirm" type="checkbox">已核对预览，确认修改此账号代理，或解除已恢复账号的本地引用。避免同时在其他客户端编辑此供应商。</label>
+        <div class="actions">
+          <button id="binding-apply" type="button">确认执行当前预览</button>
+          <button id="binding-reconcile" type="button">只读核对未决结果</button>
+          <button id="binding-release" type="button">解除已恢复的本地引用</button>
+        </div>
+      </div>
+    </section>
     <section id="operation-recovery" hidden aria-label="操作结果核对">
       <h2>核对上次操作</h2>
       <p id="operation-status" role="status"></p>
@@ -116,7 +139,7 @@
         <button id="operation-dismiss" type="button">结束本次核对</button>
       </div>
     </section>
-    <p class="muted">当前实验不读取或修改账号。普通配对只读，管理配对可修改配置。运行配对另可启停内核、出口与调度器。</p>
+    <p class="muted">普通配对只读。配置、运行与账号管理分别授权，页面不能自行提升权限。账号管理仍需用户授予 Magpie 正式 Management API 权限。</p>
   </main>
   <script src="app.js"></script>
 </body>

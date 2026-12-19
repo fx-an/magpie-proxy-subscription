@@ -65,4 +65,4 @@ The original code and documentation in this project are licensed under the [MIT 
 
 本地分发校验：`.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。结果标记为 `development-validation-only`，不上传、不发布，也不包含 Mihomo 二进制。
 
-Management API 适配器已连接加密绑定记录，具备预览确认、先持久化意图、完整读回、原代理恢复和未知结果只读核对。合成后台生命周期测试通过，官方应用的隔离 Web 保存与恢复也通过，但此前真实环境保存错误的原因仍未知。页面、管理凭据配置和完整真实端到端流程尚未完成，项目目前仍不能正式发布。
+Management API 适配器已连接加密绑定记录与[独立账号管理页面](docs/page-accounts.md)，具备预览确认、先持久化意图、完整读回、原代理恢复和未知结果只读核对。管理密钥通过本机私有文件交给后台，不进入页面或 options。官方 Web 的合成身份完整流程十五项通过，当前回归 317/317。日常账号完整流程、原生账号页面及其他平台 GUI 仍待验，此前真实保存错误原因仍未知，项目目前仍不能正式发布。

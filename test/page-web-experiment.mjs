@@ -5,21 +5,24 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync,
-  readdirSync, openSync, closeSync, realpathSync, cpSync } from 'node:fs';
+  readdirSync, openSync, closeSync, realpathSync, cpSync, unlinkSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
+import { requestPagePairing, readPairingAdminKey } from '../plugin/src/page-pairing.mjs';
+import { createMagpieAdmin } from '../plugin/src/magpie-admin.mjs';
 
 const [binary, playwrightModule, browserExecutable] = process.argv.slice(2);
 assert(binary && playwrightModule && browserExecutable, 'three absolute tool paths required');
 const flags = process.argv.slice(5);
-assert(flags.every(flag => ['--profile', '--system-profile', '--manage', '--runtime'].includes(flag)) &&
+assert(flags.every(flag => ['--profile', '--system-profile', '--manage', '--runtime', '--accounts'].includes(flag)) &&
   new Set(flags).size === flags.length && !(flags.includes('--profile') && flags.includes('--system-profile')),
   'unexpected experiment arguments');
 const withRuntime = flags.includes('--runtime');
+const withAccounts = flags.includes('--accounts');
 assert(!withRuntime || flags.includes('--system-profile'), 'runtime experiment requires unchanged system-profile product entry');
+assert(!withAccounts || flags.includes('--system-profile'), 'accounts experiment requires unchanged system-profile product entry');
 const withManagement = flags.includes('--manage') || withRuntime;
 const withSystemProfile = flags.includes('--system-profile');
 if (withSystemProfile) assert.equal(process.platform, 'darwin', 'this OS credential host experiment is macOS-only');
@@ -43,6 +46,11 @@ const base = `http://127.0.0.1:${webPort}`;
 const pluginOptions = { experimentalPageService: true, port: servicePort };
 if (withSystemProfile) pluginOptions.profileEnabled = true;
 if (withRuntime) pluginOptions.runtimeEnabled = true;
+if (withAccounts) pluginOptions.accountsEnabled = true;
+const accountUser = 'isolated-account-page@example.invalid';
+const accountAdminKey = randomBytes(32).toString('base64url');
+const accountAdminFile = join(work, 'isolated-admin-key');
+let accountAdminId;
 let pluginSpec = join(repo, 'plugin');
 if (withProfile && !withSystemProfile) {
   // Keep the actual product page, SDK bootstrap and service unchanged. Only
@@ -68,7 +76,7 @@ writeFileSync(join(config, 'plugins.json'), JSON.stringify({
   plugins: [{ spec: pluginSpec, options: pluginOptions }],
 }), { mode: 0o600 });
 writeFileSync(join(config, 'settings.json'), JSON.stringify({
-  noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: true, gatewayMode: 'on',
+  noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: !withAccounts, gatewayMode: 'on',
 }), { mode: 0o600 });
 const env = {
   PATH: `${join(repo, '.tools/bun-1.4.2')}:/usr/bin:/bin:/usr/sbin:/sbin`,
@@ -81,6 +89,26 @@ const env = {
   ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost,::1',
   CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
 };
+if (withAccounts) {
+  env.MAGPIE_NO_ACCOUNTS = '0';
+  mkdirSync(join(home, '.codex'), { mode: 0o700 });
+  const token = value => `e30.${Buffer.from(JSON.stringify(value)).toString('base64url')}.synthetic`;
+  const auth = { auth_mode: 'chatgpt', tokens: {
+    id_token: token({ email: accountUser, 'https://api.openai.com/auth': {
+      chatgpt_plan_type: 'plus', chatgpt_account_id: 'isolated-account-page',
+    } }),
+    access_token: token({ exp: Math.floor(Date.now() / 1000) + 86400, sub: 'isolated-account-page' }),
+    refresh_token: 'synthetic-account-page-refresh', account_id: 'isolated-account-page',
+  } };
+  writeFileSync(join(home, '.codex/auth.json'), JSON.stringify(auth), { mode: 0o600 });
+  writeFileSync(join(config, 'logins.json'), JSON.stringify([{
+    agent: 'codex', user: accountUser, plan: 'plus', on: true, seen: new Date().toISOString(), auth,
+  }]), { mode: 0o600 });
+  writeFileSync(join(config, 'providers.json'), JSON.stringify({
+    providers: [{ id: 'codex', name: '', key: '' }], nativeFetchCarried: true,
+  }), { mode: 0o600 });
+  writeFileSync(accountAdminFile, accountAdminKey, { mode: 0o600 });
+}
 let sandboxProfile;
 if (withSystemProfile) {
   // Bun's macOS secrets API needs the login account's HOME to find its default
@@ -96,7 +124,20 @@ if (withSystemProfile) {
 (allow file-read* (subpath ${JSON.stringify(repo)}))
 (allow file-read* file-write* (subpath ${JSON.stringify(join(realHome, 'Library/Keychains'))}))
 (allow file-read* (literal ${JSON.stringify(join(realHome, 'Library/Preferences/com.apple.security.plist'))}))
+${withAccounts ? '(deny network-outbound)\n(allow network-outbound (remote ip "localhost:*"))' : ''}
 `, { mode: 0o600 });
+}
+function accountCLI(...args) {
+  return execFileSync('/usr/bin/sandbox-exec', ['-f', sandboxProfile, binary, 'gateway-key', ...args], {
+    env, cwd: work, encoding: 'utf8', timeout: 30000,
+    ...(args[0] === 'add' ? { input: `${accountAdminKey}\n` } : {}),
+  });
+}
+if (withAccounts) {
+  accountCLI('add', 'isolated-page-accounts', '--key', '-');
+  accountAdminId = JSON.parse(readFileSync(join(config, 'caller-keys.json'), 'utf8'))
+    .find(row => row.name === 'isolated-page-accounts').id;
+  accountCLI('admin', accountAdminId, 'local');
 }
 const version = execFileSync(binary, ['--version'], { env, encoding: 'utf8' }).trim();
 const log = openSync(join(work, 'magpie.log'), 'a', 0o600);
@@ -134,7 +175,8 @@ async function start() {
   throw new Error('isolated Magpie did not answer');
 }
 const proof = { version, mode: withSystemProfile ? 'real-system-credentials-synthetic-profile'
-  : withProfile ? 'synthetic-managed-profile' : 'transport-only', management: withManagement, runtime: withRuntime, checks: [], work };
+  : withProfile ? 'synthetic-managed-profile' : 'transport-only', management: withManagement,
+  runtime: withRuntime, accounts: withAccounts, checks: [], work };
 function record(check) { proof.checks.push(check); console.log(`PASS ${check}`); }
 try {
   await start();
@@ -188,7 +230,10 @@ try {
   record('stock service proxy rejects anonymous state request');
   const enterPairing = async (target, owner = page, scope = 'read') => {
     await owner.bringToFront();
-    const pairing = await requestPagePairing(handoff, { scope });
+    const pairing = await requestPagePairing(handoff, { scope,
+      ...(scope === 'accounts' ? { admin: { baseUrl: `http://127.0.0.1:${gatewayPort}`,
+        adminKey: readPairingAdminKey(accountAdminFile) } } : {}),
+    });
     await target.locator('#code').fill(pairing.code);
     await target.locator('#connect').evaluate(button => {
       window.__pairingTestClicks = [];
@@ -450,6 +495,76 @@ try {
     profileBefore = await beforeRestart.text();
     record('explicit shutdown releases only owned runtime lease and leaves no core work directory before host restart');
   }
+  if (withAccounts) {
+    const admin = createMagpieAdmin({ baseUrl: `http://127.0.0.1:${gatewayPort}`,
+      adminKey: readPairingAdminKey(accountAdminFile) });
+    const original = await admin.observe(accountUser);
+    assert.deepEqual(original.currentValue, { kind: 'inherit' });
+    const comparable = () => {
+      const data = JSON.parse(readFileSync(join(config, 'providers.json'), 'utf8'));
+      for (const provider of data.providers) delete provider.edited;
+      return data;
+    };
+    const originalStored = comparable();
+    let browserAdminLeak = false;
+    page.on('request', request => {
+      if (JSON.stringify(request.headers()).includes(accountAdminKey) ||
+          request.postData()?.includes(accountAdminKey)) browserAdminLeak = true;
+    });
+    await page.bringToFront();
+    await frame.getByRole('button', { name: '断开连接' }).press('Enter');
+    await enterPairing(frame, page, 'accounts');
+    await frame.locator('#account-management:not([hidden])').waitFor();
+    assert.equal(await frame.locator('#management').isVisible(), false);
+    assert.equal(await frame.locator('#runtime-management').isVisible(), false);
+    const clickAccount = async (id, text = '账号操作已完成。') => {
+      await frame.locator(`#${id}`).press('Enter');
+      await frame.locator('#status').filter({ hasText: text }).waitFor({ timeout: 60000 });
+    };
+    await frame.locator('#account-target').fill(accountUser);
+    await clickAccount('account-observe');
+    await frame.locator('#account-exit-select').selectOption({ label: 'Synthetic Exit · 期望停用' });
+    await clickAccount('binding-create');
+    await clickAccount('binding-preview-change', '预览已生成');
+    assert.deepEqual((await admin.observe(accountUser)).currentValue, original.currentValue);
+    record('account-scoped real iframe reviews a synthetic Codex binding without writing during preview');
+    let deliveries = 0;
+    const lostRoute = '**/_magpie/service/api/operations';
+    await page.route(lostRoute, async route => {
+      deliveries++;
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await response.dispose();
+      await route.abort('failed');
+    });
+    await frame.locator('#account-confirm').press('Space');
+    await clickAccount('binding-apply', '操作结果未知');
+    await page.unroute(lostRoute);
+    await frame.locator('#operation-check').press('Enter');
+    await frame.locator('#status').filter({ hasText: '账号配置已读回确认' }).waitFor();
+    assert.equal(deliveries, 1);
+    const canaries = JSON.parse(readFileSync(join(config, 'page-profile-test-private.json'), 'utf8'));
+    assert.deepEqual((await admin.observe(accountUser)).currentValue, {
+      kind: 'proxy', value: `http://magpie:${canaries.exit}@127.0.0.1:29111`,
+    });
+    record('official Management API binding survives a lost browser response and uses the same receipt without replay');
+    await frame.locator('#account-management').screenshot({ path: join(work, 'account-management.png') });
+    await clickAccount('binding-preview-restore', '预览已生成');
+    await frame.locator('#account-confirm').press('Space');
+    await clickAccount('binding-apply', '账号配置已读回确认');
+    assert.deepEqual((await admin.observe(accountUser)).currentValue, original.currentValue);
+    assert.deepEqual(comparable(), originalStored);
+    await frame.locator('#account-confirm').press('Space');
+    await clickAccount('binding-release');
+    await clickAccount('account-observe');
+    assert.match(await frame.locator('#account-summary').textContent(), /尚无本地绑定/);
+    record('real page restores inherit, preserves every other stored setting and releases the encrypted binding record');
+    assert.equal(browserAdminLeak, false);
+    const visible = await frame.locator('body').textContent();
+    for (const secret of [accountAdminKey, ...Object.values(canaries)])
+      assert.equal(visible.includes(secret), false);
+    record('management credential remains outside browser requests and rendered page contents');
+  }
   await page.bringToFront();
   await frame.getByRole('button', { name: '断开连接' }).press('Enter');
   await frame.locator('#status').filter({ hasText: '已断开' }).waitFor();
@@ -513,6 +628,17 @@ try {
   console.error(`Experiment evidence ${work}`);
   throw error;
 } finally {
+  let cleanupFailure;
+  if (withAccounts && accountAdminId) {
+    try {
+      accountCLI('remove', accountAdminId);
+      assert.equal(JSON.parse(readFileSync(join(config, 'caller-keys.json'), 'utf8'))
+        .some(row => row.id === accountAdminId), false);
+      unlinkSync(accountAdminFile);
+      assert.equal(existsSync(accountAdminFile), false);
+      console.log('PASS only the isolated management key was revoked');
+    } catch { cleanupFailure = new Error('isolated management key cleanup failed'); }
+  }
   await browser?.close();
   await stop();
   closeSync(log);
@@ -530,4 +656,5 @@ try {
       console.log('PASS only the temporary profile OS credential was deleted and absence confirmed');
     }
   }
+  if (cleanupFailure) throw cleanupFailure;
 }

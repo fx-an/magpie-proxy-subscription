@@ -303,3 +303,87 @@ test('partial runtime operation never renders as a confirmed successful activati
   assert.match(f.get('status').textContent, /尚未确认一致/);
   assert.notEqual(f.get('status').textContent, '操作已完成。');
 });
+
+const accountView = () => ({ ...view('Accounts'), accountsAvailable: true,
+  exits: [{ id: 'exit', generation: 1, name: 'Exit', port: 29111, enabled: false }] });
+const bindingView = (extra = {}) => ({ id: 'binding', binding: 'binding', generation: 1,
+  phase: 'draft', pending: false, needsReview: false, ...extra });
+
+test('account UI requires a reviewed preview and never renders an unknown binding result as success', async () => {
+  const commands = [];
+  const f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'accounts' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json(accountView());
+    const command = JSON.parse(options.body);
+    commands.push(command);
+    const result = command.action === 'account.observe'
+      ? { id: 'account', scope: 'a'.repeat(64), currentKind: 'inherit', bindingState: null }
+      : command.action === 'binding.previewChange'
+        ? bindingView({ preview: 'p'.repeat(32), operation: 'change' })
+      : command.action === 'binding.apply'
+        ? bindingView({ generation: 3, outcome: 'unknown', phase: 'unknown', pending: true })
+        : bindingView();
+    return json({ operation: command.operation, action: command.action, outcome: 'completed', result });
+  });
+  await f.connect();
+  assert.equal(f.get('account-management').hidden, false);
+  assert.equal(f.get('management').hidden, true);
+  assert.equal(f.get('binding-apply').disabled, true);
+  f.get('account-target').value = 'test@example.invalid · Team';
+  await f.get('account-observe').trigger('click');
+  await f.get('binding-create').trigger('click');
+  await f.get('binding-preview-change').trigger('click');
+  assert.match(f.get('account-preview').textContent, /尚未写入/);
+  await f.get('binding-apply').trigger('click');
+  assert.equal(commands.length, 3);
+  f.get('account-confirm').checked = true;
+  await f.get('binding-apply').trigger('click');
+  assert.equal(commands.length, 4);
+  assert.deepEqual(commands[3].data, { preview: 'p'.repeat(32), confirm: true });
+  assert.equal(f.get('account-confirm').checked, false);
+  assert.match(f.get('status').textContent, /未知或存在冲突/);
+  assert.equal(f.get('binding-reconcile').disabled, false);
+  assert.equal(f.get('binding-apply').disabled, true);
+});
+
+test('configuration and account UI scopes cannot dispatch each other commands', async () => {
+  for (const scope of ['read', 'manage', 'operate', 'accounts']) {
+    let writes = 0;
+    const f = fixture(async path => {
+      if (path === 'api/pair') return json({ token, scope });
+      if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+      if (path === 'api/operations') { writes++; throw new Error('must not dispatch'); }
+      return json(accountView());
+    });
+    await f.connect();
+    if (scope === 'accounts') await f.get('source-add').trigger('click');
+    else await f.get('account-observe').trigger('click');
+    assert.equal(writes, 0);
+  }
+});
+
+test('changing the account identity clears its local binding display and preview without a request', async () => {
+  let writes = 0;
+  const f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'accounts' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json(accountView());
+    writes++;
+    const command = JSON.parse(options.body);
+    return json({ operation: command.operation, action: command.action, outcome: 'completed',
+      result: command.action === 'account.observe'
+        ? { id: 'account', scope: 'a'.repeat(64), currentKind: 'proxy', bindingState: bindingView() }
+        : bindingView({ preview: 'p'.repeat(32), operation: 'change' }) });
+  });
+  await f.connect();
+  f.get('account-target').value = 'first@example.invalid';
+  await f.get('account-observe').trigger('click');
+  await f.get('binding-preview-change').trigger('click');
+  assert.equal(f.get('binding-apply').disabled, false);
+  f.get('account-target').value = 'second@example.invalid';
+  await f.get('account-target').trigger('input');
+  assert.equal(f.get('binding-apply').disabled, true);
+  assert.equal(f.get('account-preview').textContent, '');
+  assert.equal(writes, 2);
+});

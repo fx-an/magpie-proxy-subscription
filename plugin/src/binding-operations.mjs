@@ -18,7 +18,7 @@ function project(row) {
 }
 
 export function createBindingOperations({ store, admin, now = Date.now } = {}) {
-  if (!store || !['view', 'material', 'createBinding', 'getBinding', 'stageBindingChange',
+  if (!store || !['view', 'material', 'createBinding', 'getBinding', 'findBinding', 'stageBindingChange',
     'stageBindingRestore', 'resolveBindingOperation', 'releaseBinding']
     .every(name => typeof store[name] === 'function') || !admin ||
       !['observe', 'previewProxy', 'saveProxy', 'previewRestore', 'saveRestore']
@@ -59,7 +59,12 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
       const observed = await admin.observe(target, signal);
       return Object.freeze({ provider: observed.provider, identityKind: observed.identityKind,
         identityKey: observed.identityKey, scope: observed.currentScope,
-        currentKind: observed.currentValue.kind, health: 'unverified' });
+        currentKind: observed.currentValue.kind, health: 'unverified',
+        bindingState: (() => {
+          const existing = store.findBinding({ provider: observed.provider,
+            identityKind: observed.identityKind, identityKey: observed.identityKey });
+          return existing ? project(existing) : null;
+        })() });
     },
     async createDraft({ target, exitId, exitGeneration, reviewedScope }, signal) {
       if (signal?.aborted) fail('OPERATION_CANCELLED');

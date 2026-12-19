@@ -10,7 +10,19 @@ const shapes = {
   'exit.create': ['name', 'port', 'selected'],
   'exit.replace': ['confirm', 'exit', 'generation', 'selected'],
   'exit.delete': ['confirm', 'exit', 'generation'],
+  'core.import': ['archive', 'confirm'],
+  'core.activate': ['artifact', 'confirm', 'generation'],
+  'exit.enable': ['confirm', 'exit', 'generation'],
+  'exit.disable': ['confirm', 'exit', 'generation'],
+  'exit.switch': ['confirm', 'exit', 'generation', 'selected'],
+  'source.schedule': ['generation', 'intervalMs', 'source'],
+  'schedule.start': ['confirm'],
+  'schedule.stop': ['confirm'],
+  'runtime.reset': ['confirm'],
 };
+const operating = new Set(['core.import', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
+  'source.schedule', 'schedule.start', 'schedule.stop', 'runtime.reset']);
+export const requiresOperatingScope = action => operating.has(action);
 const knownErrors = new Set([
   'INVALID_NAME', 'INVALID_SOURCE', 'UNKNOWN_SOURCE', 'STALE_SOURCE', 'SOURCE_IN_USE',
   'INVALID_CATALOG', 'DUPLICATE_NODE', 'INVALID_NODE', 'STALE_REFRESH', 'STORAGE_FAILED',
@@ -19,6 +31,10 @@ const knownErrors = new Set([
   'FETCH_FAILED', 'FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED',
   'REDIRECT_BLOCKED', 'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED',
   'INVALID_OPERATION', 'OPERATION_CANCELLED',
+  'RUNTIME_UNAVAILABLE', 'INVALID_CORE_ARCHIVE', 'CORE_IMPORT_FAILED', 'CORE_INSTALLATION_DAMAGED',
+  'UNKNOWN_CORE_ARTIFACT', 'FOREIGN_CORE_ARTIFACT', 'STALE_CORE_SELECTION', 'INVALID_CORE_REGISTRY',
+  'UNSUPPORTED_CORE', 'RUNTIME_CLOSED', 'RUNTIME_OWNER_UNAVAILABLE', 'RUNTIME_INTERRUPTED',
+  'SCHEDULER_RUNNING', 'INVALID_REFRESH_INTERVAL',
 ]);
 function requireValue(ok) { if (!ok) throw new Error('INVALID_OPERATION'); }
 const record = value => value && typeof value === 'object' && !Array.isArray(value) &&
@@ -34,7 +50,8 @@ export function validatePageOperation(command) {
     typeof command.action === 'string' && Object.hasOwn(shapes, command.action));
   const { action, data } = command;
   requireValue(exact(data, shapes[action]));
-  if (Object.hasOwn(data, 'generation')) requireValue(generation(data.generation));
+  if (Object.hasOwn(data, 'generation')) requireValue(generation(data.generation) ||
+    action === 'core.activate' && data.generation === 0);
   for (const field of ['source', 'exit']) {
     if (Object.hasOwn(data, field)) requireValue(identifier(data[field]));
   }
@@ -51,6 +68,13 @@ export function validatePageOperation(command) {
     requireValue(exact(selected, ['source', 'revision', 'node']) &&
       identifier(selected.source) && identifier(selected.node) && generation(selected.revision));
   }
+  if (Object.hasOwn(data, 'artifact')) requireValue(typeof data.artifact === 'string' &&
+    /^[A-Za-z0-9._-]{1,128}$/.test(data.artifact));
+  if (Object.hasOwn(data, 'archive')) requireValue(typeof data.archive === 'string' &&
+    data.archive.length > 0 && data.archive.length <= 31 * 1024 * 1024 &&
+    data.archive.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(data.archive));
+  if (Object.hasOwn(data, 'intervalMs')) requireValue(Number.isInteger(data.intervalMs) &&
+    (data.intervalMs === 0 || data.intervalMs >= 60000 && data.intervalMs <= 604800000));
   return command;
 }
 
@@ -58,7 +82,7 @@ export function pageOperationError(error) {
   return knownErrors.has(error?.message) ? error.message : 'OPERATION_FAILED';
 }
 
-export function createPageOperations({ store, fetcher } = {}) {
+export function createPageOperations({ store, fetcher, backend } = {}) {
   if (!store || typeof store.view !== 'function' || (fetcher !== undefined && typeof fetcher !== 'function'))
     throw new Error('INVALID_PAGE_OPERATIONS');
   return Object.freeze({
@@ -66,6 +90,10 @@ export function createPageOperations({ store, fetcher } = {}) {
       validatePageOperation(command);
       if (signal?.aborted) throw new Error('OPERATION_CANCELLED');
       const { action, data } = command;
+      if (requiresOperatingScope(action)) {
+        if (!backend) throw new Error('RUNTIME_UNAVAILABLE');
+        return backend.execute(action, data, signal);
+      }
       switch (action) {
         case 'source.add':
           return { id: store.addSource(data.name, data.url) };

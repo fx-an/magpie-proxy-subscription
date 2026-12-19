@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { assertPrivateDirectory, assertPrivateFile } from './filesystem.mjs';
 
 export async function requestPagePairing(path, { scope = 'read' } = {}) {
-  if (!['read', 'manage'].includes(scope)) throw new Error('INVALID_PAIRING_SCOPE');
+  if (!['read', 'manage', 'operate'].includes(scope)) throw new Error('INVALID_PAIRING_SCOPE');
   assertPrivateDirectory(dirname(path));
   assertPrivateFile(path, lstatSync(path));
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -22,7 +22,7 @@ export async function requestPagePairing(path, { scope = 'read' } = {}) {
     const url = new URL(record.url);
     const req = http.request({ hostname: '127.0.0.1', port: url.port, path: '/internal/pairing',
       method: 'POST', headers: { Authorization: `Bearer ${record.issuer}`,
-        ...(scope === 'manage' ? { 'X-MPS-Pairing-Scope': 'manage' } : {}) } }, res => {
+        ...(scope !== 'read' ? { 'X-MPS-Pairing-Scope': scope } : {}) } }, res => {
       let body = '';
       res.on('data', chunk => {
         body += chunk;

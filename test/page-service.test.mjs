@@ -46,7 +46,7 @@ async function fixture(t, options = {}) {
   const call = (path, options) => request(service.url, path, options);
   const issue = async (scope = 'read') => {
     const res = await call('/internal/pairing', { method: 'POST', token: service.issuer,
-      headers: scope === 'manage' ? { 'X-MPS-Pairing-Scope': scope } : {} });
+      headers: scope !== 'read' ? { 'X-MPS-Pairing-Scope': scope } : {} });
     assert.equal(res.status, 200);
     return res.json();
   };
@@ -603,4 +603,52 @@ test('same command after a host restart has an unknown receipt and is never appl
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation }) });
   assert.deepEqual(receipt.json(), { operation, outcome: 'unknown' });
   assert.equal(writes, 1);
+});
+
+test('configuration management scope cannot launch cores or change schedules', timeout, async t => {
+  let opens = 0, backendOpens = 0;
+  const f = await fixture(t, { profileManager: { open() { opens++; throw new Error('unopened'); } },
+    backendFactory() { backendOpens++; throw new Error('unopened'); } });
+  const token = (await f.pair((await f.issue('manage')).code)).json().token;
+  for (const [action, data] of [
+    ['exit.enable', { exit: 'e', generation: 1, confirm: true }],
+    ['schedule.start', { confirm: true }],
+    ['core.import', { archive: 'dGVzdA==', confirm: true }],
+    ['runtime.reset', { confirm: true }],
+  ]) {
+    const response = await f.call('/api/operations', { method: 'POST', token,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        operation: '1'.repeat(32), action, data,
+      }) });
+    assert.equal(response.status, 403);
+    assert.equal(response.json().error, 'operating_session_required');
+  }
+  assert.equal(opens, 0);
+  assert.equal(backendOpens, 0);
+});
+
+test('operating scope uses one lazy optional backend and closes it before the profile', timeout, async t => {
+  let opens = 0;
+  const calls = [];
+  const rows = { sources: [], nodes: [], groups: [], exits: [] };
+  const store = { view: () => rows, close() { calls.push('close-profile'); } };
+  const f = await fixture(t, { profileManager: { open() { return store; } }, backendFactory(actual) {
+    assert.equal(actual, store); opens++;
+    return { status: () => [], view: () => ({ safe: true }),
+      execute(action, data) { calls.push(action); assert.equal(data.confirm, true); return { id: 'scheduler' }; },
+      async close() { calls.push('close-backend'); } };
+  } });
+  assert.equal(opens, 0);
+  const token = (await f.pair((await f.issue('operate')).code)).json().token;
+  const profile = await f.call('/api/profile', { token });
+  assert.equal(profile.json().runtimeObserved, true);
+  assert.deepEqual(profile.json().backend, { safe: true });
+  const response = await f.call('/api/operations', { method: 'POST', token,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      operation: '2'.repeat(32), action: 'schedule.start', data: { confirm: true },
+    }) });
+  assert.equal(response.json().outcome, 'completed');
+  assert.equal(opens, 1);
+  await f.service.close();
+  assert.deepEqual(calls, ['schedule.start', 'close-backend', 'close-profile']);
 });

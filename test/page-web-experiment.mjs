@@ -15,10 +15,12 @@ import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
 const [binary, playwrightModule, browserExecutable] = process.argv.slice(2);
 assert(binary && playwrightModule && browserExecutable, 'three absolute tool paths required');
 const flags = process.argv.slice(5);
-assert(flags.every(flag => ['--profile', '--system-profile', '--manage'].includes(flag)) &&
+assert(flags.every(flag => ['--profile', '--system-profile', '--manage', '--runtime'].includes(flag)) &&
   new Set(flags).size === flags.length && !(flags.includes('--profile') && flags.includes('--system-profile')),
   'unexpected experiment arguments');
-const withManagement = flags.includes('--manage');
+const withRuntime = flags.includes('--runtime');
+assert(!withRuntime || flags.includes('--system-profile'), 'runtime experiment requires unchanged system-profile product entry');
+const withManagement = flags.includes('--manage') || withRuntime;
 const withSystemProfile = flags.includes('--system-profile');
 if (withSystemProfile) assert.equal(process.platform, 'darwin', 'this OS credential host experiment is macOS-only');
 const withProfile = flags.includes('--profile') || withSystemProfile || withManagement;
@@ -40,6 +42,7 @@ const key = randomBytes(24).toString('base64url');
 const base = `http://127.0.0.1:${webPort}`;
 const pluginOptions = { experimentalPageService: true, port: servicePort };
 if (withSystemProfile) pluginOptions.profileEnabled = true;
+if (withRuntime) pluginOptions.runtimeEnabled = true;
 let pluginSpec = join(repo, 'plugin');
 if (withProfile && !withSystemProfile) {
   // Keep the actual product page, SDK bootstrap and service unchanged. Only
@@ -131,7 +134,7 @@ async function start() {
   throw new Error('isolated Magpie did not answer');
 }
 const proof = { version, mode: withSystemProfile ? 'real-system-credentials-synthetic-profile'
-  : withProfile ? 'synthetic-managed-profile' : 'transport-only', management: withManagement, checks: [], work };
+  : withProfile ? 'synthetic-managed-profile' : 'transport-only', management: withManagement, runtime: withRuntime, checks: [], work };
 function record(check) { proof.checks.push(check); console.log(`PASS ${check}`); }
 try {
   await start();
@@ -221,7 +224,7 @@ try {
     assert.equal(await target.locator('#sources img').count(), 0, 'untrusted labels must remain text');
     assert.equal(await target.locator('#nodes li').textContent(), 'Synthetic Node · socks5');
     assert.equal(await target.locator('#exits li').textContent(),
-      'Synthetic Exit · Synthetic Node · 127.0.0.1 端口 29111 · 期望停用');
+      `Synthetic Exit · Synthetic Node · 127.0.0.1 端口 29111 · 期望停用${withRuntime ? ' · 未观察' : ''}`);
     const reply = await context.request.get(`${serviceRoot}api/profile`, {
       headers: { Authorization: activeSession },
     });
@@ -229,7 +232,7 @@ try {
     const text = await reply.text();
     const canaries = JSON.parse(readFileSync(join(config, 'page-profile-test-private.json'), 'utf8'));
     for (const secret of Object.values(canaries)) assert.equal(text.includes(secret), false);
-    assert.equal((await reply.json()).runtimeObserved, false);
+    assert.equal((await reply.json()).runtimeObserved, withRuntime);
     const pageText = await target.locator('body').textContent();
     for (const secret of Object.values(canaries)) assert.equal(pageText.includes(secret), false);
     return text;
@@ -362,13 +365,98 @@ try {
     profileBefore = await checkProfile(frame, session);
     record('lost real write response blocks duplicate submissions and reconciles the same host receipt once');
   }
+  if (withRuntime) {
+    await page.bringToFront();
+    await frame.getByRole('button', { name: '断开连接' }).press('Enter');
+    await enterPairing(frame, page, 'operate');
+    await frame.locator('#runtime-management:not([hidden])').waitFor();
+    const click = async id => {
+      await frame.locator(`#${id}`).press('Enter');
+      await frame.locator('#status').filter({ hasText: '操作已完成。' }).waitFor({ timeout: 60000 });
+    };
+    const confirm = async id => {
+      await frame.locator(`#${id}`).press('Space');
+      assert.equal(await frame.locator(`#${id}`).isChecked(), true);
+    };
+    await frame.locator('#core-file').setInputFiles(join(repo,
+      'runtime/platform-cores/darwin-arm64/mihomo-darwin-arm64-v1.19.35.gz'));
+    await confirm('core-confirm');
+    await click('core-import');
+    assert.equal(await frame.locator('#core-file').inputValue(), '');
+    await confirm('core-confirm');
+    await click('core-activate');
+    const selectedCore = await context.request.get(`${serviceRoot}api/profile`, { headers: { Authorization: session } });
+    const coreView = (await selectedCore.json()).backend.core;
+    assert.equal(coreView.artifacts.length, 1);
+    assert.equal(coreView.active.artifact, coreView.artifacts[0].id);
+    assert.equal(existsSync(join(config, 'magpie-proxy-subscription/execution/runtime.owner')), false);
+    record('unchanged official host uploads and verifies pinned native core without executing or auto-enabling it');
+
+    await frame.locator('#runtime-exit-select').selectOption({ label: 'Synthetic Exit · 期望停用' });
+    await confirm('runtime-confirm');
+    await click('exit-enable');
+    assert.match(await frame.locator('#exits li').textContent(), /期望启用 · running/);
+    assert.equal(existsSync(join(config, 'magpie-proxy-subscription/execution/runtime.owner')), true);
+    const execution = join(config, 'magpie-proxy-subscription/execution');
+    assert.equal(readdirSync(execution).filter(name => name.startsWith('core-runtime-')).length, 1);
+    record('explicit operating pairing starts one real official core and observes authenticated running state');
+
+    await frame.locator('#source-name').fill('Switch source');
+    await frame.locator('#source-url').fill('https://127.0.0.1/?token=runtime-canary');
+    await click('source-add');
+    await frame.locator('#source-select').selectOption({ label: 'Switch source' });
+    await frame.locator('#source-input').fill(JSON.stringify({ proxies: [{ name: 'Switch Node', type: 'http',
+      server: 'proxy.invalid', port: 8080 }] }));
+    await click('source-import');
+    await frame.locator('#runtime-node-select').selectOption({ label: 'Switch Node · http' });
+    await confirm('runtime-confirm');
+    await click('exit-switch');
+    assert.match(await frame.locator('#exits li').textContent(), /Switch Node.*期望启用 · running/);
+    assert.equal(readdirSync(execution).filter(name => name.startsWith('core-runtime-')).length, 1);
+    await confirm('runtime-confirm');
+    await click('exit-disable');
+    assert.match(await frame.locator('#exits li').textContent(), /期望停用 · stopped/);
+    assert.equal(readdirSync(execution).filter(name => name.startsWith('core-runtime-')).length, 0);
+    // Restore only the selected snapshot through the real page before restart comparison.
+    await frame.locator('#exit-select').selectOption({ label: 'Synthetic Exit · 期望停用' });
+    await frame.locator('#node-select').selectOption({ label: 'Synthetic Node · socks5' });
+    await confirm('exit-confirm');
+    await click('exit-replace');
+    await frame.locator('#source-select').selectOption({ label: 'Switch source' });
+    await confirm('source-confirm');
+    await click('source-delete');
+    record('real page switches a running fixed snapshot, closes the old core and explicitly stops the replacement');
+
+    await frame.locator('#schedule-source-select').selectOption({ label: '<img src=x onerror=alert(1)> · 间隔 0 分钟' });
+    await frame.locator('#schedule-interval').fill('1');
+    await click('source-schedule');
+    assert.match(await frame.locator('#schedule-summary').textContent(), /已停止/);
+    await confirm('schedule-confirm');
+    await click('schedule-start');
+    assert.match(await frame.locator('#schedule-summary').textContent(), /运行中/);
+    await confirm('schedule-confirm');
+    await click('schedule-stop');
+    assert.match(await frame.locator('#schedule-summary').textContent(), /已停止/);
+    await frame.locator('#schedule-interval').fill('0');
+    await click('source-schedule');
+    record('refresh intervals persist independently while scheduler starts and stops only on explicit page actions');
+
+    await confirm('runtime-confirm');
+    await click('runtime-reset');
+    assert.equal(existsSync(join(execution, 'runtime.owner')), false);
+    assert.equal(readdirSync(execution).filter(name => name.startsWith('core-runtime-')).length, 0);
+    await frame.locator('#runtime-management').screenshot({ path: join(work, 'runtime-management.png') });
+    const beforeRestart = await context.request.get(`${serviceRoot}api/profile`, { headers: { Authorization: session } });
+    profileBefore = await beforeRestart.text();
+    record('explicit shutdown releases only owned runtime lease and leaves no core work directory before host restart');
+  }
   await page.bringToFront();
-  await frame.getByRole('button', { name: '断开连接' }).click();
+  await frame.getByRole('button', { name: '断开连接' }).press('Enter');
   await frame.locator('#status').filter({ hasText: '已断开' }).waitFor();
   assert.equal(await frame.locator('#profile').isVisible(), false);
   assert.equal(await frame.locator('#sources').textContent(), '');
   await secondPage.bringToFront();
-  await second.getByRole('button', { name: '读取状态' }).click();
+  await second.getByRole('button', { name: '读取状态' }).press('Enter');
   await second.locator('#status').filter({ hasText: '配对成功' }).waitFor();
   record('two real windows pair independently and disconnect is isolated');
   await enterPairing(frame);

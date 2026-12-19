@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { publicState } from './public-state.mjs';
-import { createPageOperations, pageOperationError, validatePageOperation } from './page-operations.mjs';
+import { createPageOperations, pageOperationError, validatePageOperation, requiresOperatingScope } from './page-operations.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 const validSecret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -42,15 +42,26 @@ async function bodyJSON(req, { pairing = true, limit = 256 } = {}) {
 // A backend-injected manager owns a dedicated profile handle. Writes require
 // a separate manage-scoped pairing and the fixed operation dispatcher.
 // Public plugin options cannot choose the manager, key provider or directory.
-export async function startPageService({ port = 0, now = Date.now, profileManager } = {}) {
+export async function startPageService({ port = 0, now = Date.now, profileManager, backendFactory } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535 || typeof now !== 'function' ||
-      (profileManager !== undefined && typeof profileManager?.open !== 'function'))
+      (profileManager !== undefined && typeof profileManager?.open !== 'function') ||
+      (backendFactory !== undefined && (typeof backendFactory !== 'function' || !profileManager)))
     throw new Error('INVALID_PAGE_SERVICE_OPTIONS');
   const assets = new Map([...files].map(([path, [type, url]]) => [path, { type, data: readFileSync(url) }]));
   const issuer = secret();
   const instance = secret();
   const pending = new Map(), sessions = new Map(), operations = new Map(), jobs = new Map();
-  let host, closing, profileOpening;
+  let host, closing, profileOpening, backendOpening;
+  function openBackend(store) {
+    if (!backendFactory) return undefined;
+    if (!backendOpening) backendOpening = Promise.resolve().then(() => backendFactory(store))
+      .then(backend => {
+        if (!backend || !['status', 'view', 'execute', 'close'].every(name => typeof backend[name] === 'function'))
+          throw new Error('INVALID_PAGE_BACKEND');
+        return backend;
+      }).catch(error => { backendOpening = undefined; throw error; });
+    return backendOpening;
+  }
   function openProfile() {
     if (!profileOpening) {
       profileOpening = Promise.resolve().then(() => profileManager.open()).then(store => {
@@ -132,7 +143,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         if (req.method !== 'POST') throw fail(405, 'method_not_allowed');
         if (hasBody) throw fail(400, 'body_forbidden');
         const scope = req.headers['x-mps-pairing-scope'] ?? 'read';
-        if (!['read', 'manage'].includes(scope)) throw fail(400, 'invalid_pairing_scope');
+        if (!['read', 'manage', 'operate'].includes(scope)) throw fail(400, 'invalid_pairing_scope');
         if (pending.size >= 8 || sessions.size >= 16) throw fail(429, 'pairing_limit');
         const code = secret(), expires = now() + PAIR_TTL;
         pending.set(code, { expires, scope });
@@ -163,9 +174,9 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
       const token = supplied.slice(7);
       if (operationPath) {
         if (req.method !== 'POST') throw fail(405, 'method_not_allowed');
-        if (sessions.get(token).scope !== 'manage') throw fail(403, 'read_only_session');
+        if (!['manage', 'operate'].includes(sessions.get(token).scope)) throw fail(403, 'read_only_session');
         if (!profileManager) throw fail(503, 'profile_unavailable');
-        const command = await bodyJSON(req, { pairing: false, limit: 8 * 1024 * 1024 });
+        const command = await bodyJSON(req, { pairing: false, limit: 32 * 1024 * 1024 });
         prune();
         if (!sessions.has(token)) throw fail(401, 'unauthorized');
         if (path === '/api/operations/status') {
@@ -177,6 +188,8 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             outcome: found ? 'pending' : 'unknown' });
         }
         try { validatePageOperation(command); } catch { throw fail(400, 'invalid_operation'); }
+        if (requiresOperatingScope(command.action) && sessions.get(token).scope !== 'operate')
+          throw fail(403, 'operating_session_required');
         const digest = createHmac('sha256', issuer).update(JSON.stringify(command)).digest('hex');
         let operation = operations.get(command.operation);
         if (operation && operation.digest !== digest) throw fail(409, 'operation_conflict');
@@ -198,7 +211,10 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             prune();
             if (closing || !sessions.has(token) || res.destroyed || controller.signal.aborted)
               throw new Error('OPERATION_CANCELLED');
-            const result = await createPageOperations({ store }).execute(command, controller.signal);
+            const backend = requiresOperatingScope(command.action) ? await openBackend(store) : undefined;
+            if (closing || !sessions.has(token) || res.destroyed || controller.signal.aborted)
+              throw new Error('OPERATION_CANCELLED');
+            const result = await createPageOperations({ store, backend }).execute(command, controller.signal);
             return { operation: command.operation, action: command.action, outcome: 'completed', result };
           })().catch(error => ({
             operation: command.operation, action: command.action,
@@ -232,11 +248,13 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         let data;
         try {
           const store = await openProfile();
-          // No runtime, account adapter, scheduler or network operation is
-          // created by this view. Empty runtime observations mean unobserved.
+          // Opening the optional backend observes runtime state and the core
+          // registry. It never starts an exit, scheduler or account adapter.
+          const backend = await openBackend(store);
           data = JSON.stringify({
-            profile: 'default', runtimeObserved: false,
-            ...publicState(store, { status: () => [] }),
+            profile: 'default', runtimeObserved: Boolean(backend),
+            ...publicState(store, backend ?? { status: () => [] }),
+            ...(backend ? { backend: backend.view() } : {}),
           });
         } catch { throw fail(503, 'profile_unavailable'); }
         prune();
@@ -259,7 +277,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
     }
   });
   server.headersTimeout = 5000;
-  server.requestTimeout = 5000;
+  server.requestTimeout = 30000;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
@@ -285,6 +303,11 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           if (opening) {
             let store;
             try { store = await opening; } catch { return; }
+            if (backendOpening) {
+              let backend;
+              try { backend = await backendOpening; } catch { /* No successful backend to close. */ }
+              if (backend) await backend.close();
+            }
             store.close();
           }
         });

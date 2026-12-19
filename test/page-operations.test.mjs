@@ -129,3 +129,19 @@ test('explicit refresh uses the existing backend fetch boundary and supports can
   await assert.rejects(job, /FETCH_CANCELLED/);
   assert.deepEqual(f.store.view().nodes, before);
 });
+
+test('operating commands require exact confirmations and cannot choose paths, launchers or releases', async () => {
+  for (const value of [
+    command('core.import', { archive: 'dGVzdA==', path: '/private/core', confirm: true }),
+    command('core.import', { archive: 'dGVzdA==', confirm: false }),
+    command('core.import', { archive: 'not base64!', confirm: true }),
+    command('core.activate', { artifact: 'id', generation: -1, confirm: true }),
+    command('exit.enable', { exit: 'e', generation: 1, confirm: true, launch: 'custom' }),
+    command('schedule.start', { confirm: true, interval: 1 }),
+    command('source.schedule', { source: 's', generation: 1, intervalMs: 1 }),
+  ]) assert.throws(() => validatePageOperation(value), /INVALID_OPERATION/);
+  const api = createPageOperations({ store: { view() {} } });
+  await assert.rejects(api.execute(command('schedule.start', { confirm: true })), /RUNTIME_UNAVAILABLE/);
+  assert.equal(validatePageOperation(command('core.activate', { artifact: '1.19.35-darwin-arm64-' + 'a'.repeat(64), generation: 0, confirm: true })).action,
+    'core.activate');
+});

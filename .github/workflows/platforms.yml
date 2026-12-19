@@ -33,7 +33,7 @@ jobs:
           bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/${{ matrix.bun_asset }}
       - run: npm ci --prefix plugin --ignore-scripts --no-audit --no-fund
       - name: Cross-platform profile, owner lock and schedule tests
-        run: bun test --timeout 120000 ./test/platform.test.mjs ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs ./test/fetch.test.mjs ./test/scheduler.test.mjs ./test/core-config.test.mjs ./test/core-install.test.mjs ./test/core-runtime.test.mjs ./test/host-lifecycle.test.mjs ./test/proxy-ingress.test.mjs ./test/control-service.test.mjs ./test/profile-operations.test.mjs ./test/binding-policy.test.mjs ./test/binding-store.test.mjs ./test/page-operations.test.mjs ./test/page-service.test.mjs ./test/page-bootstrap.test.mjs ./test/page-app.test.mjs
+        run: bun test --timeout 120000 ./test/platform.test.mjs ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs ./test/fetch.test.mjs ./test/scheduler.test.mjs ./test/core-config.test.mjs ./test/core-install.test.mjs ./test/core-runtime.test.mjs ./test/host-lifecycle.test.mjs ./test/proxy-ingress.test.mjs ./test/control-service.test.mjs ./test/profile-operations.test.mjs ./test/binding-policy.test.mjs ./test/binding-store.test.mjs ./test/page-backend.test.mjs ./test/page-operations.test.mjs ./test/page-service.test.mjs ./test/page-bootstrap.test.mjs ./test/page-app.test.mjs
         if: matrix.platform != 'win32'
       - name: Windows ACL script regression probe
         if: matrix.platform == 'win32'
@@ -43,7 +43,7 @@ jobs:
         if: matrix.platform == 'win32'
         run: bun test/windows-acl-probe.mjs
       - name: Windows ACL, profile, owner lock and schedule tests
-        run: bun test --timeout 120000 ./test/platform.test.mjs ./test/core-install.test.mjs ./test/core-runtime.test.mjs ./test/host-lifecycle.test.mjs ./test/proxy-ingress.test.mjs ./test/control-service.test.mjs ./test/profile-operations.test.mjs ./test/binding-policy.test.mjs ./test/binding-store.test.mjs ./test/page-operations.test.mjs ./test/page-service.test.mjs ./test/page-bootstrap.test.mjs ./test/page-app.test.mjs
+        run: bun test --timeout 120000 ./test/platform.test.mjs ./test/core-install.test.mjs ./test/core-runtime.test.mjs ./test/host-lifecycle.test.mjs ./test/proxy-ingress.test.mjs ./test/control-service.test.mjs ./test/profile-operations.test.mjs ./test/binding-policy.test.mjs ./test/binding-store.test.mjs ./test/page-backend.test.mjs ./test/page-operations.test.mjs ./test/page-service.test.mjs ./test/page-bootstrap.test.mjs ./test/page-app.test.mjs
         if: matrix.platform == 'win32'
       - name: Verify native import, configuration and runtime lifecycle
         run: bun test/platform-native.mjs

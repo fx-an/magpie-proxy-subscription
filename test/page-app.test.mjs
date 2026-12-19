@@ -263,3 +263,43 @@ test('state reads preserve the selected record by identity when source order cha
   assert.equal(writes.length, 1);
   assert.deepEqual(writes[0].data, { source: 'b', generation: 7, name: 'B renamed' });
 });
+
+test('configuration management cannot dispatch the separately authorized runtime buttons', async () => {
+  let writes = 0;
+  const f = fixture(async path => {
+    if (path === 'api/pair') return json({ token, scope: 'manage' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/operations') writes++;
+    return json(view('Read runtime only'));
+  });
+  await f.connect();
+  await f.get('exit-enable').trigger('click');
+  await f.get('schedule-start').trigger('click');
+  assert.equal(writes, 0);
+  assert.equal(f.get('runtime-management').hidden, true);
+});
+
+const runtimeView = () => ({ ...view('With backend'), runtimeObserved: true,
+  runtime: [], exits: [{ id: 'e', generation: 1, name: 'Exit', enabled: false }],
+  backend: { core: { version: '1.19.35', platform: 'test', arch: 'test',
+    archive: { name: 'test.gz', size: 4, sha256: '1'.repeat(64) },
+    active: { generation: 0, artifact: null }, artifacts: [] }, scheduler: { running: false } },
+});
+
+test('partial runtime operation never renders as a confirmed successful activation', async () => {
+  const f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'operate' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json(runtimeView());
+    const command = JSON.parse(options.body);
+    assert.equal(command.action, 'exit.enable');
+    return json({ operation: command.operation, action: command.action, outcome: 'completed',
+      result: { id: 'e', outcome: 'partial', consistency: 'mismatch', error: 'NO_ACTIVE_CORE' } });
+  });
+  await f.connect();
+  assert.equal(f.get('runtime-management').hidden, false);
+  f.get('runtime-confirm').checked = true;
+  await f.get('exit-enable').trigger('click');
+  assert.match(f.get('status').textContent, /尚未确认一致/);
+  assert.notEqual(f.get('status').textContent, '操作已完成。');
+});

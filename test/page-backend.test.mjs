@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pageBackend, createPageBackend } from '../plugin/src/page-backend.mjs';
+import { openProfile } from '../plugin/index.mjs';
+import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
+
+const catalog = JSON.stringify({ proxies: [{ name: 'N', type: 'socks5', server: 'proxy.invalid', port: 1080 }] });
+async function fixture(t, overrides = {}) {
+  const root = temporaryPrivateDirectory(tmpdir(), 'mps-page-backend-');
+  const store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(6));
+  const source = store.addSource('Source', 'https://127.0.0.1/?token=source-canary');
+  store.publishSubscription(store.beginRefresh(source), catalog);
+  const node = store.view().nodes[0];
+  const exit = store.createExit('Exit', { source, revision: node.revision, node: node.id }, 31871);
+  const states = [], calls = [];
+  const runtime = {
+    async start(id, generation) { calls.push('start'); states.splice(0, states.length,
+      { exit: id, generation, state: 'running', ingress: 'forwarding' }); },
+    async stop(id, generation) { calls.push('stop'); states.splice(0, states.length,
+      { exit: id, generation, state: 'stopped', ingress: 'rejecting' }); },
+    async switchSnapshot(id, generation, selected) {
+      const next = store.switchSnapshot(id, generation, selected);
+      states[0] = { exit: id, generation: next, state: 'running', ingress: 'forwarding' };
+    },
+    status: () => states,
+    async close() { calls.push('close-runtime'); },
+  };
+  const registry = {
+    active: () => ({ generation: 0, artifact: null }), list: () => [],
+    importArchive(path) { assert.equal(readFileSync(path).toString(), 'test'); return { id: 'artifact' }; },
+    activate(id, generation) { calls.push(['activate', id, generation]); return generation + 1; },
+    close() { calls.push('close-registry'); },
+  };
+  const backend = pageBackend({ runtimeFor: () => runtime, registryFor: () => registry, attach: value => value,
+    releaseFor: () => ({ version: '1.19.35', platform: process.platform, arch: process.arch,
+      archive: { name: 'pinned.gz', size: 4, url: 'https://example.invalid/pinned', sha256: '1'.repeat(64) } }),
+    ...overrides })({ root, store });
+  t.after(async () => { await backend.close(); store.close(); rmSync(root, { recursive: true, force: true }); });
+  return { root, store, source, exit, node, backend, calls, runtime };
+}
+
+test('optional backend opens no core or scheduler and reveals only pinned metadata', async t => {
+  const f = await fixture(t);
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.backend.view().core.archive.name, 'pinned.gz');
+  assert.equal(f.backend.view().scheduler.running, false);
+  assert.deepEqual(f.backend.status(), []);
+  assert.equal(JSON.stringify(f.backend.view()).includes('source-canary'), false);
+});
+
+test('page core import uses a private generated path, checks exact bytes and leaves selection unchanged', async t => {
+  const f = await fixture(t);
+  assert.deepEqual(await f.backend.execute('core.import', { archive: 'dGVzdA==', confirm: true }), { id: 'artifact' });
+  assert.deepEqual(readdirSync(join(f.root, 'cores')), []);
+  assert.deepEqual(f.calls, []);
+  await assert.rejects(f.backend.execute('core.import', { archive: 'dGVzdA=', confirm: true }), /INVALID_CORE_ARCHIVE/);
+  await assert.rejects(f.backend.execute('core.import', { archive: 'dG9vLWxvbmc=', confirm: true }), /INVALID_CORE_ARCHIVE/);
+  assert.deepEqual(await f.backend.execute('core.activate', { artifact: 'artifact', generation: 0, confirm: true }),
+    { id: 'artifact', generation: 1 });
+});
+
+test('runtime commands preserve partial outcomes and separate desired state from observation', async t => {
+  const f = await fixture(t);
+  const enabled = await f.backend.execute('exit.enable', { exit: f.exit, generation: 1, confirm: true });
+  assert.equal(enabled.outcome, 'completed');
+  assert.equal(enabled.generation, 2);
+  assert.equal(f.store.view().exits[0].enabled, true);
+  const disabled = await f.backend.execute('exit.disable', { exit: f.exit, generation: 2, confirm: true });
+  assert.equal(disabled.outcome, 'completed');
+  assert.equal(disabled.generation, 3);
+  assert.deepEqual(f.calls, ['start', 'stop']);
+});
+
+test('queued revoked runtime commands never begin and cleanup waits before closing registry', async t => {
+  const f = await fixture(t);
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const waiting = new Promise(resolve => { release = resolve; });
+  f.runtime.start = async () => { entered(); await waiting; };
+  const first = f.backend.execute('exit.enable', { exit: f.exit, generation: 1, confirm: true });
+  await started;
+  const controller = new AbortController();
+  const second = f.backend.execute('exit.disable', { exit: f.exit, generation: 2, confirm: true }, controller.signal);
+  controller.abort();
+  const rejected = assert.rejects(second, /OPERATION_CANCELLED/);
+  release();
+  await first;
+  await rejected;
+  assert.equal(f.calls.includes('stop'), false);
+  const closing = f.backend.close();
+  assert.equal(f.backend.close(), closing);
+  await closing;
+  assert.deepEqual(f.calls, ['close-runtime', 'close-registry']);
+  await assert.rejects(f.backend.execute('schedule.start', { confirm: true }), /RUNTIME_CLOSED/);
+});
+
+test('saving a refresh plan does not run it and scheduler requires an explicit start', async t => {
+  const f = await fixture(t);
+  await f.backend.execute('source.schedule', { source: f.source, generation: 1, intervalMs: 60000 });
+  assert.equal(f.backend.view().scheduler.running, false);
+  assert.equal(f.store.view().sources[0].refresh_interval_ms, 60000);
+  await f.backend.execute('schedule.start', { confirm: true });
+  assert.equal(f.backend.view().scheduler.running, true);
+  await f.backend.execute('schedule.stop', { confirm: true });
+  assert.equal(f.backend.view().scheduler.running, false);
+});
+
+test('production backend registry is real and rejects non-pinned archive bytes before any execution', async t => {
+  const root = temporaryPrivateDirectory(tmpdir(), 'mps-page-real-backend-');
+  const store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(6));
+  const backend = createPageBackend({ root, store });
+  t.after(async () => { await backend.close(); store.close(); rmSync(root, { recursive: true, force: true }); });
+  assert.equal(backend.view().core.active.artifact, null);
+  assert.deepEqual(backend.status(), []);
+  await assert.rejects(backend.execute('core.import', { archive: 'bm90LWEtY29yZQ==', confirm: true }), /INVALID_CORE_ARCHIVE/);
+  assert.deepEqual(backend.view().core.artifacts, []);
+});
+
+test('explicit runtime drain releases current resources and creates an unstarted observer', async t => {
+  const f = await fixture(t);
+  const result = await f.backend.execute('runtime.reset', { confirm: true });
+  assert.deepEqual(result, { id: 'runtime' });
+  assert.deepEqual(f.calls, ['close-runtime']);
+  assert.equal(f.store.view().exits[0].enabled, false);
+});
+
+test('closing during an explicit drain cannot attach a replacement runtime afterward', async t => {
+  let closeRelease, entered, attaches = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const waiting = new Promise(resolve => { closeRelease = resolve; });
+  const f = await fixture(t, { attach(runtime) { attaches++;
+    runtime.close = async () => { entered(); await waiting; };
+    return runtime;
+  } });
+  const reset = f.backend.execute('runtime.reset', { confirm: true });
+  const rejected = assert.rejects(reset, /RUNTIME_CLOSED/);
+  await started;
+  const closing = f.backend.close();
+  closeRelease();
+  await closing;
+  await rejected;
+  assert.equal(attaches, 1);
+});

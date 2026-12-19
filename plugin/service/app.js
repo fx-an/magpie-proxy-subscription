@@ -4,24 +4,28 @@
   let snapshot;
   let writing = false;
   const selectionValues = new Map();
-  const choiceKey = (id, row) => id === 'node-select' ? `${row.source}/${row.revision}/${row.id}` : row.id;
+  const choiceKey = (id, row) => ['node-select', 'runtime-node-select'].includes(id) ? `${row.source}/${row.revision}/${row.id}` : row.id;
   // Memory-only receipt. A lost response must never cause an automatic replay.
   // Keep uncertainty across disconnect/re-pair in this document.
   let unresolved;
   const element = id => document.getElementById(id);
   const actionIds = ['source-add', 'source-rename', 'source-update', 'source-delete',
     'source-import', 'source-refresh', 'exit-create', 'exit-replace', 'exit-delete'];
+  const runtimeActionIds = ['core-import', 'core-activate', 'exit-enable', 'exit-disable', 'exit-switch',
+    'source-schedule', 'schedule-start', 'schedule-stop', 'runtime-reset'];
   function updateControls() {
-    element('management').hidden = scope !== 'manage' || !snapshot;
+    element('management').hidden = !['manage', 'operate'].includes(scope) || !snapshot;
     for (const id of actionIds) element(id).disabled = writing || Boolean(unresolved) || !snapshot;
+    element('runtime-management').hidden = scope !== 'operate' || !snapshot?.backend;
+    for (const id of runtimeActionIds) element(id).disabled = writing || Boolean(unresolved) || !snapshot?.backend;
     element('operation-recovery').hidden = !unresolved;
-    element('operation-check').disabled = !token || scope !== 'manage' || writing || !unresolved;
+    element('operation-check').disabled = !token || !['manage', 'operate'].includes(scope) || writing || !unresolved;
     element('operation-dismiss').disabled = !snapshot || !unresolved?.unknown;
     refresh.disabled = writing;
   }
   function clearInputs() {
-    for (const id of ['source-url', 'source-input', 'source-name', 'exit-name', 'exit-port']) element(id).value = '';
-    for (const id of ['source-confirm', 'exit-confirm', 'operation-reviewed']) element(id).checked = false;
+    for (const id of ['source-url', 'source-input', 'source-name', 'exit-name', 'exit-port', 'core-file']) element(id).value = '';
+    for (const id of ['source-confirm', 'exit-confirm', 'operation-reviewed', 'core-confirm', 'runtime-confirm', 'schedule-confirm']) element(id).checked = false;
   }
   function choices(id, rows, describe) {
     const select = element(id);
@@ -47,7 +51,7 @@
   function clearProfile() {
     snapshot = undefined;
     profile.hidden = true;
-    for (const id of ['source-select', 'node-select', 'exit-select']) {
+    for (const id of ['source-select', 'node-select', 'exit-select', 'core-select', 'runtime-exit-select', 'runtime-node-select', 'schedule-source-select']) {
       if (element(id).value) selectionValues.set(id, element(id).value);
       element(id).replaceChildren();
     }
@@ -65,19 +69,29 @@
     }));
   }
   function showProfile(data) {
-    if (data.profile !== 'default' || data.runtimeObserved !== false ||
+    if (data.profile !== 'default' || typeof data.runtimeObserved !== 'boolean' ||
         !['sources', 'nodes', 'groups', 'exits'].every(name => Array.isArray(data[name])))
       throw new Error('INVALID_PROFILE');
     document.getElementById('profile-summary').textContent =
-      `订阅 ${data.sources.length} · 节点 ${data.nodes.length} · 出口 ${data.exits.length}。运行状态尚未接入。`;
+      `订阅 ${data.sources.length} · 节点 ${data.nodes.length} · 出口 ${data.exits.length}。${data.runtimeObserved ? '已接入本宿主运行观察，未观察的出口不能视为已停止。' : '运行状态尚未接入。'}`;
     showList('sources', data.sources, row => `${row.name} · ${row.status}`);
     showList('nodes', data.nodes, row => `${row.name} · ${row.protocol}`);
     showList('exits', data.exits, row =>
-      `${row.name} · ${row.nodeName} · 127.0.0.1 端口 ${row.port} · ${row.enabled ? '期望启用' : '期望停用'}`);
+      `${row.name} · ${row.nodeName} · 127.0.0.1 端口 ${row.port} · ${row.enabled ? '期望启用' : '期望停用'}${data.runtimeObserved ? ` · ${data.runtime.find(item => item.exit === row.id)?.state ?? '未观察'}` : ''}`);
     snapshot = data;
     choices('source-select', data.sources, row => row.name);
     choices('node-select', data.nodes, row => `${row.name} · ${row.protocol}`);
     choices('exit-select', data.exits, row => `${row.name} · ${row.enabled ? '期望启用' : '期望停用'}`);
+    if (data.backend) {
+      const core = data.backend.core;
+      element('core-summary').textContent = `固定内核 ${core.version} · ${core.platform}/${core.arch} · ${core.active.artifact ? '已选择' : '尚未选择'}`;
+      element('core-archive').textContent = `${core.archive.name} · ${core.archive.size} 字节 · SHA-256 ${core.archive.sha256}`;
+      element('schedule-summary').textContent = `当前宿主调度器${data.backend.scheduler.running ? '运行中' : '已停止'}`;
+      choices('core-select', core.artifacts, row => `${row.version} · ${row.platform}/${row.arch}${row.active ? ' · 已选择' : ''}`);
+      choices('runtime-exit-select', data.exits, row => `${row.name} · ${row.enabled ? '期望启用' : '期望停用'}`);
+      choices('runtime-node-select', data.nodes, row => `${row.name} · ${row.protocol}`);
+      choices('schedule-source-select', data.sources, row => `${row.name} · 间隔 ${row.refresh_interval_ms / 60000} 分钟`);
+    }
     profile.hidden = false;
     updateControls();
   }
@@ -95,7 +109,7 @@
   }
   async function call(path, options = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), path === 'api/operations' ? 20000 : 15000);
+    const timer = setTimeout(() => controller.abort(), path === 'api/operations' ? 60000 : 15000);
     try {
       const response = await fetch(path, {
         ...options, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
@@ -123,7 +137,8 @@
         if (token !== current || attempt !== generation) return;
         showProfile(data);
       }
-      status.textContent = scope === 'manage'
+      status.textContent = scope === 'operate'
+        ? '配对成功，已获得配置与运行管理权限。' : scope === 'manage'
         ? '配对成功，已获得订阅和停用出口配置管理权限。'
         : '配对成功，当前为只读权限。';
       updateControls();
@@ -147,7 +162,7 @@
       if (attempt !== generation) return;
       if (!/^[A-Za-z0-9_-]{43}$/.test(result.token)) throw new Error('INVALID_SESSION');
       token = result.token;
-      if (result.scope !== undefined && !['read', 'manage'].includes(result.scope)) throw new Error('INVALID_SCOPE');
+      if (result.scope !== undefined && !['read', 'manage', 'operate'].includes(result.scope)) throw new Error('INVALID_SCOPE');
       scope = result.scope ?? 'read';
       form.hidden = true;
       refresh.hidden = disconnect.hidden = false;
@@ -161,14 +176,14 @@
     if (!row || element('source-select').value === '') throw new Error('请选择订阅。');
     return { source: row.id, generation: row.generation };
   }
-  function selectedExit() {
-    const row = snapshot?.exits.find(row => row.id === element('exit-select').value);
-    if (!row || element('exit-select').value === '') throw new Error('请选择出口。');
+  function selectedExit(selectId = 'exit-select') {
+    const row = snapshot?.exits.find(row => row.id === element(selectId).value);
+    if (!row || element(selectId).value === '') throw new Error('请选择出口。');
     return { exit: row.id, generation: row.generation };
   }
-  function selectedNode() {
-    const row = snapshot?.nodes.find(row => choiceKey('node-select', row) === element('node-select').value);
-    if (!row || element('node-select').value === '') throw new Error('请选择节点。');
+  function selectedNode(selectId = 'node-select') {
+    const row = snapshot?.nodes.find(row => choiceKey(selectId, row) === element(selectId).value);
+    if (!row || element(selectId).value === '') throw new Error('请选择节点。');
     return { source: row.source, revision: row.revision, node: row.id };
   }
   function confirmation(id) {
@@ -187,9 +202,39 @@
       case 'exit.create': return { name: element('exit-name').value.trim(),
         port: Number(element('exit-port').value), selected: selectedNode() };
       case 'exit.replace': return { ...selectedExit(), selected: selectedNode(), confirm: confirmation('exit-confirm') };
+      case 'core.activate': {
+        const artifact = element('core-select').value;
+        if (!snapshot.backend.core.artifacts.some(row => row.id === artifact)) throw new Error('请先导入并选择内核。');
+        return { artifact, generation: snapshot.backend.core.active.generation, confirm: confirmation('core-confirm') };
+      }
+      case 'core.import': return coreFileData();
+      case 'exit.enable':
+      case 'exit.disable': return { ...selectedExit('runtime-exit-select'), confirm: confirmation('runtime-confirm') };
+      case 'exit.switch': return { ...selectedExit('runtime-exit-select'), selected: selectedNode('runtime-node-select'),
+        confirm: confirmation('runtime-confirm') };
+      case 'source.schedule': {
+        const row = snapshot.sources.find(row => row.id === element('schedule-source-select').value);
+        if (!row) throw new Error('请选择订阅。');
+        const minutes = Number(element('schedule-interval').value);
+        if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) throw new Error('请输入 0 至 10080 的整数分钟。');
+        return { source: row.id, generation: row.generation, intervalMs: minutes * 60000 };
+      }
+      case 'runtime.reset': return { confirm: confirmation('runtime-confirm') };
+      case 'schedule.start':
+      case 'schedule.stop': return { confirm: confirmation('schedule-confirm') };
       case 'exit.delete': return { ...selectedExit(), confirm: confirmation('exit-confirm') };
     }
     throw new Error('操作不可用。');
+  }
+  async function coreFileData() {
+    const confirm = confirmation('core-confirm');
+    const file = element('core-file').files?.[0];
+    if (!file || file.size !== snapshot.backend.core.archive.size) throw new Error('请选择大小匹配的官方归档。');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const chunks = [];
+    for (let offset = 0; offset < bytes.length; offset += 16384)
+      chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 16384)));
+    return { archive: btoa(chunks.join('')), confirm };
   }
   function operationId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
@@ -200,7 +245,9 @@
         (reply.outcome === 'completed' && typeof reply.result?.id !== 'string') ||
         (reply.outcome === 'failed' && !/^[A-Z][A-Z0-9_]{0,63}$/.test(reply.error ?? '')))
       throw new Error('INVALID_RECEIPT');
-    const message = reply.outcome === 'completed' ? '操作已完成。' : `操作未完成（${reply.error}）。`;
+    const partial = ['partial', 'not_applied'].includes(reply.result?.outcome);
+    const message = reply.outcome === 'failed' ? `操作未完成（${reply.error}）。`
+      : partial ? '配置与运行状态尚未确认一致，请核对最新状态。' : '操作已完成。';
     unresolved = undefined;
     element('operation-review').hidden = true;
     writing = false;
@@ -208,11 +255,15 @@
     updateControls();
   }
   async function operate(action) {
-    if (!token || scope !== 'manage' || writing || unresolved || !snapshot) return;
+    if (!token || !['manage', 'operate'].includes(scope) || writing || unresolved || !snapshot) return;
+    if (runtimeActionIds.includes(action.replace('.', '-')) && scope !== 'operate') return;
     let data;
-    try { data = commandData(action); }
-    catch (error) { status.textContent = error.message; return; }
     const current = token;
+    writing = true;
+    updateControls();
+    try { data = await commandData(action); }
+    catch (error) { status.textContent = error.message; writing = false; updateControls(); return; }
+    if (token !== current) { writing = false; updateControls(); return; }
     generation++;
     const receipt = { operation: operationId(), action };
     unresolved = receipt;
@@ -237,9 +288,9 @@
       }
     } finally { writing = false; updateControls(); }
   }
-  for (const id of actionIds) element(id).addEventListener('click', () => operate(id.replace('-', '.')));
+  for (const id of [...actionIds, ...runtimeActionIds]) element(id).addEventListener('click', () => operate(id.replace('-', '.')));
   element('operation-check').addEventListener('click', async () => {
-    if (!token || scope !== 'manage' || !unresolved || writing) return;
+    if (!token || !['manage', 'operate'].includes(scope) || !unresolved || writing) return;
     const current = token, receipt = unresolved;
     writing = true;
     updateControls();

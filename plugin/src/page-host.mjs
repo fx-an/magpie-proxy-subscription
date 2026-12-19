@@ -7,8 +7,8 @@ import { startPageService } from './page-service.mjs';
 
 // The private handoff is for the local pairing CLI. No page, URL or Magpie
 // options value contains the issuer credential.
-export async function startMagpiePageHost({ port = 3477, configDirectory = process.cwd(), profileManager } = {}) {
-  const service = await startPageService({ port, profileManager });
+export async function startMagpiePageHost({ port = 3477, configDirectory = process.cwd(), profileManager, backendFactory } = {}) {
+  const service = await startPageService({ port, profileManager, backendFactory });
   let path, identity;
   try {
     const root = magpieProfileRoot(configDirectory);

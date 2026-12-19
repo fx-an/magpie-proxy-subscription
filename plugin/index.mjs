@@ -6,12 +6,16 @@ async function initialize(_input, options) {
   if (!pageHost) {
     pageHost = import('./src/page-host.mjs')
       .then(async ({ startMagpiePageHost }) => {
-        let profileManager;
+        let profileManager, backendFactory;
         if (options.profileEnabled === true) {
           const { createMagpieProfileManager } = await import('./src/magpie-profile.mjs');
           profileManager = createMagpieProfileManager();
+          if (options.runtimeEnabled === true) {
+            const { createPageBackend } = await import('./src/page-backend.mjs');
+            backendFactory = store => createPageBackend({ root: profileManager.root, store });
+          }
         }
-        return startMagpiePageHost({ port: options.port, profileManager });
+        return startMagpiePageHost({ port: options.port, profileManager, backendFactory });
       })
       .catch(error => { pageHost = undefined; throw error; });
   }

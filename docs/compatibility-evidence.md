@@ -44,6 +44,8 @@ P0 使用官方固定归档 `d4ac6cbfb02321df7bcb1f2f4dc88d2eca110bcf`，归档 
 
 这次只建立了最新官方发布的源码映射和页面安全边界证据。没有下载、安装或运行官方发布应用，也没有在该发布应用中加载本插件。
 
+源码提交 `4b04acd21bd422a9d8bcf43be287d3df59b27fef` 到 `439ca1031225f13a4be7d0a1d193d4a31cdba325` 之间，`internal/gui/pluginpage.go`、`internal/gui/pagebridge.js` 和 `internal/gui/assets/pluginpages.js` 没有文件差异。最新发布源码仍使用页面资源 HMAC、`hello` 提供的可见 service 地址及 `Origin: null` 的拒绝规则，没有增加把 profile control token 只交付给当前插件 iframe 的页面专属 API。这个结果缩小了版本差异范围，但没有创造受信 bootstrap 能力。
+
 ### 官方 v0.1.6712 源码的完整 P0-H 回归
 
 在官方 `v0.1.6712` 源码提交 [`439ca1031225f13a4be7d0a1d193d4a31cdba325`](https://github.com/yetone/magpie/commit/439ca1031225f13a4be7d0a1d193d4a31cdba325) 上，将项目的 test overlay 应用于 stock `internal/gui`，运行完整管理接口和 P0-H 写锁选择三次。每次包含 48 个顶层探针和 216 个叶用例，均通过且没有跳过。Go 包总运行时间为 234.522 秒，日志保存在 `runtime/p0-h-key-plans-official-v0.1.6712.log`。

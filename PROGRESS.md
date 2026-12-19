@@ -801,3 +801,12 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 测试仅在全新隔离配置内通过官方 CLI 创建专用管理密钥，结束后撤销、核对 ID 不存在并删除密钥文件。随机测试 profile 系统凭据精确删除并读回不存在。OS 沙箱禁止非回环出站，日常账号和文件未参与。
 - 新增后台服务五项与页面三项回归，明确列出的当前完整回归 **317/317**，27 个文件，日志 `runtime/account-page-suite-final.log`。最终应用日志为 `runtime/account-page-official-web-final.log`，证据与截图为 `runtime/account-page-web-proof.json`、`runtime/account-page-web.png`。此前同流程首轮也通过，翻译状态文字后已完整复跑。
 - 日常账号完整页面、已安装原生账号页面、其他平台 GUI、安装升级卸载说明和发布材料继续待验。此前真实保存错误未在隔离环境复现，原因仍未知。没有正式发布。
+
+### 2026-12-19 · 本地归档安装、升级与移除
+
+- 账号页面提交 `27d3a6c` 已推送，六平台运行 `50495591355` 全部成功。
+- 补齐[候选版安装、原路径升级与移除说明](docs/install-upgrade-remove.md)，明确独立授权、管理密钥权限、数据与系统凭据保留、停核和未知结果恢复。发布归档的内核策略明确为不随包分发，由用户另行取得固定官方归档并显式导入，现有包已包含相应第三方来源说明。
+- 本机官方 Magpie `0.1.6758` 的隔离 CLI 实验完成三个检查，首次注册已解压离线包、同一 schema 的合成开发包原路径升级保留 options 及加密 profile、停用和移除后保留用户文件与恢复数据。没有访问真实账号或网络。首轮误用包名设置本地路径插件失败，修正为完整安装路径后完整通过。
+- manifest 增加所有能力默认关闭的 options 示例，不改变默认入口的无副作用行为。打包器增加包与根锁文件身份、版本一致性校验，新增回归。
+- 当前明确列出的完整回归 **318/318**，27 个文件，日志 `runtime/install-guide-suite-final.log`。固定源码清单解析 **1/1**，日志 `runtime/install-guide-manifest.log`。最终安装日志和证据为 `runtime/package-install-isolated-final.log`、`runtime/package-install-proof.json`。
+- 这些检查没有验证跨 schema 正式升级或其他平台真实 GUI。仍未修改正式版本号或发布。

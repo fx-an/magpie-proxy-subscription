@@ -29,6 +29,8 @@ export function buildPluginPackage({ root = repo, output } = {}) {
   const manifest = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
   requireValue(manifest.name === 'magpie-proxy-subscription' && /^0\.1\.0-dev\.\d+$/.test(manifest.version) && manifest.private === true);
   const lock = JSON.parse(readFileSync(join(plugin, 'package-lock.json'), 'utf8'));
+  requireValue(lock.name === manifest.name && lock.version === manifest.version &&
+    lock.packages?.['']?.name === manifest.name && lock.packages[''].version === manifest.version);
   const yaml = JSON.parse(readFileSync(join(plugin, 'node_modules/yaml/package.json'), 'utf8'));
   requireValue(yaml.name === 'yaml' && yaml.version === '2.9.1' && yaml.license === 'ISC' &&
     lock.packages['node_modules/yaml'].version === yaml.version &&

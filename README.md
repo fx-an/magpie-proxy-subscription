@@ -65,4 +65,6 @@ The original code and documentation in this project are licensed under the [MIT 
 
 本地分发校验：`.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。结果标记为 `development-validation-only`，不上传、不发布，也不包含 Mihomo 二进制。
 
-Management API 适配器已连接加密绑定记录与[独立账号管理页面](docs/page-accounts.md)，具备预览确认、先持久化意图、完整读回、原代理恢复和未知结果只读核对。管理密钥通过本机私有文件交给后台，不进入页面或 options。官方 Web 的合成身份完整流程十五项通过，当前回归 317/317。日常账号完整流程、原生账号页面及其他平台 GUI 仍待验，此前真实保存错误原因仍未知，项目目前仍不能正式发布。
+本地路径的[安装、原路径升级与移除说明](docs/install-upgrade-remove.md)已补齐，并通过官方 Magpie 0.1.6758 的隔离 CLI 实验。正式支持范围仍以验收矩阵为准。
+
+Management API 适配器已连接加密绑定记录与[独立账号管理页面](docs/page-accounts.md)，具备预览确认、先持久化意图、完整读回、原代理恢复和未知结果只读核对。管理密钥通过本机私有文件交给后台，不进入页面或 options。官方 Web 的合成身份完整流程十五项通过，当前回归 318/318。日常账号完整流程、原生账号页面及其他平台 GUI 仍待验，此前真实保存错误原因仍未知，项目目前仍不能正式发布。

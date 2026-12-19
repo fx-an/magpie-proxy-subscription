@@ -101,3 +101,22 @@ test('unknown dependency version, altered license and source symlinks reject pac
     assert.throws(() => buildPluginPackage({ root: source, output: join(root, 'out') }), /INVALID_PACKAGE_INPUT/);
   }
 });
+
+test('manifest and root lockfile versions must identify the same distribution', t => {
+  const root = fixture(t), source = join(root, 'source');
+  mkdirSync(source);
+  cpSync(join(repo, 'plugin'), join(source, 'plugin'), { recursive: true });
+  cpSync(join(repo, 'LICENSE'), join(source, 'LICENSE'));
+  const path = join(source, 'plugin/package-lock.json');
+  const original = JSON.parse(readFileSync(path, 'utf8'));
+  for (const mutate of [
+    lock => { lock.version = '0.1.0-dev.999'; },
+    lock => { lock.packages[''].version = '0.1.0-dev.999'; },
+    lock => { lock.packages[''].name = 'another-package'; },
+  ]) {
+    const lock = structuredClone(original);
+    mutate(lock);
+    writeFileSync(path, JSON.stringify(lock));
+    assert.throws(() => buildPluginPackage({ root: source, output: join(root, 'out') }), /INVALID_PACKAGE_INPUT/);
+  }
+});

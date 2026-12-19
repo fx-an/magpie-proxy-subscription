@@ -1,0 +1,38 @@
+{
+  "darwin/x64": {
+    "name": "magpie-darwin-amd64.zip",
+    "size": 50130941,
+    "sha256": "0ad36ab3163b25f4d3eb921818eebdd48fad326d3b0a875fb06f2418865824e2",
+    "url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6758/magpie-darwin-amd64.zip"
+  },
+  "darwin/arm64": {
+    "name": "magpie-darwin-arm64.zip",
+    "size": 45928039,
+    "sha256": "03f800d7c8c131ad7a2fcc80043bfd21347b8fbea0493cbc9c4863e123bf229b",
+    "url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6758/magpie-darwin-arm64.zip"
+  },
+  "linux/x64": {
+    "name": "magpie-linux-amd64",
+    "size": 119402072,
+    "sha256": "a7b2ac25da78c96ffb326ee7b408456560c6d174cb17bb948141d92b31c398f2",
+    "url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6758/magpie-linux-amd64"
+  },
+  "linux/arm64": {
+    "name": "magpie-linux-arm64",
+    "size": 109871616,
+    "sha256": "19e482bef9102221f8141a3398c3351cd71ebd2efa0cd248c889db7286754404",
+    "url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6758/magpie-linux-arm64"
+  },
+  "win32/x64": {
+    "name": "magpie-windows-amd64.exe",
+    "size": 115242496,
+    "sha256": "3a2647aa034436028da672a019dfbc85caa17e4db2bc6b508e79a39ee77e9c50",
+    "url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6758/magpie-windows-amd64.exe"
+  },
+  "win32/arm64": {
+    "name": "magpie-windows-arm64.exe",
+    "size": 105144832,
+    "sha256": "52f092d83dbc713a30d326f7ee7fc6251a77b210fb63440251d821c8fcaaf483",
+    "url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6758/magpie-windows-arm64.exe"
+  }
+}

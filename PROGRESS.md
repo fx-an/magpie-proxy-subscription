@@ -860,3 +860,11 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 未替换产品入口的官方 Web 账号主链完整复跑十五项通过，仍验证丢响应查询同一回执、恢复、双页面和重启。日志 `runtime/multi-account-web-final.log`，随机系统凭据与管理密钥清理均通过。
 - 新增十项多类型后台测试及一项页面供应商切换测试，当前明确选择的回归 **329/329**，28 个文件，日志 `runtime/multi-account-suite-final.log`。固定源码清单 **1/1**，日志 `runtime/multi-account-manifest.log`。六平台 CI 已加入新测试文件，新增提交的远端结果仍待确认。
 - 默认能力继续关闭，版本保持 `0.1.0-dev.1`。其他平台原版 Magpie GUI、多类型逐类页面及发布材料继续待完成，未正式发布。
+
+### 2026-12-19 · 官方原生宿主的六平台 CI 接入
+
+- 多类型与编辑字段保留修复已提交并推送为 `6b902d8`。
+- 使用官方固定 `v0.1.6758` 发布记录的六份 GUI 资产大小与 SHA-256，新增只供临时 CI 的下载和校验入口。测试只在 runner 临时目录解压或执行，不安装进用户应用目录，产品模块不包含下载路径。
+- 原生账号实验增加 `--ci` 模式，其他平台只允许在 `CI=true` 的临时 runner 中使用，并要求固定 Bun。保留原版 parent、SDK、原生 WebView、正式 API 与真实系统凭据，仍以 DOM 驱动和独立 HTTP 审计验证账号页面。
+- Linux 准备 GTK 3、WebKitGTK 4.1、Xvfb 和独立 D-Bus Secret Service，会在同一会话内执行真实凭据与原生账号页面。macOS 和 Windows 使用原生 runner。Windows 测试根目录使用产品私有 ACL helper，配置、WebView 用户目录与代理设置隔离。
+- 本机已有安装的合成原生流程复跑通过，日志 `runtime/native-ci-generalization-local.log`。脚本语法与六平台 YAML 解析通过。远端真实原生步骤尚未执行完成，不提前标记支持。

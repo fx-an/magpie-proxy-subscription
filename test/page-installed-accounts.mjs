@@ -1,5 +1,6 @@
-// Explicit installed macOS integration. Defaults to a synthetic identity in
-// fresh configuration. --live requires an authorized private key and target,
+// Explicit installed macOS integration and disposable cross-platform CI mode.
+// Defaults to a synthetic identity in fresh configuration.
+// --live requires an authorized private key and target,
 // uses an owned rejecting listener and preserves uncertain recovery material.
 // Appends a DOM driver and audit routes to a temporary plugin copy, preserving
 // business handlers and OS credentials.
@@ -7,22 +8,28 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync,
-  openSync, closeSync, realpathSync, unlinkSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync,
+  openSync, closeSync, unlinkSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createMagpieAdmin } from '../plugin/src/magpie-admin.mjs';
 import { readPairingAdminKey } from '../plugin/src/page-pairing.mjs';
+import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 
-assert.equal(process.platform, 'darwin');
 const [binary, mode, liveBaseUrl, liveKeyFile, liveTarget] = process.argv.slice(2);
 const live = mode === '--live';
-assert(binary?.startsWith('/') && (live && process.argv.length === 7 &&
-  liveBaseUrl && liveKeyFile?.startsWith('/') && liveTarget || process.argv.length === 3),
+const ci = mode === '--ci' && process.env.CI === 'true';
+if (ci) assert.equal(typeof Bun, 'object', 'CI native acceptance requires the pinned Bun runtime');
+assert(process.platform === 'darwin' || ci, 'other native platforms require a disposable CI runner');
+assert(isAbsolute(binary ?? '') && (live && process.argv.length === 7 &&
+  liveBaseUrl && isAbsolute(liveKeyFile ?? '') && liveTarget ||
+  process.argv.length === 3 || ci && process.argv.length === 4),
   'installed native binary required, with optional --live base URL, authorized private key file and complete target');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const work = realpathSync(mkdtempSync(join(repo, 'runtime/installed-accounts-')));
+mkdirSync(join(repo, 'runtime'), { recursive: true, mode: 0o700 });
+const work = temporaryPrivateDirectory(join(repo, 'runtime'), 'installed-accounts-');
+const bunBinary = ci ? process.execPath : join(repo, '.tools/bun-1.4.2/bun');
 const home = join(work, 'home'), configBase = join(work, 'config'), config = join(configBase, 'magpie');
 for (const path of [home, configBase, config, join(work, 'cache'), join(home, '.codex')])
   mkdirSync(path, { mode: 0o700 });
@@ -161,20 +168,31 @@ const beforeOptions = readFileSync(pluginsPath);
 writeFileSync(join(config, 'settings.json'), JSON.stringify({
   noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: live, gatewayMode: 'on',
 }), { mode: 0o600 });
-const env = { PATH: `${join(repo, '.tools/bun-1.4.2')}:/usr/bin:/bin:/usr/sbin:/sbin`,
+const env = { ...(ci ? process.env : {}),
+  PATH: ci ? `${dirname(bunBinary)}${delimiter}${process.env.PATH}` :
+    `${join(repo, '.tools/bun-1.4.2')}:/usr/bin:/bin:/usr/sbin:/sbin`,
   HOME: homedir(), CFFIXED_USER_HOME: home, XDG_CONFIG_HOME: configBase, XDG_CACHE_HOME: join(work, 'cache'),
   XDG_DATA_HOME: join(work, 'data'), XDG_STATE_HOME: join(work, 'state'), TMPDIR: work,
   CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
-  MAGPIE_NO_ACCOUNTS: live ? '1' : '0', MAGPIE_NO_KEYCHAIN: '1', MAGPIE_BUN: join(repo, '.tools/bun-1.4.2/bun'),
+  MAGPIE_NO_ACCOUNTS: live ? '1' : '0', MAGPIE_NO_KEYCHAIN: '1', MAGPIE_BUN: bunBinary,
   MAGPIE_ADDR: `127.0.0.1:${gatewayPort}`, HTTP_PROXY: 'http://127.0.0.1:9',
   HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9',
   NO_PROXY: '127.0.0.1,localhost,::1', DO_NOT_TRACK: '1' };
+if (ci && process.platform === 'win32') {
+  env.USERPROFILE = home;
+  env.APPDATA = join(work, 'appdata');
+  env.LOCALAPPDATA = join(work, 'localappdata');
+  env.TEMP = work;
+  env.TMP = work;
+}
 const sandbox = join(work, 'isolation.sb');
 writeFileSync(sandbox, `(version 1)
 (allow default)
 (deny file-read* file-write* (subpath ${JSON.stringify(homedir())}))
 (allow file-read-metadata (subpath ${JSON.stringify(homedir())}))
 (allow file-read* (subpath ${JSON.stringify(repo)}))
+(allow file-read* (literal ${JSON.stringify(bunBinary)}))
+${ci ? `(allow file-read* (subpath ${JSON.stringify(process.env.MPS_MAGPIE_ASSET_ROOT ?? dirname(binary))}))` : ''}
 ${live ? `(allow file-read* (literal ${JSON.stringify(keyFile)}))` : ''}
 (allow file-read* file-write* (subpath ${JSON.stringify(work)}))
 (allow file-read* file-write* (subpath ${JSON.stringify(join(homedir(), 'Library/Keychains'))}))
@@ -182,9 +200,11 @@ ${live ? `(allow file-read* (literal ${JSON.stringify(keyFile)}))` : ''}
 (deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))
 `, { mode: 0o600 });
-const run = (program, args, extra = {}) => execFileSync('/usr/bin/sandbox-exec',
-  ['-f', sandbox, program, ...args], { env, cwd: work, encoding: 'utf8', timeout: 30000, ...extra });
-const bun = code => run(join(repo, '.tools/bun-1.4.2/bun'), ['-e', code]);
+const invocation = (program, args) => process.platform === 'darwin'
+  ? ['/usr/bin/sandbox-exec', ['-f', sandbox, program, ...args]] : [program, args];
+const run = (program, args, extra = {}) => execFileSync(...invocation(program, args),
+  { env, cwd: work, encoding: 'utf8', timeout: ci ? 120000 : 30000, ...extra });
+const bun = code => run(bunBinary, ['-e', code]);
 const pause = ms => new Promise(resolvePause => setTimeout(resolvePause, ms));
 let keyId, child, log;
 const proof = { mode: live ? 'installed-native-explicit-live-account'
@@ -205,7 +225,7 @@ try {
   `);
   proof.version = run(binary, ['--version']).trim();
   log = openSync(join(work, 'magpie.log'), 'a', 0o600);
-  child = spawn('/usr/bin/sandbox-exec', ['-f', sandbox, binary, 'gui', 'plugin-magpie-proxy-subscription'],
+  child = spawn(...invocation(binary, ['gui', 'plugin-magpie-proxy-subscription']),
     { env, cwd: work, stdio: ['ignore', log, log] });
   for (let i = 0; i < 1200; i++) {
     if (child.exitCode !== null) throw new Error('installed native app exited before result');

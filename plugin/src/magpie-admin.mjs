@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 
@@ -65,6 +65,7 @@ function requestJSON(url, { method = 'GET', token, body, signal, timeoutMs = 150
   const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
   return new Promise((resolve, reject) => {
     let settled = false;
+    let req;
     const finish = (failure, result) => {
       if (settled) return;
       settled = true;
@@ -72,9 +73,12 @@ function requestJSON(url, { method = 'GET', token, body, signal, timeoutMs = 150
       signal?.removeEventListener('abort', abort);
       failure ? reject(failure) : resolve(result);
     };
-    const abort = () => finish(error('ADMIN_TIMEOUT'));
+    const abort = () => {
+      finish(error('ADMIN_TIMEOUT'));
+      req?.destroy();
+    };
     const timer = setTimeout(abort, timeoutMs);
-    const req = transport.request({ hostname: parsed.hostname.replace(/^\[|\]$/g, ''), port: parsed.port,
+    req = transport.request({ hostname: parsed.hostname.replace(/^\[|\]$/g, ''), port: parsed.port,
       path: `${parsed.pathname}${parsed.search}`, method, headers: {
         Accept: 'application/json', Authorization: `Bearer ${token}`,
         ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
@@ -83,7 +87,7 @@ function requestJSON(url, { method = 'GET', token, body, signal, timeoutMs = 150
       const chunks = [];
       response.on('data', chunk => {
         size += chunk.length;
-        if (size > MAX_BYTES) { req.destroy(); finish(error('ADMIN_BAD_RESPONSE')); }
+        if (size > MAX_BYTES) { finish(error('ADMIN_BAD_RESPONSE')); req.destroy(); }
         else chunks.push(chunk);
       });
       response.on('error', () => finish(error('ADMIN_UNAVAILABLE')));
@@ -122,7 +126,9 @@ function providerList(value) {
 
 function locateProvider(raw, email) {
   const providers = providerList(raw);
-  const provider = providers.find(row => row.id === 'codex');
+  const matchesByProvider = providers.filter(row => row.id === 'codex');
+  if (matchesByProvider.length > 1) throw error('ADMIN_UNSUPPORTED_DTO');
+  const provider = matchesByProvider[0];
   if (!provider || !record(provider)) throw error('ADMIN_PROVIDER_NOT_FOUND');
   const unexpected = Object.keys(provider).filter(key => !knownObserved.has(key));
   if (unexpected.length) throw error('ADMIN_UNSUPPORTED_DTO');
@@ -140,7 +146,7 @@ function locateProvider(raw, email) {
       matches[0].paused || matches[0].lapsed || matches[0].active !== true || matches[0].on !== true)
     throw error('ADMIN_IDENTITY_UNKNOWN');
   const targetKey = matches[0].user;
-  const proxies = provider.accountProxies ?? {};
+  const proxies = Object.hasOwn(provider, 'accountProxies') ? provider.accountProxies : {};
   if (!record(proxies) || Object.entries(proxies).some(([key, value]) =>
       !identities.has(accountKey(key)) || accountKey(key) !== key ||
       typeof value !== 'string' || !value.trim()))
@@ -164,6 +170,9 @@ function formFor(provider, target, proxy) {
 
 function publicScope(provider) {
   const copy = structuredClone(provider);
+  // The official DTO omits an empty map. Treat only that documented omission
+  // and an explicit empty map alike, keeping all nonempty entries in scope.
+  copy.accountProxies ??= {};
   // These values are observations of a fetched catalog or login heartbeat.
   // They are not provider settings and must not make an otherwise unchanged
   // save fail its optimistic readback check.
@@ -189,6 +198,23 @@ function publicScope(provider) {
   return scopeHash(copy);
 }
 
+function proxyPlan(observation, proxy) {
+  if (!observation?.raw || observation.identity?.state !== 'unique')
+    throw error('ADMIN_IDENTITY_UNKNOWN');
+  let value;
+  if (proxy?.kind === 'inherit' && Object.keys(proxy).join(',') === 'kind') value = null;
+  else if (proxy?.kind === 'proxy' && Object.keys(proxy).sort().join(',') === 'kind,value' &&
+      typeof proxy.value === 'string') {
+    const match = /^http:\/\/magpie:[A-Za-z0-9_-]{43}@127\.0\.0\.1:([1-9][0-9]{3,4})$/.exec(proxy.value);
+    if (!match || Number(match[1]) < 1024 || Number(match[1]) > 65535)
+      throw error('ADMIN_UNSUPPORTED_DTO');
+    value = proxy.value;
+  } else throw error('ADMIN_UNSUPPORTED_DTO');
+  const form = formFor(observation.raw, observation.identityKey, value);
+  return { form, expectedScope: publicScope({ ...observation.raw, ...form }),
+    expectedValue: value === null ? { kind: 'inherit' } : { kind: 'proxy', value } };
+}
+
 export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fetcher } = {}) {
   if (typeof baseUrl !== 'string' || typeof adminKey !== 'string' || !adminKey || typeof request !== 'function')
     throw error('ADMIN_UNAVAILABLE');
@@ -198,6 +224,10 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
     return fetcher ? fetcher(url, { ...options, token: adminKey }) : request(url, { ...options, token: adminKey });
   }
   return Object.freeze({
+    previewProxy(observation, proxy) {
+      const { expectedScope, expectedValue } = proxyPlan(observation, proxy);
+      return Object.freeze({ expectedScope, expectedValue: Object.freeze(expectedValue) });
+    },
     async observe(email, signal) {
       const raw = await call('providers', { signal });
       const located = locateProvider(raw, email);
@@ -214,12 +244,7 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
       const latest = await this.observe(observation.identityKey, signal);
       if (latest.currentScope !== observation.currentScope || !same(latest.currentValue, observation.currentValue))
         throw error('ADMIN_READBACK_CONFLICT');
-      const value = proxy?.kind === 'inherit' ? null : proxy?.kind === 'proxy' && typeof proxy.value === 'string'
-        ? proxy.value : null;
-      if (proxy?.kind !== 'inherit' && value === null) throw error('ADMIN_UNSUPPORTED_DTO');
-      if (value !== null && (!value.startsWith('http://magpie:') || !value.includes('@127.0.0.1:')))
-        throw error('ADMIN_UNSUPPORTED_DTO');
-      const form = formFor(latest.raw, latest.identityRawKey, value);
+      const { form, expectedScope, expectedValue } = proxyPlan(latest, proxy);
       let writeFailure;
       try {
         const result = await call('provider/save', { method: 'POST', body: form, signal });
@@ -233,12 +258,12 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
       let after;
       try { after = await this.observe(target, signal); }
       catch { throw writeFailure ?? error('ADMIN_UNAVAILABLE'); }
-      const desiredValue = proxy.kind === 'inherit' ? { kind: 'inherit' } : { kind: 'proxy', value };
-      if (!same(after.currentValue, desiredValue)) {
-        if (writeFailure && same(after.currentValue, observation.currentValue)) throw writeFailure;
+      if (after.currentScope !== expectedScope || !same(after.currentValue, expectedValue)) {
+        if (writeFailure && after.currentScope === observation.currentScope &&
+            same(after.currentValue, observation.currentValue)) throw writeFailure;
         throw error('ADMIN_READBACK_CONFLICT');
       }
-      return Object.freeze({ ...after, expectedScope: after.currentScope, expectedValue: after.currentValue });
+      return Object.freeze({ ...after, expectedScope, expectedValue });
     },
   });
 }

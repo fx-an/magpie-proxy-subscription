@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { createMagpieAdmin } from '../plugin/src/magpie-admin.mjs';
 
+const proxyValue = `http://magpie:${'a'.repeat(43)}@127.0.0.1:29111`;
 const provider = {
   id: 'codex', name: 'ChatGPT', chat: 'https://chatgpt.com/backend-api/codex', responses: '',
   anthropic: '', gemini: '', headers: {}, fallback: [], unlisted: false,
@@ -45,13 +48,17 @@ test('observe returns one normalized Codex identity and a redacted proxy value',
 test('saveProxy rechecks fresh scope, preserves public fields, and reads back the result', async t => {
   const f = fixture(t);
   const before = await f.admin.observe('anfengx@gmail.com · Team');
-  const after = await f.admin.saveProxy(before, { kind: 'proxy', value: 'http://magpie:auth@127.0.0.1:29111' });
-  assert.deepEqual(after.currentValue, { kind: 'proxy', value: 'http://magpie:auth@127.0.0.1:29111' });
+  const preview = f.admin.previewProxy(before, { kind: 'proxy', value: proxyValue });
+  assert.notEqual(preview.expectedScope, before.currentScope);
+  assert.equal(f.calls.length, 1);
+  const after = await f.admin.saveProxy(before, { kind: 'proxy', value: proxyValue });
+  assert.deepEqual(after.currentValue, { kind: 'proxy', value: proxyValue });
+  assert.equal(after.currentScope, preview.expectedScope);
   const save = f.calls.find(call => call.url.endsWith('/provider/save'));
   assert(save);
   assert.deepEqual(save.options.body, {
     id: 'codex',
-    accountProxies: { 'anfengx@gmail.com · team': 'http://magpie:auth@127.0.0.1:29111' },
+    accountProxies: { 'anfengx@gmail.com · team': proxyValue },
   });
 });
 
@@ -86,9 +93,9 @@ test('saveProxy reads back after an error response and confirms a persisted targ
     } });
   const before = await admin.observe('anfengx@gmail.com · Team');
   const after = await admin.saveProxy(before,
-    { kind: 'proxy', value: 'http://magpie:auth@127.0.0.1:29111' });
+    { kind: 'proxy', value: proxyValue });
   assert.deepEqual(after.currentValue,
-    { kind: 'proxy', value: 'http://magpie:auth@127.0.0.1:29111' });
+    { kind: 'proxy', value: proxyValue });
   assert.equal(writes, 1);
   assert.equal(reads, 3);
 });
@@ -121,4 +128,98 @@ test('fresh read conflict blocks provider/save and authorization errors stay fix
     } });
   const before = await admin.observe('anfengx@gmail.com · Team');
   await assert.rejects(admin.saveProxy(before, { kind: 'proxy', value: 'http://magpie:x@127.0.0.1:29111' }), /ADMIN_READBACK_CONFLICT/);
+});
+
+test('readback refuses unrelated changes even when the target proxy matches after success or failure', async () => {
+  for (const rejected of [false, true]) {
+    for (const mutate of [
+      state => { state.name = 'External rename'; },
+      state => { state.accountProxies['other@example.invalid'] = 'http://other.invalid:8080'; },
+    ]) {
+      let state = structuredClone(provider), writes = 0;
+      const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'test-key',
+        request: async (url, options) => {
+          if (url.endsWith('/providers')) return { providers: [state] };
+          writes++;
+          state = { ...state, ...options.body };
+          mutate(state);
+          if (rejected) throw Object.assign(new Error('private'), { code: 'ADMIN_SAVE_REJECTED' });
+          return { ok: true };
+        } });
+      const before = await admin.observe('anfengx@gmail.com · Team');
+      await assert.rejects(admin.saveProxy(before, { kind: 'proxy', value: proxyValue }),
+        /ADMIN_READBACK_CONFLICT/);
+      assert.equal(writes, 1);
+    }
+  }
+});
+
+test('inherit restoration compares the same expected scope when Magpie omits the empty map', async () => {
+  let state = structuredClone(provider);
+  state.accountProxies = { 'anfengx@gmail.com · team': proxyValue };
+  const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'test-key',
+    request: async (url, options) => {
+      if (url.endsWith('/providers')) return { providers: [state] };
+      state = { ...state, ...options.body };
+      delete state.accountProxies;
+      return { ok: true };
+    } });
+  const before = await admin.observe('anfengx@gmail.com · Team');
+  const preview = admin.previewProxy(before, { kind: 'inherit' });
+  const after = await admin.saveProxy(before, { kind: 'inherit' });
+  assert.equal(after.currentScope, preview.expectedScope);
+  assert.deepEqual(after.currentValue, { kind: 'inherit' });
+});
+
+test('duplicate providers and explicit null proxy maps are refused', async () => {
+  for (const providers of [
+    [structuredClone(provider), structuredClone(provider)],
+    [{ ...structuredClone(provider), accountProxies: null }],
+  ]) {
+    const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'test-key',
+      request: async () => ({ providers }) });
+    await assert.rejects(admin.observe('anfengx@gmail.com · Team'), /ADMIN_UNSUPPORTED_DTO/);
+  }
+});
+
+test('proxy validation rejects URL decorations, remote hosts and invalid ports before any save', async t => {
+  const f = fixture(t);
+  const before = await f.admin.observe('anfengx@gmail.com · Team');
+  for (const value of [
+    `http://magpie:${'a'.repeat(43)}@evil.invalid/path/@127.0.0.1:29111`,
+    `${proxyValue}/`, `${proxyValue}?x=1`, `${proxyValue}#secret`,
+    proxyValue.replace(':29111', ':65536'), proxyValue.replace(':29111', ':1023'),
+    proxyValue.replace('@127.0.0.1', '@localhost'), 'http://magpie:short@127.0.0.1:29111',
+  ]) {
+    assert.throws(() => f.admin.previewProxy(before, { kind: 'proxy', value }), /ADMIN_UNSUPPORTED_DTO/);
+    await assert.rejects(f.admin.saveProxy(before, { kind: 'proxy', value }), /ADMIN_UNSUPPORTED_DTO/);
+  }
+  assert.equal(f.calls.some(call => call.url.endsWith('/provider/save')), false);
+});
+
+test('aborting a real loopback request closes its socket and does not leave the transport running', async t => {
+  const server = createServer(() => {});
+  let requestArrived;
+  const arrived = new Promise(resolve => { requestArrived = resolve; });
+  let closed;
+  const socketClosed = new Promise(resolve => { closed = resolve; });
+  server.on('request', requestArrived);
+  server.on('connection', socket => socket.once('close', closed));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const controller = new AbortController();
+  const admin = createMagpieAdmin({ baseUrl: `http://127.0.0.1:${server.address().port}`,
+    adminKey: 'test-key' });
+  const pending = admin.observe('anfengx@gmail.com · Team', controller.signal);
+  const rejected = assert.rejects(pending, /ADMIN_TIMEOUT/);
+  await arrived;
+  controller.abort();
+  await rejected;
+  let timer;
+  try {
+    await Promise.race([socketClosed, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('request socket did not close')), 3000);
+    })]);
+  } finally { clearTimeout(timer); }
 });

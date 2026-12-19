@@ -1,6 +1,8 @@
-// Explicit installed macOS integration. Only a synthetic identity in a fresh
-// Magpie configuration participates. Appends a DOM driver and audit routes to
-// a temporary plugin copy, preserving business handlers and OS credentials.
+// Explicit installed macOS integration. Defaults to a synthetic identity in
+// fresh configuration. --live requires an authorized private key and target,
+// uses an owned rejecting listener and preserves uncertain recovery material.
+// Appends a DOM driver and audit routes to a temporary plugin copy, preserving
+// business handlers and OS credentials.
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -11,10 +13,14 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createMagpieAdmin } from '../plugin/src/magpie-admin.mjs';
+import { readPairingAdminKey } from '../plugin/src/page-pairing.mjs';
 
 assert.equal(process.platform, 'darwin');
-const [binary] = process.argv.slice(2);
-assert(binary?.startsWith('/') && process.argv.length === 3, 'installed native binary path required');
+const [binary, mode, liveBaseUrl, liveKeyFile, liveTarget] = process.argv.slice(2);
+const live = mode === '--live';
+assert(binary?.startsWith('/') && (live && process.argv.length === 7 &&
+  liveBaseUrl && liveKeyFile?.startsWith('/') && liveTarget || process.argv.length === 3),
+  'installed native binary required, with optional --live base URL, authorized private key file and complete target');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const work = realpathSync(mkdtempSync(join(repo, 'runtime/installed-accounts-')));
 const home = join(work, 'home'), configBase = join(work, 'config'), config = join(configBase, 'magpie');
@@ -29,10 +35,30 @@ const freePort = () => new Promise((resolvePort, reject) => {
   });
 });
 const [port, gatewayPort] = await Promise.all([freePort(), freePort()]);
-const target = 'installed-native-accounts@example.invalid';
-const key = randomBytes(32).toString('base64url');
-const keyFile = join(work, 'admin.key');
-writeFileSync(keyFile, key, { mode: 0o600 });
+const target = live ? liveTarget : 'installed-native-accounts@example.invalid';
+const key = live ? readPairingAdminKey(liveKeyFile) : randomBytes(32).toString('base64url');
+const keyFile = live ? liveKeyFile : join(work, 'admin.key');
+if (!live) writeFileSync(keyFile, key, { mode: 0o600 });
+const baseUrl = live ? liveBaseUrl : `http://127.0.0.1:${gatewayPort}`;
+const liveAdmin = live ? createMagpieAdmin({ baseUrl, adminKey: key }) : null;
+const initialLive = live ? await liveAdmin.observe(target) : null;
+// A live run owns a rejecting listener. It never starts a forwarding core.
+const sockets = new Set();
+let listener, exitPort = 29111;
+if (live) {
+  listener = createServer(socket => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+    socket.once('close', () => sockets.delete(socket));
+    socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    socket.setTimeout(250, () => socket.destroy());
+  });
+  await new Promise((resolveListen, reject) => {
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', resolveListen);
+  });
+  exitPort = listener.address().port;
+}
 const token = value => `e30.${Buffer.from(JSON.stringify(value)).toString('base64url')}.synthetic`;
 const auth = { auth_mode: 'chatgpt', tokens: {
   id_token: token({ email: target, 'https://api.openai.com/auth': {
@@ -41,18 +67,20 @@ const auth = { auth_mode: 'chatgpt', tokens: {
   access_token: token({ exp: Math.floor(Date.now() / 1000) + 86400, sub: 'installed-native-accounts' }),
   refresh_token: 'synthetic-native-account-refresh', account_id: 'installed-native-accounts',
 } };
-writeFileSync(join(home, '.codex/auth.json'), JSON.stringify(auth), { mode: 0o600 });
-writeFileSync(join(config, 'logins.json'), JSON.stringify([{
-  agent: 'codex', user: target, plan: 'plus', on: true, seen: new Date().toISOString(), auth,
-}]), { mode: 0o600 });
-writeFileSync(join(config, 'providers.json'), JSON.stringify({
-  providers: [{ id: 'codex', name: '', key: '' }], nativeFetchCarried: true,
-}), { mode: 0o600 });
+if (!live) {
+  writeFileSync(join(home, '.codex/auth.json'), JSON.stringify(auth), { mode: 0o600 });
+  writeFileSync(join(config, 'logins.json'), JSON.stringify([{
+    agent: 'codex', user: target, plan: 'plus', on: true, seen: new Date().toISOString(), auth,
+  }]), { mode: 0o600 });
+  writeFileSync(join(config, 'providers.json'), JSON.stringify({
+    providers: [{ id: 'codex', name: '', key: '' }], nativeFetchCarried: true,
+  }), { mode: 0o600 });
+}
 const spec = join(work, 'plugin');
 cpSync(join(repo, 'plugin'), spec, { recursive: true });
 const fixture = randomBytes(32).toString('hex');
 const driver = readFileSync(join(repo, 'test/native/accounts-driver.js'), 'utf8')
-  .replace('__MPS_FIXTURE__', fixture);
+  .replace('__MPS_FIXTURE__', fixture).replace('__MPS_TARGET_JSON__', JSON.stringify(target));
 writeFileSync(join(spec, 'service/app.js'), readFileSync(join(spec, 'service/app.js'), 'utf8') + '\n' + driver);
 writeFileSync(join(spec, 'index.mjs'), `
 import http from 'node:http';
@@ -60,9 +88,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { requestPagePairing, readPairingAdminKey } from './src/page-pairing.mjs';
 import { createMagpieAdmin } from './src/magpie-admin.mjs';
-const admin = createMagpieAdmin({baseUrl:${JSON.stringify(`http://127.0.0.1:${gatewayPort}`)},
+const admin = createMagpieAdmin({baseUrl:${JSON.stringify(baseUrl)},
   adminKey:readPairingAdminKey(${JSON.stringify(keyFile)})});
 const comparable=()=>{
+  if(${JSON.stringify(live)})return null;
   const data=JSON.parse(readFileSync(${JSON.stringify(join(config, 'providers.json'))},'utf8'));
   for(const row of data.providers)delete row.edited;
   return data;
@@ -90,7 +119,7 @@ http.Server.prototype.emit = function(event,...args) {
           original=await admin.observe(${JSON.stringify(target)});
           originalStored=comparable();
           const pairing=await requestPagePairing(${JSON.stringify(join(config, 'magpie-proxy-subscription', `page-service-${port}.json`))},
-            {scope:'accounts',admin:{baseUrl:${JSON.stringify(`http://127.0.0.1:${gatewayPort}`)},
+            {scope:'accounts',admin:{baseUrl:${JSON.stringify(baseUrl)},
               adminKey:readPairingAdminKey(${JSON.stringify(keyFile)})}});
           res.end(JSON.stringify(pairing));
         })().catch(()=>{res.writeHead(503);res.end('{}');});return true;
@@ -101,7 +130,7 @@ http.Server.prototype.emit = function(event,...args) {
           const phase=url.searchParams.get('phase');
           if(phase==='applied') {
             const canaries=JSON.parse(readFileSync(${JSON.stringify(join(config, 'page-profile-test-private.json'))},'utf8'));
-            const value={kind:'proxy',value:'http://magpie:'+canaries.exit+'@127.0.0.1:29111'};
+            const value={kind:'proxy',value:'http://magpie:'+canaries.exit+'@127.0.0.1:${exitPort}'};
             assert.deepEqual(observed.currentValue,value);
             const expected=admin.previewProxy(original,value);
             assert.equal(expected.expectedScope,observed.currentScope);
@@ -130,13 +159,13 @@ const pluginsPath = join(config, 'plugins.json');
 writeFileSync(pluginsPath, JSON.stringify({ plugins: [{ spec, options }] }), { mode: 0o600 });
 const beforeOptions = readFileSync(pluginsPath);
 writeFileSync(join(config, 'settings.json'), JSON.stringify({
-  noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: false, gatewayMode: 'on',
+  noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: live, gatewayMode: 'on',
 }), { mode: 0o600 });
 const env = { PATH: `${join(repo, '.tools/bun-1.4.2')}:/usr/bin:/bin:/usr/sbin:/sbin`,
   HOME: homedir(), CFFIXED_USER_HOME: home, XDG_CONFIG_HOME: configBase, XDG_CACHE_HOME: join(work, 'cache'),
   XDG_DATA_HOME: join(work, 'data'), XDG_STATE_HOME: join(work, 'state'), TMPDIR: work,
   CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
-  MAGPIE_NO_ACCOUNTS: '0', MAGPIE_NO_KEYCHAIN: '1', MAGPIE_BUN: join(repo, '.tools/bun-1.4.2/bun'),
+  MAGPIE_NO_ACCOUNTS: live ? '1' : '0', MAGPIE_NO_KEYCHAIN: '1', MAGPIE_BUN: join(repo, '.tools/bun-1.4.2/bun'),
   MAGPIE_ADDR: `127.0.0.1:${gatewayPort}`, HTTP_PROXY: 'http://127.0.0.1:9',
   HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9',
   NO_PROXY: '127.0.0.1,localhost,::1', DO_NOT_TRACK: '1' };
@@ -146,6 +175,7 @@ writeFileSync(sandbox, `(version 1)
 (deny file-read* file-write* (subpath ${JSON.stringify(homedir())}))
 (allow file-read-metadata (subpath ${JSON.stringify(homedir())}))
 (allow file-read* (subpath ${JSON.stringify(repo)}))
+${live ? `(allow file-read* (literal ${JSON.stringify(keyFile)}))` : ''}
 (allow file-read* file-write* (subpath ${JSON.stringify(work)}))
 (allow file-read* file-write* (subpath ${JSON.stringify(join(homedir(), 'Library/Keychains'))}))
 (allow file-read* (literal ${JSON.stringify(join(homedir(), 'Library/Preferences/com.apple.security.plist'))}))
@@ -157,18 +187,21 @@ const run = (program, args, extra = {}) => execFileSync('/usr/bin/sandbox-exec',
 const bun = code => run(join(repo, '.tools/bun-1.4.2/bun'), ['-e', code]);
 const pause = ms => new Promise(resolvePause => setTimeout(resolvePause, ms));
 let keyId, child, log;
-const proof = { mode: 'installed-native-synthetic-account-real-profile-credential', work };
+const proof = { mode: live ? 'installed-native-explicit-live-account'
+  : 'installed-native-synthetic-account-real-profile-credential', work };
 console.log(`Installed native accounts experiment ${work}`);
 try {
-  run(binary, ['gateway-key', 'add', 'isolated-native-accounts', '--key', '-'], { input: `${key}\n` });
-  keyId = JSON.parse(readFileSync(join(config, 'caller-keys.json'), 'utf8'))
-    .find(row => row.name === 'isolated-native-accounts').id;
-  run(binary, ['gateway-key', 'admin', keyId, 'local']);
+  if (!live) {
+    run(binary, ['gateway-key', 'add', 'isolated-native-accounts', '--key', '-'], { input: `${key}\n` });
+    keyId = JSON.parse(readFileSync(join(config, 'caller-keys.json'), 'utf8'))
+      .find(row => row.name === 'isolated-native-accounts').id;
+    run(binary, ['gateway-key', 'admin', keyId, 'local']);
+  }
   bun(`
     import {createMagpieProfileManager} from ${JSON.stringify(pathToFileURL(join(repo, 'plugin/src/magpie-profile.mjs')).href)};
     import {populateProfileFixture} from ${JSON.stringify(pathToFileURL(join(repo, 'test/fixtures/page-profile.mjs')).href)};
     const store=await createMagpieProfileManager({configDirectory:${JSON.stringify(config)}}).open();
-    try{populateProfileFixture(store,${JSON.stringify(config)});}finally{store.close();}
+    try{populateProfileFixture(store,${JSON.stringify(config)},{exitPort:${exitPort}});}finally{store.close();}
   `);
   proof.version = run(binary, ['--version']).trim();
   log = openSync(join(work, 'magpie.log'), 'a', 0o600);
@@ -183,8 +216,10 @@ try {
   const result = JSON.parse(readFileSync(join(work, 'result.json'), 'utf8'));
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.checks.length, 5);
-  const admin = createMagpieAdmin({ baseUrl: `http://127.0.0.1:${gatewayPort}`, adminKey: key });
-  assert.deepEqual((await admin.observe(target)).currentValue, { kind: 'inherit' });
+  const admin = liveAdmin ?? createMagpieAdmin({ baseUrl, adminKey: key });
+  const final = await admin.observe(target);
+  assert.deepEqual(final.currentValue, live ? initialLive.currentValue : { kind: 'inherit' });
+  if (live) assert.equal(final.currentScope, initialLive.currentScope);
   const audit = readFileSync(join(work, 'audit.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   const writes = audit.filter(row => row.path === '/api/operations' && row.method === 'POST');
   assert.equal(writes.length, 8);
@@ -199,7 +234,8 @@ try {
   proof.authenticatedAccountCommands = writes.length;
   proof.independentProviderVerifications = verifications.length;
   proof.restored = true;
-  proof.nonTargetSettingsPreserved = true;
+  proof.completePublicScopeRestored = true;
+  if (!live) proof.nonTargetStoredSettingsPreserved = true;
   for (const check of result.checks) console.log(`PASS ${check}`);
   console.log('PASS independent audit confirms eight authenticated native account commands');
 } finally {
@@ -218,11 +254,22 @@ try {
       .some(row => row.id === keyId), false);
     proof.managementKeyRevoked = true;
   }
-  if (existsSync(keyFile)) unlinkSync(keyFile);
-  assert.equal(existsSync(keyFile), false);
-  proof.managementKeyFileDeleted = true;
+  if (!live) {
+    if (existsSync(keyFile)) unlinkSync(keyFile);
+    assert.equal(existsSync(keyFile), false);
+    proof.managementKeyFileDeleted = true;
+  }
   const ref = join(config, 'magpie-proxy-subscription/default/key.ref');
-  if (existsSync(ref)) {
+  let safeToDelete = !live || proof.restored;
+  if (live && !safeToDelete) {
+    try {
+      const final = await liveAdmin.observe(target);
+      safeToDelete = final.currentScope === initialLive.currentScope &&
+        JSON.stringify(final.currentValue) === JSON.stringify(initialLive.currentValue);
+    } catch { /* Preserve encrypted recovery material when the result is unknown. */ }
+    if (!safeToDelete) proof.recoveryRequired = true;
+  }
+  if (existsSync(ref) && safeToDelete) {
     const name = readFileSync(ref, 'utf8');
     assert.match(name, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     bun(`import assert from 'node:assert/strict';
@@ -230,6 +277,8 @@ try {
       await Bun.secrets.delete(item);assert.equal(await Bun.secrets.get(item),null);`);
     proof.testCredentialDeleted = true;
   }
+  for (const socket of sockets) socket.destroy();
+  if (listener) await new Promise(resolveClose => listener.close(resolveClose));
   writeFileSync(join(work, 'proof.json'), JSON.stringify(proof, null, 2), { mode: 0o600 });
   console.log(`Evidence ${join(work, 'proof.json')}`);
 }

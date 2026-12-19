@@ -25,7 +25,9 @@ macOS 和 Linux 使用所有者、0700 目录及 0600 文件检查。Windows 使
 
 `systemKeys()` 接口使用固定 Bun 1.4.2 的系统凭据 API。macOS、Linux 和 Windows 分别由系统密钥服务提供，Linux 需要可用的 Secret Service。依据为[固定 Bun 类型定义](https://github.com/oven-sh/bun/blob/bun-v1.4.2/packages/bun-types/bun.d.ts)与[Bun 密钥文档](https://bun.com/docs/runtime/secrets)。不使用该固定版本类型定义没有的持久化选项。系统凭据服务不可用时拒绝打开，不落回明文密钥文件。`macOSKeys` 保留为旧调用方的显式平台入口。
 
-本机 macOS ARM64 已通过真实系统凭据的随机项创建、新进程重开、加密备份恢复及精确删除四项检查，官方 Web 与已安装原生账号页面也已通过真实 profile 凭据验收。2026-12-19 将 `test/system-keys-native.mjs` 加入六平台 CI 的独立步骤，普通后台测试继续使用替身。Linux 步骤在独立 D-Bus 会话中启动真实 GNOME Keyring Secret Service，并使用临时数据目录。其他平台使用 runner 的真实系统凭据服务。六平台新增步骤的结果待运行完成后记录。
+本机 macOS ARM64 已通过真实系统凭据的随机项创建、新进程重开、加密备份恢复及精确删除四项检查，官方 Web 与已安装原生账号页面也已通过真实 profile 凭据验收。2026-12-19 将 `test/system-keys-native.mjs` 加入六平台 CI 的独立步骤，普通后台测试继续使用替身。Linux 步骤在独立 D-Bus 会话中启动真实 GNOME Keyring Secret Service，并使用临时数据目录。其他平台使用 runner 的真实系统凭据服务。
+
+提交 `85f2332` 的运行 `50498378730` 已整体成功，逐平台日志确认六个组合均通过上述四项真实凭据检查，包括 Windows x64 和 ARM64。日志保存在 `runtime/ci-system-credentials-50498378730.log`。该证据覆盖托管 runner 的凭据服务，实际用户会话中的锁屏、提示框与 Linux 不同 Secret Service 实现仍有环境差异，其他平台 Magpie GUI 继续待验。
 
 ## 跨进程刷新持有者
 

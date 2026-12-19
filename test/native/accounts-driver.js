@@ -33,7 +33,7 @@
         !element('runtime-management').hidden)
       throw new Error('incorrect account permission');
     checks.push('installed native parent and SDK open an independently authorized account page');
-    element('account-target').value = 'installed-native-accounts@example.invalid';
+    element('account-target').value = __MPS_TARGET_JSON__;
     element('account-target').dispatchEvent(new Event('input', { bubbles: true }));
     await click('account-observe');
     const option = [...element('account-exit-select').options]

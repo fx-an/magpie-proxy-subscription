@@ -834,3 +834,18 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 原生账号页面验收已提交为 `a9b4020`。继续使用既有随机测试项脚本，给六平台 CI 增加独立的真实系统凭据生命周期步骤。普通后台测试的替身范围保持原样。
 - macOS 和 Windows 使用 runner 的系统凭据服务，Linux 在独立 D-Bus 会话和临时数据目录中启动真实 GNOME Keyring Secret Service。脚本只触及本轮随机引用，验证新进程重开、加密备份恢复和精确删除，不枚举已有凭据。
 - 本机四项凭据检查复跑通过，日志 `runtime/system-keys-resume.log`，证据 `runtime/system-keys-resume-proof.json`。修改后的 YAML 已解析并核对仍为六个平台。远端新增步骤结果仍待确认，不提前计为通过。
+
+### 2026-12-19 · 指定真实账号的已安装原生页面验收
+
+- 给原生实验增加显式 `--live` 入口，要求完整目标、回环网关与已授权私有密钥文件。后台始终使用产品处理器与真实系统凭据，自有回环监听只拒绝请求。未知结果保留加密恢复材料，不自动重发。
+- 先通过 `test/native-live-harness.mjs` 合成演练，确认两次保存和完整原状态恢复。首轮未保留完整子进程输出，改为等待流关闭后发现测试密钥路径未规范化。修正测试夹具后通过，未放宽产品路径检查。
+- `test/live-native-validation.mjs` 延续已授权的真实 Team 账号及临时管理密钥，完成五项原生页面检查。独立审计确认八次账号命令和三次供应商核对。恢复后完整公开范围与开始时一致，options 字节不变。
+- 外层脚本已通过官方 CLI 撤销本轮唯一管理密钥，核对 ID 不存在并删除私有文件。随机 profile 系统凭据已精确删除并读回不存在。日志 `runtime/live-native-validation-first.log`，页面与密钥清理证据为 `runtime/account-page-live-native-proof.json`、`runtime/account-page-live-native-key-proof.json`。
+- 没有发送模型请求、节点目标流量或修改系统代理与 TUN。真实环境只核对公开供应商范围，完整持久文件比较由合成隔离实验覆盖。
+- 重新核对原需求，产品账号适配器当前仅有 Codex，所有账号类型的目标保持不变。其他类型、其他平台真实 GUI 和发布材料继续待完成，不能将当前 Codex 验收扩大为全部功能可发布。
+- 当前文件列表回归 **318/318**，27 个文件，日志 `runtime/live-native-current-suite.log`。
+
+#### 六平台真实凭据结果
+
+- `85f2332` 已推送，运行 `50498378730` 整体及六个任务全部成功。已读取完整日志，macOS、Linux、Windows 的 x64/ARM64 六个组合均通过真实凭据创建、新进程重开、加密备份恢复和精确删除四项检查。
+- 完整日志为 `runtime/ci-system-credentials-50498378730.log`。Linux 使用真实 GNOME Keyring Secret Service，其他平台使用 runner 系统凭据服务。此结果不扩大为其他平台实际 Magpie GUI 或所有用户会话环境已验收。

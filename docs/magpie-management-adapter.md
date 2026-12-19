@@ -45,4 +45,6 @@ magpie gateway-key admin <id> local
 
 显式脚本为 `test/live-binding-validation.mjs`，合成演练为 `test/live-binding-harness.mjs`，日志与结构化证据分别为 `runtime/live-binding-validation.log` 和 `runtime/live-binding-proof.json`。更新中断后核对原证据，没有重复操作真实账号。该实验未发送模型请求或节点目标流量。
 
-已安装 `0.1.6758` 原生账号页面另通过合成身份完整生命周期，包含正式 API、真实 macOS profile 系统凭据和完整非目标持久设置保留，详见[原生账号页面验收](native-installed-validation.md#已安装原生账号页面)。真实账号完整页面及其他平台 GUI 仍待验，目前尚未正式发布。
+已安装 `0.1.6758` 原生账号页面另通过合成身份完整生命周期，包含正式 API、真实 macOS profile 系统凭据和完整非目标持久设置保留。随后用户指定的真实 Team 账号也通过原生页面完整流程，原代理与完整公开范围恢复，测试管理密钥和系统凭据均清理。详见[原生账号页面验收](native-installed-validation.md)。
+
+当前产品只实现 Codex 账号适配器，其他账号类型与其他平台 GUI 继续待完成，目前尚未正式发布。

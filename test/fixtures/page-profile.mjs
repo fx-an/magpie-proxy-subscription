@@ -7,7 +7,7 @@ import { createMagpieProfileManager } from '../../plugin/src/magpie-profile.mjs'
 import { systemKeys } from '../../plugin/src/managed.mjs';
 import { startMagpiePageHost } from '../../plugin/src/page-host.mjs';
 
-export function populateProfileFixture(store, configDirectory) {
+export function populateProfileFixture(store, configDirectory, { exitPort = 29111 } = {}) {
   if (store.view().sources.length === 0) {
     const source = store.addSource('<img src=x onerror=alert(1)>', 'https://catalog.invalid/?token=synthetic-url-canary');
     store.publishSubscription(store.beginRefresh(source), JSON.stringify({
@@ -15,7 +15,7 @@ export function populateProfileFixture(store, configDirectory) {
         username: 'synthetic-user', password: 'synthetic-node-canary' }],
     }));
     const row = store.view().nodes[0];
-    store.createExit('Synthetic Exit', { source, revision: row.revision, node: row.id }, 29111);
+    store.createExit('Synthetic Exit', { source, revision: row.revision, node: row.id }, exitPort);
   }
   writeFileSync(join(configDirectory, 'page-profile-test-private.json'), JSON.stringify({
     controlToken: store.controlToken(), source: 'synthetic-url-canary',

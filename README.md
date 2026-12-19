@@ -10,7 +10,7 @@ A third-party Magpie plugin in development for managing proxy subscriptions and 
 
 - 官方 Web 页面已通过合成身份的完整账号绑定、继承恢复、非目标设置保留及丢响应后查询同一回执。
 - 已安装 macOS ARM64 原生应用已通过订阅、运行和[账号页面](docs/native-installed-validation.md)验收。账号实验保留真实系统凭据提供方，临时副本追加 DOM 驱动和独立审计。
-- 用户指定的真实 Codex Team 账号通过后台完整绑定、读回、恢复及引用解除，原值与完整公开范围均已恢复，测试密钥与系统凭据已清理。
+- 用户指定的真实 Codex Team 账号通过后台及已安装原生页面的完整绑定、读回、恢复及引用解除，原值与完整公开范围均已恢复，测试密钥与系统凭据已清理。
 - 明确选择的当前后台回归为 318/318，覆盖 27 个文件。六平台后台与官方内核 CI 通过，其他平台真实 GUI 与凭据服务继续待验。
 
 所有能力默认关闭。页面使用独立的只读、管理、运行或账号配对，账号管理另需用户提供原版 `admin local` 专用管理密钥。密钥经本机私有文件交给后台，不进入页面或插件 options，权限范围与限制见[账号页面说明](docs/page-accounts.md)。
@@ -45,7 +45,7 @@ Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
 ## Remaining technical gates / 待通过的技术门禁
 
-- 真实账号的完整页面生命周期、真实订阅及真实节点目标连通仍待分别验证，当前没有真实 AI 请求的路由审计。
+- 其他账号类型的产品适配、真实订阅及真实节点目标连通仍待分别实现或验证，当前没有真实 AI 请求的路由审计。
 - 其他平台实际 Magpie GUI 与系统凭据服务继续待验，六平台后台 CI 的范围单独记录。
 - 正式版本信息、最终发布材料与发布批准尚未完成。[许可证与来源说明](docs/release-license-audit.md)已随开发归档保留，插件不分发内核。
 - [管理适配器](docs/magpie-management-adapter.md)保存前后核对完整公开范围，外部客户端仍可能在读取与整表保存之间覆盖配置。此前一次真实保存报错的原因仍未知，后续真实后台完整流程已通过。

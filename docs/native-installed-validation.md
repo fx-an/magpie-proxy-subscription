@@ -37,3 +37,15 @@
 实验使用全新隔离配置和合成 Codex 身份，OS 沙箱拒绝非回环出站及日常用户目录读取，为本轮 profile 允许系统凭据访问。结束后已撤销测试管理密钥并核对 ID 不存在，删除私有密钥文件，精确删除随机 profile 凭据并读回不存在。没有操作日常账号或发送模型与节点目标请求。
 
 首轮通过后补充独立核对次数和密钥文件删除断言，完整复跑仍通过。最终日志 `runtime/page-installed-accounts-final.log`，证据 `runtime/account-page-installed-native-proof.json`，原运行目录为 `runtime/installed-accounts-dPqBNI`。该结果覆盖 macOS ARM64 已安装原生账号页面，其他平台 GUI 与真实账号完整页面仍须分别验证。
+
+## 用户指定真实账号的原生页面
+
+延续已授权的真实 Team 测试账号与临时 `admin local` 管理密钥，使用 `test/live-native-validation.mjs` 完成一次已安装原生页面验收。实际运行仍使用隔离的 Magpie 窗口、临时插件副本及随机 profile，管理接口明确指向用户日常网关。
+
+先以合成回环 API 演练显式真实模式，确认两次保存、完整原状态恢复及测试凭据删除。演练早期因测试密钥目录未规范化而在读取密钥时拒绝，修正为 macOS 实际路径后通过，没有放宽产品路径校验。最终演练日志 `runtime/native-live-harness-third.log`。
+
+真实页面完成独立账号配对、草稿、预览、确认绑定、完整读回、恢复、引用解除与断开清理。后台独立审计见证八次已认证账号命令和三次核对，完整公开范围恢复到开始时的值，options 原字节保持不变。测试自有回环监听仅返回拒绝响应，没有启动转发内核或发送模型、节点目标请求。本次真实环境只核对公开供应商范围，完整持久文件比较仍由合成隔离实验覆盖。
+
+结束后，随机 profile 系统凭据精确删除并读回不存在。外层脚本通过官方 CLI 撤销本轮唯一专用管理密钥，核对其 ID 不存在，删除私有密钥文件。显式真实模式在结果未知时保留加密恢复材料，不重复提交保存。
+
+最终日志 `runtime/live-native-validation-first.log`，页面证据 `runtime/account-page-live-native-proof.json`，管理密钥清理证据 `runtime/account-page-live-native-key-proof.json`。没有改动已安装应用包、系统代理或 TUN。此证据覆盖 macOS ARM64 的指定真实 Codex 账号，其他账号类型与其他平台 GUI 仍需实现或验收。

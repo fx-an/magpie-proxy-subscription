@@ -652,7 +652,11 @@ export function openStore(directory, key, existing = false) {
       requireState(row, 'UNKNOWN_SOURCE');
       return secrets.open(`url/${id}`, row.url);
     },
-    beginRefresh(source) { return begin(source).ticket; },
+    beginRefresh(source, expectedGeneration) {
+      requireState(expectedGeneration === undefined ||
+        Number.isSafeInteger(expectedGeneration) && expectedGeneration >= 1, 'INVALID_FETCH_OPTIONS');
+      return begin(source, false, expectedGeneration).ticket;
+    },
     failRefresh(ticket) { fail(ticket, 'FETCH_FAILED'); },
     async refreshSource(source, options = {}, fetcher = fetchSubscription) {
       fetchOptions(options, fetcher);

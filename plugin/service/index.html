@@ -20,8 +20,8 @@
     <p id="status" role="status" aria-live="polite">等待配对</p>
     <button id="refresh" hidden type="button">读取状态</button>
     <button id="disconnect" hidden type="button">断开连接</button>
-    <section id="profile" hidden aria-label="配置只读视图">
-      <h2>配置只读视图</h2>
+    <section id="profile" hidden aria-label="配置视图">
+      <h2>配置视图</h2>
       <p id="profile-summary"></p>
       <h3>订阅</h3>
       <ul id="sources"></ul>
@@ -30,7 +30,54 @@
       <h3>出口</h3>
       <ul id="exits"></ul>
     </section>
-    <p class="muted">当前实验不读取账号，不启动代理。后台接入配置后仅展示脱敏的订阅、节点和出口信息。</p>
+    <section id="management" hidden aria-label="配置管理">
+      <h2>配置管理</h2>
+      <p>管理配对允许修改订阅和停用出口配置。不会启用代理、定时刷新或修改账号。</p>
+      <div class="editor" role="group" aria-label="订阅操作">
+        <h3>订阅</h3>
+        <label for="source-select">现有订阅</label><select id="source-select"></select>
+        <label for="source-name">订阅名称</label><input id="source-name" maxlength="120" autocomplete="off">
+        <label for="source-url">新增或替换的 HTTPS 地址</label>
+        <input id="source-url" type="password" maxlength="8192" autocomplete="off" spellcheck="false">
+        <p class="muted">现有地址不会显示。改名保留原地址。地址提交后立即清空。</p>
+        <div class="actions">
+          <button id="source-add" type="button">新增订阅</button>
+          <button id="source-rename" type="button">修改名称</button>
+          <button id="source-update" type="button">替换订阅地址</button>
+          <button id="source-refresh" type="button">立即抓取订阅</button>
+        </div>
+        <label for="source-input">离线订阅内容，最大 4 MiB</label>
+        <textarea id="source-input" rows="5" autocomplete="off" spellcheck="false"></textarea>
+        <button id="source-import" type="button">导入离线内容</button>
+        <label><input id="source-confirm" type="checkbox">确认删除所选订阅</label>
+        <button id="source-delete" type="button">删除订阅</button>
+      </div>
+      <div class="editor" role="group" aria-label="出口操作">
+        <h3>停用出口</h3>
+        <label for="node-select">当前目录节点</label><select id="node-select"></select>
+        <label for="exit-name">新增出口名称</label><input id="exit-name" maxlength="120" autocomplete="off">
+        <label for="exit-port">新增出口保留端口</label><input id="exit-port" type="number" min="1024" max="65535" step="1">
+        <button id="exit-create" type="button">创建停用出口</button>
+        <label for="exit-select">现有出口</label><select id="exit-select"></select>
+        <p class="muted">替换快照须出口停用。删除还须没有账号绑定。删除后端口仍然保留。</p>
+        <label><input id="exit-confirm" type="checkbox">确认替换快照或删除所选出口</label>
+        <div class="actions">
+          <button id="exit-replace" type="button">替换为所选节点</button>
+          <button id="exit-delete" type="button">删除停用出口</button>
+        </div>
+      </div>
+    </section>
+    <section id="operation-recovery" hidden aria-label="操作结果核对">
+      <h2>核对上次操作</h2>
+      <p id="operation-status" role="status"></p>
+      <button id="operation-check" type="button">查询操作结果</button>
+      <div id="operation-review" hidden>
+        <p>此实例没有上次操作的回执。核对最新配置后，才能发起新的操作。不会自动重试或回滚。</p>
+        <label><input id="operation-reviewed" type="checkbox">我已核对最新配置，理解上次操作可能已经完成</label>
+        <button id="operation-dismiss" type="button">结束本次核对</button>
+      </div>
+    </section>
+    <p class="muted">当前实验不读取账号，不启动代理。普通配对只读。管理配对可显式修改订阅和停用出口配置。</p>
   </main>
   <script src="app.js"></script>
 </body>

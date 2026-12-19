@@ -60,3 +60,5 @@ The experiments under `spikes/` are throwaway P0 evidence. Product development i
 The original code and documentation in this project are licensed under the [MIT License](LICENSE), copyright © 2026 FelixAn.
 
 本项目自主编写的代码与文档采用 [MIT 许可证](LICENSE)。第三方依赖、Magpie 与单独管理的代理内核保留各自的许可；本项目的 MIT 声明不替代它们的许可或再分发要求。内核分发审查仍属于发布前的工作。
+
+订阅与停用出口的管理页面已完成本机官方 Magpie Web 合成验证，使用独立管理配对与固定操作接口。未知写入结果须先核对，详情见[页面管理](docs/page-management.md)。此进展尚未完成正式发布条件。

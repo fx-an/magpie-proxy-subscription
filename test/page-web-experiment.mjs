@@ -14,10 +14,14 @@ import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
 
 const [binary, playwrightModule, browserExecutable] = process.argv.slice(2);
 assert(binary && playwrightModule && browserExecutable, 'three absolute tool paths required');
-const withSystemProfile = process.argv[5] === '--system-profile';
+const flags = process.argv.slice(5);
+assert(flags.every(flag => ['--profile', '--system-profile', '--manage'].includes(flag)) &&
+  new Set(flags).size === flags.length && !(flags.includes('--profile') && flags.includes('--system-profile')),
+  'unexpected experiment arguments');
+const withManagement = flags.includes('--manage');
+const withSystemProfile = flags.includes('--system-profile');
 if (withSystemProfile) assert.equal(process.platform, 'darwin', 'this OS credential host experiment is macOS-only');
-const withProfile = process.argv[5] === '--profile' || withSystemProfile;
-assert(process.argv.length === 5 || (process.argv.length === 6 && withProfile), 'unexpected experiment arguments');
+const withProfile = flags.includes('--profile') || withSystemProfile || withManagement;
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'mps-page-web-')));
 const home = join(work, 'home'), configBase = join(work, 'config');
@@ -127,7 +131,7 @@ async function start() {
   throw new Error('isolated Magpie did not answer');
 }
 const proof = { version, mode: withSystemProfile ? 'real-system-credentials-synthetic-profile'
-  : withProfile ? 'synthetic-managed-profile' : 'transport-only', checks: [], work };
+  : withProfile ? 'synthetic-managed-profile' : 'transport-only', management: withManagement, checks: [], work };
 function record(check) { proof.checks.push(check); console.log(`PASS ${check}`); }
 try {
   await start();
@@ -179,9 +183,9 @@ try {
   assert.equal((await context.request.get(`${serviceRoot}api/profile`)).status(), 401);
   assert.equal(existsSync(join(config, 'magpie-proxy-subscription', 'default')), false);
   record('stock service proxy rejects anonymous state request');
-  const enterPairing = async (target, owner = page) => {
+  const enterPairing = async (target, owner = page, scope = 'read') => {
     await owner.bringToFront();
-    const pairing = await requestPagePairing(handoff);
+    const pairing = await requestPagePairing(handoff, { scope });
     await target.locator('#code').fill(pairing.code);
     await target.locator('#connect').evaluate(button => {
       window.__pairingTestClicks = [];
@@ -267,6 +271,96 @@ try {
     assert(secondSession);
     assert.equal(await checkProfile(second, secondSession), profileBefore);
     record('two independently paired real pages observe the same managed profile');
+  }
+  if (withManagement) {
+    assert.equal(await frame.locator('#management').isVisible(), false);
+    const forbidden = await context.request.post(`${serviceRoot}api/operations`, {
+      headers: { Authorization: session }, data: { operation: 'a'.repeat(32), action: 'source.add',
+        data: { name: 'Forbidden', url: 'https://catalog.invalid' } },
+    });
+    assert.equal(forbidden.status(), 403);
+    record('ordinary real page pairing cannot promote itself or perform management writes');
+    await page.bringToFront();
+    await frame.getByRole('button', { name: '断开连接' }).press('Enter');
+    await frame.locator('#pair-form').waitFor();
+    await enterPairing(frame, page, 'manage');
+    await frame.locator('#management:not([hidden])').waitFor();
+    const clickOperation = async (id, expected = '操作已完成。') => {
+      await frame.locator(`#${id}`).press('Enter');
+      await frame.locator('#status').filter({ hasText: expected }).waitFor();
+    };
+    await frame.locator('#source-name').fill('New synthetic source');
+    await frame.locator('#source-url').fill('https://127.0.0.1/?token=management-url-canary');
+    await clickOperation('source-add');
+    assert.equal(await frame.locator('#source-url').inputValue(), '');
+    await frame.locator('#source-select').selectOption({ label: 'New synthetic source' });
+    await frame.locator('#source-name').fill('Renamed synthetic source');
+    await clickOperation('source-rename');
+    await frame.locator('#source-select').selectOption({ label: 'Renamed synthetic source' });
+    await clickOperation('source-refresh', '操作未完成（DESTINATION_BLOCKED）。');
+    const input = JSON.stringify({ proxies: [{ name: 'Management Node', type: 'http',
+      server: 'proxy.invalid', port: 8080, username: 'synthetic', password: 'management-node-canary' }] });
+    await frame.locator('#source-input').fill(input);
+    await clickOperation('source-import');
+    assert.equal(await frame.locator('#source-input').inputValue(), '');
+    await frame.locator('#node-select').selectOption({ label: 'Management Node · http' });
+    await frame.locator('#exit-name').fill('Management Exit');
+    await frame.locator('#exit-port').fill('29112');
+    await clickOperation('exit-create');
+    await frame.locator('#exit-select').selectOption({ label: 'Management Exit · 期望停用' });
+    await frame.locator('#exit-confirm').press('Space');
+    assert.equal(await frame.locator('#exit-confirm').isChecked(), true);
+    await clickOperation('exit-replace');
+    await frame.locator('#exit-select').selectOption({ label: 'Management Exit · 期望停用' });
+    await frame.locator('#exit-confirm').press('Space');
+    assert.equal(await frame.locator('#exit-confirm').isChecked(), true);
+    await clickOperation('exit-delete');
+    await frame.locator('#source-select').selectOption({ label: 'Renamed synthetic source' });
+    await frame.locator('#source-name').fill('Updated synthetic source');
+    await frame.locator('#source-url').fill('https://127.0.0.1/?token=replaced-management-url-canary');
+    await clickOperation('source-update');
+    const during = await context.request.get(`${serviceRoot}api/profile`, { headers: { Authorization: session } });
+    const dto = await during.text();
+    const visible = await frame.locator('body').textContent();
+    for (const canary of ['management-url-canary', 'replaced-management-url-canary', 'management-node-canary']) {
+      assert.equal(dto.includes(canary), false);
+      assert.equal(visible.includes(canary), false);
+    }
+    await frame.locator('#source-select').selectOption({ label: 'Updated synthetic source' });
+    await frame.locator('#source-confirm').press('Space');
+    assert.equal(await frame.locator('#source-confirm').isChecked(), true);
+    await clickOperation('source-delete');
+    assert.equal(await checkProfile(frame, session), profileBefore);
+    record('real management UI completes source CRUD, offline import, stopped exit create/replace/delete and blocked fetch');
+    record('management secret inputs clear after submission and never enter profile DTO or rendered text');
+
+    // Deliver the write to the real host and lose only its response. All later
+    // reconciliation uses the actual service receipt, never a fabricated API.
+    let deliveries = 0;
+    const lostRoute = '**/_magpie/service/api/operations';
+    await page.route(lostRoute, async route => {
+      deliveries++;
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await response.dispose();
+      await route.abort('failed');
+    });
+    await frame.locator('#source-name').fill('Lost response source');
+    await frame.locator('#source-url').fill('https://127.0.0.1/?token=lost-canary');
+    await clickOperation('source-add', '操作结果未知');
+    assert.equal(await frame.locator('#source-add').isDisabled(), true);
+    await page.unroute(lostRoute);
+    await frame.locator('#operation-check').press('Enter');
+    await frame.locator('#status').filter({ hasText: '操作已完成。' }).waitFor();
+    assert.equal(deliveries, 1);
+    const after = await context.request.get(`${serviceRoot}api/profile`, { headers: { Authorization: session } });
+    assert.equal((await after.json()).sources.filter(row => row.name === 'Lost response source').length, 1);
+    await frame.locator('#source-select').selectOption({ label: 'Lost response source' });
+    await frame.locator('#source-confirm').press('Space');
+    assert.equal(await frame.locator('#source-confirm').isChecked(), true);
+    await clickOperation('source-delete');
+    profileBefore = await checkProfile(frame, session);
+    record('lost real write response blocks duplicate submissions and reconciles the same host receipt once');
   }
   await page.bringToFront();
   await frame.getByRole('button', { name: '断开连接' }).click();

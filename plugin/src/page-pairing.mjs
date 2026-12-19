@@ -3,7 +3,8 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } fr
 import { dirname } from 'node:path';
 import { assertPrivateDirectory, assertPrivateFile } from './filesystem.mjs';
 
-export async function requestPagePairing(path) {
+export async function requestPagePairing(path, { scope = 'read' } = {}) {
+  if (!['read', 'manage'].includes(scope)) throw new Error('INVALID_PAIRING_SCOPE');
   assertPrivateDirectory(dirname(path));
   assertPrivateFile(path, lstatSync(path));
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -20,7 +21,8 @@ export async function requestPagePairing(path) {
   return new Promise((resolve, reject) => {
     const url = new URL(record.url);
     const req = http.request({ hostname: '127.0.0.1', port: url.port, path: '/internal/pairing',
-      method: 'POST', headers: { Authorization: `Bearer ${record.issuer}` } }, res => {
+      method: 'POST', headers: { Authorization: `Bearer ${record.issuer}`,
+        ...(scope === 'manage' ? { 'X-MPS-Pairing-Scope': 'manage' } : {}) } }, res => {
       let body = '';
       res.on('data', chunk => {
         body += chunk;
@@ -32,8 +34,9 @@ export async function requestPagePairing(path) {
           if (res.statusCode !== 200) throw new Error();
           const data = JSON.parse(body);
           if (!/^[A-Za-z0-9_-]{43}$/.test(data.code || '') ||
-              data.instance !== record.instance || !Number.isSafeInteger(data.expires)) throw new Error();
-          resolve({ code: data.code, expires: data.expires });
+              data.instance !== record.instance || data.scope !== scope ||
+              !Number.isSafeInteger(data.expires)) throw new Error();
+          resolve({ code: data.code, expires: data.expires, scope: data.scope });
         } catch { reject(new Error('PAIRING_UNAVAILABLE')); }
       });
     });

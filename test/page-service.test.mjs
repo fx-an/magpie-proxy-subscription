@@ -44,8 +44,9 @@ async function fixture(t, options = {}) {
   const service = await startPageService({ now: () => time, ...options });
   t.after(() => service.close());
   const call = (path, options) => request(service.url, path, options);
-  const issue = async () => {
-    const res = await call('/internal/pairing', { method: 'POST', token: service.issuer });
+  const issue = async (scope = 'read') => {
+    const res = await call('/internal/pairing', { method: 'POST', token: service.issuer,
+      headers: scope === 'manage' ? { 'X-MPS-Pairing-Scope': scope } : {} });
     assert.equal(res.status, 200);
     return res.json();
   };
@@ -439,4 +440,167 @@ test('real managed profile is shared by two sessions and survives service restar
   assert.equal((await request(second.host.url, '/api/profile', { token: a })).status, 401);
   const c = await second.pair();
   assert.equal((await request(second.host.url, '/api/profile', { token: c })).text, before.text);
+});
+
+test('read-only pairing cannot be promoted by the page and cannot call write routes', timeout, async t => {
+  let opens = 0;
+  const f = await fixture(t, { profileManager: { open() { opens++; throw new Error('must stay unopened'); } } });
+  const issued = await f.issue();
+  assert.equal(issued.scope, 'read');
+  const promoted = await f.call('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: issued.code, scope: 'manage' }) });
+  assert.equal(promoted.status, 400);
+  const pairing = (await f.pair(issued.code)).json();
+  assert.equal(pairing.scope, 'read');
+  for (const path of ['/api/operations', '/api/operations/status']) {
+    assert.equal((await f.call(path, { method: 'POST', token: pairing.token,
+      headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+  }
+  assert.equal(opens, 0);
+});
+
+test('manage pairing is issued only through the private CLI authority', timeout, async t => {
+  const root = temporaryPrivateDirectory(tmpdir(), 'mps-page-manage-');
+  const host = await startMagpiePageHost({ configDirectory: root, port: 0 });
+  t.after(async () => { await host.close(); rmSync(root, { recursive: true, force: true }); });
+  const code = await requestPagePairing(host.handoffPath, { scope: 'manage' });
+  assert.equal(code.scope, 'manage');
+  const paired = await request(host.url, '/api/pair', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.code }) });
+  assert.equal(paired.json().scope, 'manage');
+  await assert.rejects(requestPagePairing(host.handoffPath, { scope: 'admin' }), /INVALID_PAIRING_SCOPE/);
+  const f = await fixture(t);
+  assert.equal((await f.call('/internal/pairing', { method: 'POST', token: f.service.issuer,
+    origin: 'null', headers: { 'X-MPS-Pairing-Scope': 'manage' } })).status, 401);
+});
+
+test('management preflight permits exactly Authorization and Content-Type without granting writes', timeout, async t => {
+  const f = await fixture(t);
+  for (const path of ['/api/operations', '/api/operations/status']) {
+    const response = await f.call(path, { method: 'OPTIONS', origin: 'null', headers: {
+      'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'Content-Type, Authorization',
+    } });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers['access-control-allow-origin'], 'null');
+    assert.equal((await f.call(path, { method: 'POST', body: '{}' })).status, 401);
+    assert.equal((await f.call(path, { method: 'OPTIONS', origin: 'null', headers: {
+      'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type, x-extra',
+    } })).status, 403);
+  }
+});
+
+test('same operation ID is applied once per running host and cannot select a different command', timeout, async t => {
+  let writes = 0;
+  const f = await fixture(t, { profileManager: { open() {
+    return { view() {}, addSource() { writes++; return 'created-source'; }, close() {} };
+  } } });
+  const token = (await f.pair((await f.issue('manage')).code)).json().token;
+  const data = { operation: 'a'.repeat(32), action: 'source.add',
+    data: { name: 'Name', url: 'https://catalog.invalid/?token=private-canary' } };
+  const call = body => f.call('/api/operations', { method: 'POST', token,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const [first, second] = await Promise.all([call(data), call(data)]);
+  assert.equal(first.status, 200);
+  assert.equal(second.text, first.text);
+  assert.deepEqual(first.json(), { operation: data.operation, action: data.action, outcome: 'completed',
+    result: { id: 'created-source' } });
+  assert.equal(writes, 1);
+  assert.equal(first.text.includes('private-canary'), false);
+  assert.equal((await call({ ...data, data: { ...data.data, name: 'Changed' } })).status, 409);
+  assert.equal(writes, 1);
+  const status = await f.call('/api/operations/status', { method: 'POST', token,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation: data.operation }) });
+  assert.equal(status.text, first.text);
+});
+
+test('write commands are strictly bounded and failures never echo private backend diagnostics', timeout, async t => {
+  const f = await fixture(t, { profileManager: { open() {
+    return { view() {}, addSource() { throw new Error('private-url-keychain-canary'); }, close() {} };
+  } } });
+  const token = (await f.pair((await f.issue('manage')).code)).json().token;
+  for (const command of [
+    { operation: 'a'.repeat(32), action: 'controlToken', data: {} },
+    { operation: 'b'.repeat(32), action: 'source.add', data: { name: 'A', url: 'https://a.invalid', directory: '/private' } },
+  ]) {
+    assert.equal((await f.call('/api/operations', { method: 'POST', token,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) })).status, 400);
+  }
+  const failure = await f.call('/api/operations', { method: 'POST', token,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      operation: 'c'.repeat(32), action: 'source.add', data: { name: 'A', url: 'https://a.invalid' },
+    }) });
+  assert.equal(failure.json().outcome, 'failed');
+  assert.equal(failure.json().error, 'OPERATION_FAILED');
+  assert.equal(failure.text.includes('private-url-keychain-canary'), false);
+});
+
+test('revocation while opening a profile prevents the deferred write', timeout, async t => {
+  let release, entered, writes = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const waiting = new Promise(resolve => { release = resolve; });
+  const f = await fixture(t, { profileManager: { async open() {
+    entered();
+    await waiting;
+    return { view() {}, addSource() { writes++; return 'should-not-write'; }, close() {} };
+  } } });
+  const token = (await f.pair((await f.issue('manage')).code)).json().token;
+  const pending = f.call('/api/operations', { method: 'POST', token,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      operation: 'd'.repeat(32), action: 'source.add', data: { name: 'A', url: 'https://a.invalid' },
+    }) });
+  await started;
+  assert.equal((await f.call('/api/session', { method: 'DELETE', token })).status, 200);
+  release();
+  assert.equal((await pending).status, 401);
+  assert.equal(writes, 0);
+});
+
+test('revoking a session aborts an active refresh and its receipt is queryable without replay', timeout, async t => {
+  let entered, capturedSignal, writes = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const f = await fixture(t, { profileManager: { open() {
+    return { view() {}, close() {}, refreshSource(_source, { signal }) {
+      capturedSignal = signal;
+      entered();
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => {
+        writes++;
+        reject(new Error('FETCH_CANCELLED'));
+      }, { once: true }));
+    } };
+  } } });
+  const token = (await f.pair((await f.issue('manage')).code)).json().token;
+  const operation = 'e'.repeat(32);
+  const pending = f.call('/api/operations', { method: 'POST', token,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation,
+      action: 'source.refresh', data: { source: 'source', generation: 1 } }) });
+  await started;
+  const status = token => f.call('/api/operations/status', { method: 'POST', token,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation }) });
+  assert.equal((await status(token)).json().outcome, 'pending');
+  await f.call('/api/session', { method: 'DELETE', token });
+  assert.equal((await pending).status, 401);
+  assert.equal(capturedSignal.aborted, true);
+  const renewed = (await f.pair((await f.issue('manage')).code)).json().token;
+  assert.equal((await status(renewed)).json().error, 'FETCH_CANCELLED');
+  assert.equal(writes, 1);
+});
+
+test('same command after a host restart has an unknown receipt and is never applied by status lookup', timeout, async t => {
+  let writes = 0;
+  const profileManager = { open() {
+    return { view() {}, close() {}, addSource() { writes++; return 'source'; } };
+  } };
+  const operation = 'f'.repeat(32);
+  const first = await fixture(t, { profileManager });
+  const before = (await first.pair((await first.issue('manage')).code)).json().token;
+  await first.call('/api/operations', { method: 'POST', token: before,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation,
+      action: 'source.add', data: { name: 'Source', url: 'https://source.invalid' } }) });
+  await first.service.close();
+  const second = await fixture(t, { profileManager });
+  const after = (await second.pair((await second.issue('manage')).code)).json().token;
+  const receipt = await second.call('/api/operations/status', { method: 'POST', token: after,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation }) });
+  assert.deepEqual(receipt.json(), { operation, outcome: 'unknown' });
+  assert.equal(writes, 1);
 });

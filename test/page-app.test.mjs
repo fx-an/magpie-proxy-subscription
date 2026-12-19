@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { webcrypto } from 'node:crypto';
 
 const app = readFileSync(new URL('../plugin/service/app.js', import.meta.url), 'utf8');
 const json = value => ({ ok: true, json: async () => value });
@@ -20,7 +21,7 @@ function fixture(fetch) {
   const elements = new Map(), timers = new Map();
   function element() {
     return {
-      hidden: false, value: '', textContent: '', disabled: false, children: [], handlers: new Map(),
+      checked: false, hidden: false, value: '', textContent: '', disabled: false, children: [], handlers: new Map(),
       addEventListener(type, handler) { this.handlers.set(type, handler); },
       replaceChildren(...children) { this.children = children; },
       trigger(type) { return this.handlers.get(type)(); },
@@ -31,7 +32,7 @@ function fixture(fetch) {
     return elements.get(id);
   };
   runInNewContext(app, {
-    AbortController, Error, fetch,
+    AbortController, Error, fetch, crypto: webcrypto, Uint8Array,
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     document: { getElementById: get, createElement: element },
@@ -116,4 +117,149 @@ test('disconnect clears displayed data and ignores an in-flight profile response
   assert.equal(f.get('sources').children.length, 0);
   assert.match(f.get('status').textContent, /已断开/);
   assert.equal(f.timers.size, 0);
+});
+
+
+test('read pairing has no management controls and cannot dispatch a write', async () => {
+  const paths = [];
+  const f = fixture(async path => {
+    paths.push(path);
+    if (path === 'api/pair') return json({ token, scope: 'read' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    return json(view('Read only'));
+  });
+  await f.connect();
+  assert.equal(f.get('management').hidden, true);
+  await f.get('source-add').trigger('click');
+  assert.equal(paths.includes('api/operations'), false);
+});
+
+test('manage submit uses one random receipt, clears secret inputs and reloads the sanitized view', async () => {
+  const writes = [];
+  let f;
+  f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'manage' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json(view('Managed'));
+    writes.push(JSON.parse(options.body));
+    assert.equal(f.get('source-url').value, '');
+    assert.equal(f.get('source-input').value, '');
+    assert.equal(f.get('source-add').disabled, true);
+    return json({ ...writes[0], outcome: 'completed', result: { id: 'source' } });
+  });
+  await f.connect();
+  assert.equal(f.get('management').hidden, false);
+  f.get('source-name').value = 'Added';
+  f.get('source-url').value = 'https://catalog.invalid/?token=secret-canary';
+  f.get('source-input').value = 'private-offline-input';
+  await f.get('source-add').trigger('click');
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].operation, /^[a-f0-9]{32}$/);
+  assert.equal(writes[0].action, 'source.add');
+  assert.equal(writes[0].data.url, 'https://catalog.invalid/?token=secret-canary');
+  assert.equal(f.get('operation-recovery').hidden, true);
+  assert.equal(f.get('source-add').disabled, false);
+  assert.equal(f.get('status').textContent, '操作已完成。');
+});
+
+test('transport failure blocks further writes and reconciles the receipt without replay', async () => {
+  let writes = 0, operation;
+  const f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'manage' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json(view('Already added'));
+    if (path === 'api/operations') {
+      writes++;
+      operation = JSON.parse(options.body).operation;
+      throw new Error('private network diagnostic');
+    }
+    assert.equal(path, 'api/operations/status');
+    assert.deepEqual(JSON.parse(options.body), { operation });
+    return json({ operation, action: 'source.add', outcome: 'completed', result: { id: 'source' } });
+  });
+  await f.connect();
+  f.get('source-name').value = 'Added';
+  f.get('source-url').value = 'https://catalog.invalid';
+  await f.get('source-add').trigger('click');
+  assert.equal(f.get('source-add').disabled, true);
+  assert.match(f.get('status').textContent, /未知/);
+  await f.get('source-add').trigger('click');
+  assert.equal(writes, 1);
+  await f.get('operation-check').trigger('click');
+  assert.equal(writes, 1);
+  assert.equal(f.get('source-add').disabled, false);
+  assert.equal(f.get('operation-recovery').hidden, true);
+});
+
+test('unknown receipt survives re-pair and requires a fresh view and explicit acknowledgement', async () => {
+  let writes = 0, operation, reads = 0;
+  const f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'manage' });
+    if (path === 'api/session') return json({ disconnected: true });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') { reads++; return json(view('Current')); }
+    if (path === 'api/operations') {
+      writes++;
+      operation = JSON.parse(options.body).operation;
+      throw new Error('lost response');
+    }
+    return json({ operation, outcome: 'unknown' });
+  });
+  await f.connect();
+  await f.get('source-add').trigger('click');
+  await f.get('disconnect').trigger('click');
+  assert.equal(f.get('source-add').disabled, true);
+  await f.connect();
+  assert.equal(f.get('source-add').disabled, true);
+  const before = reads;
+  await f.get('operation-check').trigger('click');
+  assert.equal(reads, before + 1);
+  assert.equal(f.get('operation-review').hidden, false);
+  await f.get('operation-dismiss').trigger('click');
+  assert.equal(f.get('source-add').disabled, true);
+  f.get('operation-reviewed').checked = true;
+  await f.get('operation-dismiss').trigger('click');
+  assert.equal(f.get('source-add').disabled, false);
+  assert.equal(writes, 1);
+});
+
+test('source and exit deletion require explicit confirmations before any request', async () => {
+  let writes = 0;
+  const f = fixture(async path => {
+    if (path === 'api/pair') return json({ token, scope: 'manage' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/operations') writes++;
+    return json({ ...view('Source'), sources: [{ id: 's', generation: 3, name: 'Source', status: 'ready' }],
+      exits: [{ id: 'e', generation: 2, name: 'Exit' }] });
+  });
+  await f.connect();
+  await f.get('source-delete').trigger('click');
+  await f.get('exit-delete').trigger('click');
+  assert.equal(writes, 0);
+  assert.match(f.get('status').textContent, /确认/);
+});
+
+test('state reads preserve the selected record by identity when source order changes', async () => {
+  const writes = [];
+  let reordered = false;
+  const sources = [{ id: 'a', generation: 1, name: 'A', status: 'ready' },
+    { id: 'b', generation: 7, name: 'B', status: 'ready' }];
+  const f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'manage' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json({ ...view(''), sources: reordered ? [...sources].reverse() : sources });
+    const command = JSON.parse(options.body);
+    writes.push(command);
+    return json({ operation: command.operation, action: command.action,
+      outcome: 'completed', result: { id: 'b' } });
+  });
+  await f.connect();
+  f.get('source-select').value = 'b';
+  reordered = true;
+  await f.refresh();
+  assert.equal(f.get('source-select').value, 'b');
+  f.get('source-name').value = 'B renamed';
+  await f.get('source-rename').trigger('click');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].data, { source: 'b', generation: 7, name: 'B renamed' });
 });

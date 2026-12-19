@@ -16,6 +16,7 @@
   // Keep uncertainty across disconnect/re-pair in this document.
   let unresolved;
   const element = id => document.getElementById(id);
+  const accountProvider = () => element('account-provider').value.trim() || 'codex';
   const actionIds = ['source-add', 'source-rename', 'source-update', 'source-delete',
     'source-import', 'source-refresh', 'exit-create', 'exit-replace', 'exit-delete'];
   const runtimeActionIds = ['core-import', 'core-activate', 'exit-enable', 'exit-disable', 'exit-switch',
@@ -27,6 +28,7 @@
     for (const id of runtimeActionIds) element(id).disabled = writing || Boolean(unresolved) || !snapshot?.backend;
     element('account-management').hidden = scope !== 'accounts' || !snapshot?.accountsAvailable;
     element('account-target').disabled = writing || Boolean(unresolved);
+    element('account-provider').disabled = writing || Boolean(unresolved);
     element('account-exit-select').disabled = writing || Boolean(unresolved);
     for (const id of accountActions.keys())
       element(id).disabled = writing || Boolean(unresolved) || !snapshot?.accountsAvailable || scope !== 'accounts';
@@ -131,6 +133,7 @@
     selectionValues.clear();
     accountObservation = accountBinding = accountPreview = undefined;
     element('account-target').value = '';
+    element('account-provider').value = 'codex';
     renderAccount();
     status.textContent = message;
   }
@@ -221,11 +224,14 @@
   function commandData(action) {
     const name = element('source-name').value.trim();
     switch (action) {
-      case 'account.observe': return { target: element('account-target').value.trim() };
+      case 'account.observe': return { target: element('account-target').value.trim(),
+        ...(accountProvider() !== 'codex' ? { provider: accountProvider() } : {}) };
       case 'binding.create':
-        if (!accountObservation || accountObservation.target !== element('account-target').value.trim())
+        if (!accountObservation || accountObservation.target !== element('account-target').value.trim() ||
+            accountObservation.provider !== accountProvider())
           throw new Error('请先读取并核对当前账号。');
         return { target: accountObservation.target, reviewedScope: accountObservation.scope,
+          ...(accountObservation.provider !== 'codex' ? { provider: accountObservation.provider } : {}),
           exit: selectedExit('account-exit-select').exit, exitGeneration: selectedExit('account-exit-select').generation };
       case 'binding.previewChange':
         if (!accountBinding) throw new Error('请先建立或读取本地绑定。');
@@ -238,7 +244,8 @@
         return { binding: accountBinding.binding, generation: accountBinding.generation,
           ...(action === 'binding.release' ? { confirm: confirmation('account-confirm') } : {}) };
       case 'binding.apply':
-        if (!accountPreview || accountPreview.target !== element('account-target').value.trim())
+        if (!accountPreview || accountPreview.target !== element('account-target').value.trim() ||
+            accountPreview.provider !== accountProvider())
           throw new Error('请先重新生成账号预览。');
         return { preview: accountPreview.preview, confirm: confirmation('account-confirm') };
       case 'source.add': return { name, url: element('source-url').value };
@@ -292,7 +299,7 @@
       restored: '原代理已恢复', conflict: '存在冲突', unknown: '结果未知' };
     const kinds = { inherit: '继承 Magpie 设置', proxy: '已有代理', unknown: '未知' };
     element('account-summary').textContent = accountObservation
-      ? `${accountObservation.target} · ${accountBinding ? `${phases[accountBinding.phase] ?? '需要核对'} · 记录版本 ${accountBinding.generation}` : `当前为${kinds[accountObservation.currentKind] ?? '未知代理状态'} · 尚无本地绑定`} · 出口健康未验证。`
+      ? `${accountObservation.provider} · ${accountObservation.target} · ${accountBinding ? `${phases[accountBinding.phase] ?? '需要核对'} · 记录版本 ${accountBinding.generation}` : `当前为${kinds[accountObservation.currentKind] ?? '未知代理状态'} · 尚无本地绑定`} · 出口健康未验证。`
       : '尚未读取账号。';
     element('account-preview').textContent = accountPreview
       ? `${accountPreview.operation === 'restore' ? `将恢复为${kinds[accountPreview.restoresKind] ?? '原代理'}` : '将绑定到所选出口'}。预览两分钟内有效，尚未写入 Magpie。`
@@ -300,7 +307,7 @@
   }
   function acceptAccountResult(action, result) {
     if (action === 'account.observe') {
-      accountObservation = { target: element('account-target').value.trim(),
+      accountObservation = { target: element('account-target').value.trim(), provider: result.provider ?? accountProvider(),
         scope: result.scope, currentKind: result.currentKind };
       accountBinding = result.bindingState ?? undefined;
       accountPreview = undefined;
@@ -309,7 +316,7 @@
     } else {
       if (result.binding) accountBinding = result;
       accountPreview = result.preview
-        ? { ...result, target: element('account-target').value.trim() } : undefined;
+        ? { ...result, target: element('account-target').value.trim(), provider: accountProvider() } : undefined;
     }
     renderAccount();
   }
@@ -374,6 +381,10 @@
   for (const id of [...actionIds, ...runtimeActionIds]) element(id).addEventListener('click', () => operate(id.replace('-', '.')));
   for (const [id, action] of accountActions) element(id).addEventListener('click', () => operate(action));
   element('account-target').addEventListener('input', () => {
+    accountObservation = accountBinding = accountPreview = undefined;
+    renderAccount(); updateControls();
+  });
+  element('account-provider').addEventListener('input', () => {
     accountObservation = accountBinding = accountPreview = undefined;
     renderAccount(); updateControls();
   });

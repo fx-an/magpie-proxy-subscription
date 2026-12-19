@@ -849,3 +849,14 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 
 - `85f2332` 已推送，运行 `50498378730` 整体及六个任务全部成功。已读取完整日志，macOS、Linux、Windows 的 x64/ARM64 六个组合均通过真实凭据创建、新进程重开、加密备份恢复和精确删除四项检查。
 - 完整日志为 `runtime/ci-system-credentials-50498378730.log`。Linux 使用真实 GNOME Keyring Secret Service，其他平台使用 runner 系统凭据服务。此结果不扩大为其他平台实际 Magpie GUI 或所有用户会话环境已验收。
+
+### 2026-12-19 · 多类型账号产品接入与丰富配置保存修复
+
+- 按原需求补齐供应商身份贯穿，公开读取、草稿、预览、保存、异常后读回、恢复、核对和引用解除均带原供应商 ID。相同账号文本不会串到 Codex。页面新增供应商输入，切换供应商清除旧显示与预览，操作期间锁定选择。
+- 支持通过准入检查的 Codex、Claude、Gemini、Copilot、ChatGPT API、自定义及预设 API Key、认证插件 OAuth/API 身份。Key 使用公开 KeyID，插件拒绝模糊身份和自动编号槽位。区分当前登录 `active` 与启用 `on`，不再把已启用的非当前账号一律拒绝。具体限制见[账号类型矩阵](docs/account-types.md)。
+- 丰富配置实验证实，旧的 `id + accountProxies` 表单会重置 `pinUpstream`、`unredacted`、`countFree`、`billing`、`unlisted` 等有效设置，尽管限额会被原版保留。严格读回能发现冲突，但事后发现不能替代写入前的正确表单。已改为重建审计过的公开编辑字段，模型选择取自 `chosen`，API Key 类另保留端点和编辑元数据，不回传目录、掩码 Key 或登录凭据。此问题在合成丰富配置中发现，未据此再次改动日常账号。
+- 原版官方 Magpie `0.1.6758` 使用全新配置、合成登录、真实独立认证插件和正式 Management API 完成九个目标的绑定与恢复。非默认计费、免费标志、上游策略、限额和原代理均保留，整份非目标持久文件只排除 `edited`。测试管理密钥撤销及私有文件删除通过，OS 沙箱禁止公网及日常用户文件访问。
+- 实验早期的后台探测元数据、非规范测试种子、插件异步列表与旧 DTO 清单差异均保留日志。`servedCheck` 已按官方 `v0.1.6758` 源文件 blob `3f740aec3b24b068287861ca92ffc0f710a50a9f` 核对后接纳。最终日志 `runtime/multi-account-official-final-2.log`，证据 `runtime/multi-account-official-proof.json`。
+- 未替换产品入口的官方 Web 账号主链完整复跑十五项通过，仍验证丢响应查询同一回执、恢复、双页面和重启。日志 `runtime/multi-account-web-final.log`，随机系统凭据与管理密钥清理均通过。
+- 新增十项多类型后台测试及一项页面供应商切换测试，当前明确选择的回归 **329/329**，28 个文件，日志 `runtime/multi-account-suite-final.log`。固定源码清单 **1/1**，日志 `runtime/multi-account-manifest.log`。六平台 CI 已加入新测试文件，新增提交的远端结果仍待确认。
+- 默认能力继续关闭，版本保持 `0.1.0-dev.1`。其他平台原版 Magpie GUI、多类型逐类页面及发布材料继续待完成，未正式发布。

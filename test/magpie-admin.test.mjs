@@ -12,7 +12,7 @@ const provider = {
   unredacted: false, countFree: false, billing: 'plan', chosen: [],
   accountProxies: {},
   account: { agent: 'codex', logins: [
-    { user: 'anfengx@gmail.com · Team', agent: 'codex', token: false, accessOnly: false, paused: false, lapsed: '', active: true, on: true },
+    { user: 'team-user@example.invalid · Team', agent: 'codex', token: false, accessOnly: false, paused: false, lapsed: '', active: true, on: true },
     { user: 'other@example.invalid', agent: 'codex', token: false, accessOnly: false, paused: false, lapsed: '', active: true, on: true },
   ] },
   egress: { via: 'unobserved' }, edited: 1,
@@ -36,9 +36,9 @@ function fixture(t, state = structuredClone(provider)) {
 
 test('observe returns one normalized Codex identity and a redacted proxy value', async t => {
   const f = fixture(t);
-  const observation = await f.admin.observe('ANFENGX@GMAIL.COM · TEAM');
+  const observation = await f.admin.observe('TEAM-USER@EXAMPLE.INVALID · TEAM');
   assert.deepEqual(observation.identity, { state: 'unique', selectable: true });
-  assert.equal(observation.identityKey, 'anfengx@gmail.com · team');
+  assert.equal(observation.identityKey, 'team-user@example.invalid · team');
   assert.deepEqual(observation.currentValue, { kind: 'inherit' });
   assert.equal(JSON.stringify(observation).includes('temporary-admin-key'), false);
   assert.equal(JSON.stringify(observation).includes('access_token'), false);
@@ -47,7 +47,7 @@ test('observe returns one normalized Codex identity and a redacted proxy value',
 
 test('saveProxy rechecks fresh scope, preserves public fields, and reads back the result', async t => {
   const f = fixture(t);
-  const before = await f.admin.observe('anfengx@gmail.com · Team');
+  const before = await f.admin.observe('team-user@example.invalid · Team');
   const preview = f.admin.previewProxy(before, { kind: 'proxy', value: proxyValue });
   assert.notEqual(preview.expectedScope, before.currentScope);
   assert.equal(f.calls.length, 1);
@@ -57,19 +57,22 @@ test('saveProxy rechecks fresh scope, preserves public fields, and reads back th
   const save = f.calls.find(call => call.url.endsWith('/provider/save'));
   assert(save);
   assert.deepEqual(save.options.body, {
-    id: 'codex',
-    accountProxies: { 'anfengx@gmail.com · team': proxyValue },
+    ...Object.fromEntries(['id', 'name', 'chat', 'responses', 'anthropic', 'gemini', 'headers',
+      'fallback', 'unlisted', 'noModels', 'bestInFamily', 'freeOnly', 'pinUpstream',
+      'unredacted', 'countFree', 'billing'].map(key => [key, provider[key]])),
+    models: [],
+    accountProxies: { 'team-user@example.invalid · team': proxyValue },
   });
 });
 
 test('saveProxy removes only the target mapping when restoring inherit', async t => {
   const state = structuredClone(provider);
   state.accountProxies = {
-    'anfengx@gmail.com · team': 'http://magpie:old@127.0.0.1:29111',
+    'team-user@example.invalid · team': 'http://magpie:old@127.0.0.1:29111',
     'other@example.invalid': 'http://external:keep@127.0.0.1:29999',
   };
   const f = fixture(t, state);
-  const before = await f.admin.observe('anfengx@gmail.com · Team');
+  const before = await f.admin.observe('team-user@example.invalid · Team');
   await f.admin.saveProxy(before, { kind: 'inherit' });
   const save = f.calls.find(call => call.url.endsWith('/provider/save'));
   assert.deepEqual(save.options.body.accountProxies, {
@@ -91,7 +94,7 @@ test('saveProxy reads back after an error response and confirms a persisted targ
       }
       throw new Error('unexpected');
     } });
-  const before = await admin.observe('anfengx@gmail.com · Team');
+  const before = await admin.observe('team-user@example.invalid · Team');
   const after = await admin.saveProxy(before,
     { kind: 'proxy', value: proxyValue });
   assert.deepEqual(after.currentValue,
@@ -102,14 +105,14 @@ test('saveProxy reads back after an error response and confirms a persisted targ
 
 test('malformed, ambiguous or unsupported DTOs fail closed before save', async t => {
   for (const mutate of [
-    value => { value.account.logins.push({ user: 'ANFENGX@GMAIL.COM · TEAM', agent: 'codex' }); },
+    value => { value.account.logins.push({ user: 'TEAM-USER@EXAMPLE.INVALID · TEAM', agent: 'codex' }); },
     value => { value.unknownField = true; },
     value => { value.accountProxies = { 'unknown@example.invalid': 'http://x' }; },
     value => { value.chosen = ['codex/gpt-6.3-astra']; },
   ]) {
     const state = structuredClone(provider); mutate(state);
     const f = fixture(t, state);
-    await assert.rejects(f.admin.observe('anfengx@gmail.com · Team'), /ADMIN_/);
+    await assert.rejects(f.admin.observe('team-user@example.invalid · Team'), /ADMIN_/);
     assert.equal(f.calls.some(call => call.url.endsWith('/provider/save')), false);
   }
 });
@@ -122,11 +125,11 @@ test('fresh read conflict blocks provider/save and authorization errors stay fix
       if (url.endsWith('/providers')) {
         reads++;
         return { providers: [{ ...structuredClone(provider),
-          accountProxies: reads > 1 ? { 'anfengx@gmail.com · team': 'external' } : {} }] };
+          accountProxies: reads > 1 ? { 'team-user@example.invalid · team': 'external' } : {} }] };
       }
       throw new Error('save must not happen');
     } });
-  const before = await admin.observe('anfengx@gmail.com · Team');
+  const before = await admin.observe('team-user@example.invalid · Team');
   await assert.rejects(admin.saveProxy(before, { kind: 'proxy', value: 'http://magpie:x@127.0.0.1:29111' }), /ADMIN_READBACK_CONFLICT/);
 });
 
@@ -146,7 +149,7 @@ test('readback refuses unrelated changes even when the target proxy matches afte
           if (rejected) throw Object.assign(new Error('private'), { code: 'ADMIN_SAVE_REJECTED' });
           return { ok: true };
         } });
-      const before = await admin.observe('anfengx@gmail.com · Team');
+      const before = await admin.observe('team-user@example.invalid · Team');
       await assert.rejects(admin.saveProxy(before, { kind: 'proxy', value: proxyValue }),
         /ADMIN_READBACK_CONFLICT/);
       assert.equal(writes, 1);
@@ -156,7 +159,7 @@ test('readback refuses unrelated changes even when the target proxy matches afte
 
 test('inherit restoration compares the same expected scope when Magpie omits the empty map', async () => {
   let state = structuredClone(provider);
-  state.accountProxies = { 'anfengx@gmail.com · team': proxyValue };
+  state.accountProxies = { 'team-user@example.invalid · team': proxyValue };
   const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'test-key',
     request: async (url, options) => {
       if (url.endsWith('/providers')) return { providers: [state] };
@@ -164,7 +167,7 @@ test('inherit restoration compares the same expected scope when Magpie omits the
       delete state.accountProxies;
       return { ok: true };
     } });
-  const before = await admin.observe('anfengx@gmail.com · Team');
+  const before = await admin.observe('team-user@example.invalid · Team');
   const preview = admin.previewProxy(before, { kind: 'inherit' });
   const after = await admin.saveProxy(before, { kind: 'inherit' });
   assert.equal(after.currentScope, preview.expectedScope);
@@ -178,13 +181,13 @@ test('duplicate providers and explicit null proxy maps are refused', async () =>
   ]) {
     const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'test-key',
       request: async () => ({ providers }) });
-    await assert.rejects(admin.observe('anfengx@gmail.com · Team'), /ADMIN_UNSUPPORTED_DTO/);
+    await assert.rejects(admin.observe('team-user@example.invalid · Team'), /ADMIN_UNSUPPORTED_DTO/);
   }
 });
 
 test('proxy validation rejects URL decorations, remote hosts and invalid ports before any save', async t => {
   const f = fixture(t);
-  const before = await f.admin.observe('anfengx@gmail.com · Team');
+  const before = await f.admin.observe('team-user@example.invalid · Team');
   for (const value of [
     `http://magpie:${'a'.repeat(43)}@evil.invalid/path/@127.0.0.1:29111`,
     `${proxyValue}/`, `${proxyValue}?x=1`, `${proxyValue}#secret`,
@@ -211,7 +214,7 @@ test('aborting a real loopback request closes its socket and does not leave the 
   const controller = new AbortController();
   const admin = createMagpieAdmin({ baseUrl: `http://127.0.0.1:${server.address().port}`,
     adminKey: 'test-key' });
-  const pending = admin.observe('anfengx@gmail.com · Team', controller.signal);
+  const pending = admin.observe('team-user@example.invalid · Team', controller.signal);
   const rejected = assert.rejects(pending, /ADMIN_TIMEOUT/);
   await arrived;
   controller.abort();

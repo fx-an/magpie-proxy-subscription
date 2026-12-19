@@ -14,15 +14,15 @@ magpie gateway-key admin <id> local
 
 ## 适配器边界
 
-`plugin/src/magpie-admin.mjs` 当前实现 Codex 原生订阅的后台读回和受限代理保存。它已通过[后台绑定操作](binding-operations.md)连接加密绑定记录，并通过独立账号配对接入[产品页面](page-accounts.md)。
+`plugin/src/magpie-admin.mjs` 实现原生账号、API Key 与认证插件账号的后台读回和受限代理保存，逐类范围见[账号类型验证](account-types.md)。它已通过[后台绑定操作](binding-operations.md)连接加密绑定记录，并通过独立账号配对接入[产品页面](page-accounts.md)。
 
 - 只接受 loopback HTTP 或 HTTPS 地址。
 - 只调用 `GET /providers` 和 `POST /provider/save`。
-- 账号身份来自公开 `account.logins[].user`，按原版代理键规则做 lower 和 trim。要求登录身份唯一、启用且 active。不会读取或返回账号 token。
+- 账号身份来自公开 `account.logins[].user`，按原版代理键规则做 lower 和 trim，要求身份唯一且启用。`active` 仅表示客户端当前登录身份，不决定其他已保存账号是否可以绑定。API Key 使用公开 KeyID，不读取或返回账号 token。
 - 拒绝重复、暂停、过期、缺失或不可选择的登录身份。
 - 拒绝未知公开字段、非空 `chosen`、未知代理 map 键、非小写代理 map 键和非规范代理值。
 - 保存前重新读取供应商并比较完整公开配置范围和目标账号当前代理值。发生变化时拒绝保存。
-- 保存请求只发送 `id` 和 `accountProxies`。Magpie 公开 DTO 的 `models` 是可用模型目录，不是用户已选模型。依照原版保存处理器对省略字段的保留规则，避免提交或重置模型、代理商账号、限额和其他设置。
+- 保存请求由明确列出的公开编辑字段重建，完整代理 map 只改变目标项。丰富配置实验已复现省略部分编辑字段会重置有效设置，因此保留原值后再保存。模型选择来自 `chosen`，不会回传展示用的 `models` 目录。API Key 类另保留公开端点与编辑元数据，不提交 Key 或掩码凭据。
 - `previewProxy` 根据当前观察计算只修改目标账号代理后的完整公开范围摘要，供绑定记录在保存前持久化。保存响应即使报错或丢失，也重新读取目标状态。只有目标值与完整预期摘要均相等才确认配置；仍为原状态时返回固定错误，其他变化返回冲突，不自动重发。
 - 只允许插件生成的 `http://magpie:<auth>@127.0.0.1:<port>` 代理值，恢复继承时只删除目标账号的映射。
 - 恢复已有外部原代理时使用后台绑定记录的 `originalValue`，通过独立方法核对身份、范围及插件所有权，不允许普通新绑定传入任意外部地址。
@@ -47,4 +47,4 @@ magpie gateway-key admin <id> local
 
 已安装 `0.1.6758` 原生账号页面另通过合成身份完整生命周期，包含正式 API、真实 macOS profile 系统凭据和完整非目标持久设置保留。随后用户指定的真实 Team 账号也通过原生页面完整流程，原代理与完整公开范围恢复，测试管理密钥和系统凭据均清理。详见[原生账号页面验收](native-installed-validation.md)。
 
-当前产品只实现 Codex 账号适配器，其他账号类型与其他平台 GUI 继续待完成，目前尚未正式发布。
+产品已补齐多类型账号适配和供应商身份贯穿。官方应用九个合成目标的绑定、恢复与完整非目标持久设置比较全部通过，详见[账号矩阵](account-types.md)。其他平台 GUI 继续待验，目前尚未正式发布。

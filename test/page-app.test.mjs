@@ -309,6 +309,40 @@ const accountView = () => ({ ...view('Accounts'), accountsAvailable: true,
 const bindingView = (extra = {}) => ({ id: 'binding', binding: 'binding', generation: 1,
   phase: 'draft', pending: false, needsReview: false, ...extra });
 
+test('account UI carries the reviewed provider and clears stale bindings when that provider changes', async () => {
+  const commands = [];
+  const f = fixture(async (path, options) => {
+    if (path === 'api/pair') return json({ token, scope: 'accounts' });
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json(accountView());
+    const command = JSON.parse(options.body);
+    commands.push(command);
+    const result = command.action === 'account.observe'
+      ? { id: 'account', provider: 'claude', scope: 'a'.repeat(64), currentKind: 'inherit', bindingState: null }
+      : command.action === 'binding.previewChange'
+        ? bindingView({ preview: 'p'.repeat(32), operation: 'change' }) : bindingView();
+    return json({ operation: command.operation, action: command.action, outcome: 'completed', result });
+  });
+  await f.connect();
+  f.get('account-provider').value = 'claude';
+  f.get('account-target').value = 'test@example.invalid';
+  await f.get('account-observe').trigger('click');
+  await f.get('binding-create').trigger('click');
+  assert.equal(commands[0].data.provider, 'claude');
+  assert.equal(commands[1].data.provider, 'claude');
+  await f.get('binding-preview-change').trigger('click');
+  assert.equal(f.get('binding-apply').disabled, false);
+  f.get('account-provider').value = 'gemini';
+  await f.get('account-provider').trigger('input');
+  assert.equal(f.get('binding-apply').disabled, true);
+  assert.equal(f.get('binding-create').disabled, true);
+  assert.equal(f.get('account-preview').textContent, '');
+  assert.equal(f.get('account-summary').textContent, '尚未读取账号。');
+  f.get('account-confirm').checked = true;
+  await f.get('binding-apply').trigger('click');
+  assert.equal(commands.length, 3);
+});
+
 test('account UI requires a reviewed preview and never renders an unknown binding result as success', async () => {
   const commands = [];
   const f = fixture(async (path, options) => {

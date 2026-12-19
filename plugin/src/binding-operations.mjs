@@ -55,8 +55,8 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
   }
   const api = {
     inspect(id) { return project(store.getBinding(id)); },
-    async observe(target, signal) {
-      const observed = await admin.observe(target, signal);
+    async observe(target, signal, provider = 'codex') {
+      const observed = await admin.observe(target, signal, provider);
       return Object.freeze({ provider: observed.provider, identityKind: observed.identityKind,
         identityKey: observed.identityKey, scope: observed.currentScope,
         currentKind: observed.currentValue.kind, health: 'unverified',
@@ -66,10 +66,10 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
           return existing ? project(existing) : null;
         })() });
     },
-    async createDraft({ target, exitId, exitGeneration, reviewedScope }, signal) {
+    async createDraft({ target, exitId, exitGeneration, reviewedScope, provider = 'codex' }, signal) {
       if (signal?.aborted) fail('OPERATION_CANCELLED');
       exitAtGeneration(exitId, exitGeneration);
-      const observed = await admin.observe(target, signal);
+      const observed = await admin.observe(target, signal, provider);
       if (signal?.aborted) fail('OPERATION_CANCELLED');
       if (observed.currentScope !== reviewedScope) fail('ADMIN_READBACK_CONFLICT');
       exitAtGeneration(exitId, exitGeneration);
@@ -82,13 +82,13 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
       const row = atGeneration(id, generation);
       const exit = exitAtGeneration(exitId, exitGeneration);
       const desired = managedBindingValue(exit.port, store.material(exitId, exitGeneration).auth);
-      const observed = await admin.observe(row.identityKey, signal);
+      const observed = await admin.observe(row.identityKey, signal, row.provider);
       const plan = admin.previewProxy(observed, desired);
       return keepPreview({ operation: 'change', row, observed, plan, desired, exitId, exitGeneration });
     },
     async previewRestore(id, generation, signal) {
       const row = atGeneration(id, generation);
-      const observed = await admin.observe(row.identityKey, signal);
+      const observed = await admin.observe(row.identityKey, signal, row.provider);
       const plan = admin.previewRestore(observed, row);
       return keepPreview({ operation: 'restore', row, observed, plan });
     },
@@ -116,7 +116,7 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
       } catch (error) {
         failure = ERROR_CODES.has(error?.code) ? error.code : 'ADMIN_UNAVAILABLE';
         if (!signal?.aborted) {
-          try { after = await admin.observe(row.identityKey, signal); } catch {}
+          try { after = await admin.observe(row.identityKey, signal, row.provider); } catch {}
         }
       }
       const resolved = store.resolveBindingOperation(row.id, staged.generation, observationFields(after));
@@ -126,14 +126,14 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
       const row = atGeneration(id, generation);
       if (!row.pending) fail('NO_PENDING_BINDING_OPERATION');
       let observed;
-      try { observed = await admin.observe(row.identityKey, signal); } catch {}
+      try { observed = await admin.observe(row.identityKey, signal, row.provider); } catch {}
       const outcome = store.resolveBindingOperation(id, generation, observationFields(observed));
       return result(id, outcome);
     },
     async release(id, generation, confirm, signal) {
       if (confirm !== true) fail('BINDING_CONFIRM_REQUIRED');
       const row = atGeneration(id, generation);
-      const observed = await admin.observe(row.identityKey, signal);
+      const observed = await admin.observe(row.identityKey, signal, row.provider);
       if (same(observed.currentValue, row.managedValue)) fail('EXIT_STILL_REFERENCED');
       return store.releaseBinding(id, generation, observationFields(observed));
     },

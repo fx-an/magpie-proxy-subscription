@@ -64,7 +64,11 @@ export function validatePageOperation(command) {
     typeof command.operation === 'string' && /^[a-f0-9]{32}$/.test(command.operation) &&
     typeof command.action === 'string' && Object.hasOwn(shapes, command.action));
   const { action, data } = command;
-  requireValue(exact(data, shapes[action]));
+  const explicitProvider = ['account.observe', 'binding.create'].includes(action) &&
+    record(data) && Object.hasOwn(data, 'provider');
+  requireValue(exact(data, [...shapes[action], ...(explicitProvider ? ['provider'] : [])]));
+  if (explicitProvider) requireValue(typeof data.provider === 'string' &&
+    /^[A-Za-z0-9._-]{1,128}$/.test(data.provider));
   if (Object.hasOwn(data, 'generation')) requireValue(generation(data.generation) ||
     action === 'core.activate' && data.generation === 0);
   for (const field of ['source', 'exit', 'binding']) {
@@ -116,9 +120,10 @@ export function createPageOperations({ store, fetcher, backend, bindings } = {})
         if (!bindings) throw new Error('ACCOUNTS_UNAVAILABLE');
         let result;
         switch (action) {
-          case 'account.observe': result = await bindings.observe(data.target, signal); break;
+          case 'account.observe': result = await bindings.observe(data.target, signal, data.provider); break;
           case 'binding.create': result = await bindings.createDraft({ target: data.target,
-            exitId: data.exit, exitGeneration: data.exitGeneration, reviewedScope: data.reviewedScope }, signal); break;
+            exitId: data.exit, exitGeneration: data.exitGeneration, reviewedScope: data.reviewedScope,
+            ...(data.provider ? { provider: data.provider } : {}) }, signal); break;
           case 'binding.previewChange': result = await bindings.previewChange(data.binding, data.generation,
             data.exit, data.exitGeneration, signal); break;
           case 'binding.previewRestore': result = await bindings.previewRestore(data.binding, data.generation, signal); break;

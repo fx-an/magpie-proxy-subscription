@@ -106,12 +106,19 @@
         </div>
       </div>
     </section>
-    <section id="account-management" hidden aria-label="Codex 账号代理">
-      <h2>Codex 账号代理</h2>
+    <section id="account-management" hidden aria-label="账号代理">
+      <h2>账号代理</h2>
       <p>需要独立的账号管理配对。管理密钥由本机私有文件交给后台，页面不会获得密钥。此配对不能修改订阅或运行内核。</p>
-      <p>当前只支持通过兼容检查的 Codex 原生账号。请保留完整账号标识，包括工作区或组织后缀。配置确认与实际流量、出口健康分别核验。</p>
+      <p>按供应商和公开账号标识核对，身份歧义、失效或配置不兼容时拒绝保存。请保留工作区或组织后缀，API Key 使用公开 KeyID，页面不接收账号密钥。配置确认与实际流量、出口健康分别核验。</p>
+      <p>Claude 保存会由 Magpie 按原版规则同步托管的客户端代理环境，最后解绑可能移除对应托管变量。插件不会自行修改客户端文件或切换隔离模式。</p>
       <div class="editor" role="group" aria-label="账号绑定">
-        <label for="account-target">Magpie 中的完整 Codex 账号标识</label>
+        <label for="account-provider">Magpie 供应商 ID</label>
+        <input id="account-provider" value="codex" list="account-provider-examples" maxlength="128" autocomplete="off" spellcheck="false">
+        <datalist id="account-provider-examples">
+          <option value="codex"></option><option value="claude"></option>
+          <option value="gemini"></option><option value="copilot"></option><option value="chatgpt-api"></option>
+        </datalist>
+        <label for="account-target">Magpie 中的完整账号标识或公开 KeyID</label>
         <input id="account-target" maxlength="512" autocomplete="off" spellcheck="false">
         <button id="account-observe" type="button">读取并核对账号</button>
         <p id="account-summary" role="status"></p>

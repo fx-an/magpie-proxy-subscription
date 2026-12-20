@@ -1,6 +1,6 @@
 # 候选版安装、升级与移除
 
-当前候选归档标为 `release-candidate`，版本为 `0.1.0-rc.1`。本文给出已经验证的本地安装方式，不代表正式版本已发布。本机官方 Magpie `0.1.6758` 的隔离安装、原路径升级及移除已通过，候选提交的六平台结果仍须核对，当前状态见[验收矩阵](acceptance-matrix.md)。
+当前候选归档标为 `release-candidate`，版本为 `0.1.0-rc.1`。本文给出已经验证的本地安装方式，不代表正式版本已发布。本机及候选提交六个平台的官方 Magpie `0.1.6758` 隔离安装、原路径升级及移除均已通过，当前状态见[验收矩阵](acceptance-matrix.md)。
 
 ## 安装前
 
@@ -97,3 +97,5 @@ magpie plugin rm "$plugin_dir"
 `test/package-install-isolated.mjs` 使用官方已安装 Magpie、全新临时 HOME 和设置目录，OS 沙箱拒绝真实 HOME 访问及所有出站网络。三个检查分别覆盖解压包首次注册且默认入口保持静默、原路径升级保留 options 与加密 profile、停用和移除保留用户文件及恢复数据。
 
 首轮因误用包名设置本地路径插件而失败，修正为完整路径后重新完整通过。加入最终 manifest 选项示例后也已完整复跑。最终日志为 `runtime/package-install-isolated-final.log`，证据为 `runtime/package-install-proof.json`，原目录为临时目录 `mps-package-install-JCQpUq`。本实验未连接真实账号、真实订阅或内核，也没有验证迁移到不同 schema 的正式升级。
+
+2026-12-20，候选提交 `71f5bf3` 的六平台运行 `50558227921` 全部成功。每个平台以固定官方程序安装候选包、原路径升级至合成 `rc.2` 并移除，三项断言均通过。Windows 使用 runner 临时配置和私有 ACL，Linux 使用临时配置，macOS 另有 OS 沙箱。完整日志为 `runtime/ci-rc-50558227921.log`。跨平台 CI 不能扩大为每个用户环境都已验收。

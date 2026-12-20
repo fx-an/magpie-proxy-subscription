@@ -11,6 +11,8 @@
 | Windows x64 | 已核对，选用 amd64-v1 | 已接入 | ACL、SQLite 锁、官方内核、真实系统凭据及官方原生账号页面 CI 通过 |
 | Windows ARM64 | 已核对 | 已接入 | ACL、SQLite 锁、官方内核、真实系统凭据及官方原生账号页面 CI 通过 |
 
+候选提交 `71f5bf3` 的运行 `50558227921` 六项任务全部成功，逐平台日志确认后台、真实内核传输、四项系统凭据检查、官方原生账号页面及离线包安装、升级、移除均通过。macOS/Linux 各 305 项 CI 后台测试，Windows 各 209 项。本机额外用例与合成探针另行计数，没有合并冒充某个平台的 CI 数量。完整日志为 `runtime/ci-rc-50558227921.log`。
+
 ## 官方资产及平台选择
 
 [资产清单](../plugin/src/core-releases.mjs)保存六组平台、CPU、归档大小和摘要、解包后的大小与摘要。归档元数据已与[官方发布](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35)核对，下载后再次校验，解包摘要独立计算。Windows 使用 ZIP 和 `.exe`，macOS 与 Linux 使用 gzip。x64 统一选取 v1 指令集资产，避免隐含要求 AVX2。

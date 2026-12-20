@@ -1,4 +1,4 @@
-// Build a deterministic, offline development distribution. Nothing is uploaded
+// Build a deterministic, offline validation distribution. Nothing is uploaded
 // or published. Only enumerated product files and the pinned YAML dependency
 // can enter the archive. Core binaries, profiles and handoffs are excluded.
 import { createHash } from 'node:crypto';
@@ -27,7 +27,9 @@ export function buildPluginPackage({ root = repo, output } = {}) {
   requireValue(typeof output === 'string' && isAbsolute(output));
   const plugin = join(root, 'plugin');
   const manifest = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
-  requireValue(manifest.name === 'magpie-proxy-subscription' && /^0\.1\.0-dev\.\d+$/.test(manifest.version) && manifest.private === true);
+  requireValue(manifest.name === 'magpie-proxy-subscription' &&
+    /^0\.1\.0-(?:dev|rc)\.[1-9]\d*$/.test(manifest.version) && manifest.private === true);
+  const stage = manifest.version.startsWith('0.1.0-rc.') ? 'release-candidate' : 'development-validation-only';
   const lock = JSON.parse(readFileSync(join(plugin, 'package-lock.json'), 'utf8'));
   requireValue(lock.name === manifest.name && lock.version === manifest.version &&
     lock.packages?.['']?.name === manifest.name && lock.packages[''].version === manifest.version);
@@ -48,11 +50,11 @@ export function buildPluginPackage({ root = repo, output } = {}) {
       entries.push({ path, bytes: readFileSync(absolute) });
     }
   }
-  for (const path of ['package.json', 'package-lock.json', 'index.mjs', 'pair.mjs', 'LICENSE',
+  for (const path of ['package.json', 'package-lock.json', 'index.mjs', 'pair.mjs', 'README.md', 'LICENSE',
     'THIRD_PARTY_NOTICES.md', 'src', 'page', 'service', 'third-party', 'node_modules/yaml']) collect(path);
   entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   requireValue(entries.length > 20 && entries.every(row => !/(?:^|\/)(?:runtime|\.git|\.env|key\.ref|profile\.sqlite)(?:\/|$)/.test(row.path)));
-  const metadata = { name: manifest.name, version: manifest.version, stage: 'development-validation-only',
+  const metadata = { name: manifest.name, version: manifest.version, stage,
     coreBundled: false, files: entries.map(({ path, bytes }) => ({ path, size: bytes.length, sha256: sha(bytes) })) };
   entries.push({ path: 'DISTRIBUTION.json', bytes: Buffer.from(JSON.stringify(metadata, null, 2) + '\n') });
   const archive = gzipSync(Buffer.concat([...entries.map(row => tarFile(`package/${row.path}`, row.bytes)), Buffer.alloc(1024)]), { level: 9 });

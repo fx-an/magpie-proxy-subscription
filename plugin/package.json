@@ -1,6 +1,6 @@
 {
   "name": "magpie-proxy-subscription",
-  "version": "0.1.0-dev.1",
+  "version": "0.1.0-rc.1",
   "license": "MIT",
   "private": true,
   "type": "module",

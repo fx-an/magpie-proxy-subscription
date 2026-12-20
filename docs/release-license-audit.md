@@ -24,10 +24,10 @@
 
 ## 本地分发验证
 
-`scripts/package-plugin.mjs` 可生成不含内核二进制、profile、交接文件、测试目录或运行数据的可复现开发归档。归档内包含项目 MIT、YAML 2.9.1 ISC 和 `THIRD_PARTY_NOTICES.md`。脚本固定依赖版本、校验完整文件摘要、拒绝符号链接、拒绝超过 4 MiB 的单文件、拒绝目录穿越，并写出归档 SHA-256。生成结果标记为 `development-validation-only`，不会上传、发布或宣称可安装。
+`scripts/package-plugin.mjs` 可生成不含内核二进制、profile、交接文件、测试目录或运行数据的可复现离线归档。归档内包含独立使用说明、项目 MIT、YAML 2.9.1 ISC 和 `THIRD_PARTY_NOTICES.md`。脚本固定依赖版本、校验完整文件摘要、拒绝符号链接、拒绝超过 4 MiB 的单文件、拒绝目录穿越，并写出归档 SHA-256。开发版本标为 `development-validation-only`，`0.1.0-rc.1` 标为 `release-candidate`，两者都不会自动上传或发布。
 
-本地 `test/package.test.mjs` 已通过三项检查，覆盖字节复现、独立目录解压运行和损坏依赖/许可证/符号链接拒绝。示例归档保存在 Git 忽略的 `runtime/package-validation/`。
+本地 `test/package.test.mjs` 已通过五项检查，覆盖字节复现、候选阶段及版本约束、独立目录解压运行、损坏依赖/许可证/符号链接拒绝及锁文件一致性。归档保存在 Git 忽略的 `runtime/package-validation/`。
 
 ## 当前结论
 
-当前归档边界与依赖声明已有可复现校验，插件归档不含内核，MIT、YAML ISC 与 Mihomo 上游来源说明随包保留。本地路径安装、相同 schema 的原路径升级及移除流程已有官方应用隔离验证。官方 Web、已安装 macOS ARM64 原生账号页面、指定真实账号完整流程及多类型后台保存矩阵均已有分别记录的证据。六平台真实凭据服务已通过，其他平台实际 Magpie GUI 继续待验。正式版本元数据与发布批准尚未完成，因此当前开发归档继续用于验证。
+当前归档边界与依赖声明已有可复现校验，插件归档不含内核，MIT、YAML ISC 与 Mihomo 上游来源说明随包保留。本地路径安装、相同 schema 的原路径升级及移除流程已有官方应用隔离验证。官方 Web、六平台官方原生账号页面、指定真实账号完整流程及多类型后台保存矩阵均有分别记录的证据。候选版的六平台安装及回归仍须以当前提交结果核对，公开发布尚未批准。`private: true` 保持 npm 发布关闭，不妨碍离线归档与本地路径安装。

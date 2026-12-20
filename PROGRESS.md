@@ -905,3 +905,13 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - `1b18263` 的运行 `50504813544` 已完成，五个平台包括实际离线包安装、升级及移除均通过。Windows x64 在后台测试中失败，后续原生与安装步骤没有执行。日志定位到真实 profile 首次打开时碰到测试助手 4 秒期限，记录为 `runtime/ci-package-lifecycle-50504813544.log`。
 - 只给真实 profile 集成用例的读取提供 30 秒期限，保留其他测试的 4 秒限制。该用例会执行多次 Windows 原生 ACL 检查，修改不触及产品请求超时、权限检查或断言。修正后的六平台结果待确认。
 - 当前 26 个产品测试文件 **307/307**，加两份既有运行探针的完整列表 **330/330**，日志分别为 `runtime/gateway-release-current-suite.log` 和 `runtime/gateway-release-full-suite.log`。固定源码清单 **1/1**，日志 `runtime/gateway-release-manifest.log`。版本保持 `0.1.0-dev.1`，没有正式发布。
+
+### 2026-12-20 · 首版候选归档准备
+
+- 上批已推送为 `192374e`。其六平台运行 `50557471664` 已有五项成功，包括修正后的 Windows x64 后台、真实内核传输、真实系统凭据、官方原生账号页面及离线包安装流程。Windows ARM64 尚在运行，未提前计为通过。
+- 将版本、根锁文件及包内根记录统一为 `0.1.0-rc.1`。保留 `private: true`，关闭 npm 发布。离线候选归档不依赖 npm 发布，不创建正式发行版或标签。
+- 打包器识别开发和候选阶段，分别标记 `development-validation-only` 与 `release-candidate`。新增版本阶段、坏版本及 npm private 约束回归。包内加入独立使用说明，不增加内核、用户配置或运行数据。
+- 更新当前验收矩阵和平台说明，移除已经有后续证据的旧待验结论，仍逐项披露公网模型请求、其他平台全部运行页面动作、异常退出恢复及跨 schema 升级等未覆盖范围。新增[首版候选说明](docs/release-notes-0.1.0.md)。
+- 候选归档测试 **5/5**，本机完整回归 **331/331**，28 个文件，固定源码清单 **1/1**。日志为 `runtime/rc-package-tests.log`、`runtime/rc-full-suite.log` 和 `runtime/rc-manifest.log`。
+- 官方本机隔离配置的候选包安装、原路径升级至合成 `rc.2` 和移除三项全部通过，options 与加密 profile 保留。日志 `runtime/rc-package-install-local.log`。这些仍是同 schema 实验，没有扩写成未来版本回退保证。
+- 本地归档为 `runtime/release-candidate/magpie-proxy-subscription-0.1.0-rc.1-bad8dbe45e72.tgz`，248108 字节，281 个文件，SHA-256 为 `bad8dbe45e723e41fc75d25741aa1b1b3adc755cd0151122e33ad6775ce49119`。未上传发行资产。候选提交的六平台完整复跑继续待确认。

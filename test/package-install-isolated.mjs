@@ -64,6 +64,10 @@ const unpack = (archive, directory) => {
   return join(directory, 'package');
 };
 const first = buildPluginPackage({ output: join(root, 'artifact-one') });
+const firstManifest = JSON.parse(readFileSync(join(repo, 'plugin/package.json'), 'utf8'));
+const nextVersion = firstManifest.version.replace(/\.(\d+)$/, (_, n) => `.${Number(n) + 1}`);
+proof.pluginVersion = firstManifest.version;
+proof.distributionStage = first.stage;
 const installed = unpack(first.archive, join(root, 'install'));
 cli('plugin', 'add', installed);
 const options = { experimentalPageService: false, profileEnabled: false,
@@ -91,7 +95,7 @@ cpSync(join(repo, 'LICENSE'), join(sourceCopy, 'LICENSE'));
 for (const name of ['package.json', 'package-lock.json']) {
   const path = join(sourceCopy, 'plugin', name);
   const value = JSON.parse(readFileSync(path, 'utf8'));
-  value.version = '0.1.0-dev.2';
+  value.version = nextVersion;
   if (value.packages) value.packages[''].version = value.version;
   writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
 }
@@ -103,7 +107,7 @@ cli('plugin', 'off', installed);
 renameSync(installed, join(root, 'previous-package'));
 renameSync(prepared, installed);
 cli('plugin', 'on', installed);
-assert.equal(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version, '0.1.0-dev.2');
+assert.equal(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version, nextVersion);
 assert.deepEqual(current().options, options);
 assert(readFileSync(join(profilePath, 'profile.sqlite')).equals(profileBytes));
 store = await openProfile(profilePath, profileKey);

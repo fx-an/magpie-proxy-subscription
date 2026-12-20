@@ -44,19 +44,57 @@ test('distribution is byte-reproducible, complete and excludes local runtime and
   const b = buildPluginPackage({ output: join(root, 'b') });
   assert.equal(a.sha256, b.sha256);
   assert.equal(digest(readFileSync(a.archive)), a.sha256);
-  assert.equal(a.stage, 'development-validation-only');
+  const manifest = JSON.parse(readFileSync(join(repo, 'plugin/package.json'), 'utf8'));
+  assert.equal(a.stage, manifest.version.startsWith('0.1.0-rc.')
+    ? 'release-candidate' : 'development-validation-only');
   const files = extract(a.archive);
   assert.equal(files.size, a.files);
   assert.equal(files.has('package/LICENSE'), true);
+  assert.equal(files.has('package/README.md'), true);
   assert.equal(files.has('package/node_modules/yaml/LICENSE'), true);
   assert.equal(files.has('package/third-party/YAML-ISC.txt'), true);
   const metadata = JSON.parse(files.get('package/DISTRIBUTION.json'));
+  assert.equal(metadata.version, manifest.version);
+  assert.equal(metadata.stage, a.stage);
   assert.equal(metadata.coreBundled, false);
   for (const row of metadata.files) {
     assert.equal(digest(files.get(`package/${row.path}`)), row.sha256);
     assert.equal(files.get(`package/${row.path}`).length, row.size);
   }
   assert.equal([...files.keys()].some(path => /(?:^|\/)(?:runtime|test|spikes|\.cache|\.git)(?:\/|$)/.test(path)), false);
+});
+
+test('candidate metadata requires a consistent private prerelease and never claims publication', t => {
+  const root = fixture(t), source = join(root, 'source');
+  mkdirSync(source);
+  cpSync(join(repo, 'plugin'), join(source, 'plugin'), { recursive: true });
+  cpSync(join(repo, 'LICENSE'), join(source, 'LICENSE'));
+  const manifestPath = join(source, 'plugin/package.json');
+  const lockPath = join(source, 'plugin/package-lock.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  function setVersion(version, privateValue = true) {
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest, version, private: privateValue }));
+    writeFileSync(lockPath, JSON.stringify({ ...lock, version,
+      packages: { ...lock.packages, '': { ...lock.packages[''], version } } }));
+  }
+  for (const [version, stage] of [
+    ['0.1.0-dev.2', 'development-validation-only'], ['0.1.0-rc.2', 'release-candidate'],
+  ]) {
+    setVersion(version);
+    const artifact = buildPluginPackage({ root: source, output: join(root, 'out') });
+    assert.equal(artifact.stage, stage);
+    const metadata = JSON.parse(extract(artifact.archive).get('package/DISTRIBUTION.json'));
+    assert.equal(metadata.stage, stage);
+    assert.equal(metadata.version, version);
+    assert.equal(metadata.published, undefined);
+  }
+  for (const version of ['0.1.0', '0.1.0-rc.0', '0.1.0-rc.01', '0.2.0-rc.1']) {
+    setVersion(version);
+    assert.throws(() => buildPluginPackage({ root: source, output: join(root, 'out') }), /INVALID_PACKAGE_INPUT/);
+  }
+  setVersion('0.1.0-rc.2', false);
+  assert.throws(() => buildPluginPackage({ root: source, output: join(root, 'out') }), /INVALID_PACKAGE_INPUT/);
 });
 
 test('extracted distribution runs without repository dependencies or network installation', async t => {

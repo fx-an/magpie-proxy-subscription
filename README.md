@@ -1,21 +1,21 @@
 # Magpie Proxy Subscription
 
-A third-party Magpie plugin in development for managing proxy subscriptions and dedicated proxy exits.
+A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy exits, currently preparing its first release candidate.
 
 一个面向 Magpie 的第三方插件项目：管理代理订阅、选择节点，并为账号提供可复用的独立代理入口。
 
 ## Status / 当前状态
 
-**当前版本为 `0.1.0-dev.1`，尚未正式发布。** 在原版 Magpie `0.1.6758` 上，订阅与停用出口管理、固定官方内核导入、运行控制及 多类型账号绑定页面均已接通。HTTP、SOCKS5 节点与嵌套手选组可导入，出口固定为所选节点快照。分组出口仍待实现。
+**当前候选版本为 `0.1.0-rc.1`，尚未正式发布。** 在原版 Magpie `0.1.6758` 上，订阅与停用出口管理、固定官方内核导入、运行控制及多类型账号绑定页面均已接通。HTTP、SOCKS5 节点与嵌套手选组可导入，出口固定为所选节点快照。分组出口仍待实现。
 
 - 官方 Web 页面已通过合成身份的完整账号绑定、继承恢复、非目标设置保留及丢响应后查询同一回执。
 - 已安装 macOS ARM64 原生应用已通过订阅、运行和[账号页面](docs/native-installed-validation.md)验收。账号实验保留真实系统凭据提供方，临时副本追加 DOM 驱动和独立审计。
 - 用户指定的真实 Codex Team 账号通过后台及已安装原生页面的完整绑定、读回、恢复及引用解除，原值与完整公开范围均已恢复，测试密钥与系统凭据已清理。
-- 明确选择的当前后台回归为 330/330，覆盖 28 个文件。六平台后台与官方内核 CI 通过，六平台真实凭据服务四项检查也已通过，六个平台的官方原生账号页面均已通过。
+- 明确选择的候选版完整本机回归为 331/331，覆盖 28 个文件，其中产品测试 308 项。六平台后台与官方内核 CI、真实凭据服务及官方原生账号页面已有通过证据，候选提交继续完整复跑。
 
 所有能力默认关闭。页面使用独立的只读、管理、运行或账号配对，账号管理另需用户提供原版 `admin local` 专用管理密钥。密钥经本机私有文件交给后台，不进入页面或插件 options，权限范围与限制见[账号页面说明](docs/page-accounts.md)。
 
-本地开发归档可复现，不包含 Mihomo 内核。本地路径的安装、同 schema 原路径升级和移除已有官方 CLI 隔离验证，使用方法见[安装与移除](docs/install-upgrade-remove.md)。开发归档保持 `development-validation-only`，继续验证期间应使用独立配置。
+本地候选归档可复现，不包含 Mihomo 内核。本地路径的安装、同 schema 原路径升级和移除已有官方 CLI 隔离验证，使用方法见[安装与移除](docs/install-upgrade-remove.md)。候选归档标为 `release-candidate`，包内包含独立使用说明。支持范围和限制见[首版候选说明](docs/release-notes-0.1.0.md)。
 
 This project is independently maintained and has no affiliation with or endorsement from Magpie.
 
@@ -43,11 +43,11 @@ Magpie 已支持按账号设置代理地址；本项目计划补齐代理订阅�
 
 Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
 
-## Remaining technical gates / 待通过的技术门禁
+## Release preparation / 发布准备
 
 - 九个合成目标的逐类页面已通过，用户真实订阅和真实节点健康须按具体网络判断，当前没有真实 AI 请求的路由审计。
 - 六个平台的官方原生账号页面均已通过，六平台真实凭据与后台 CI 的范围单独记录。
-- 正式版本信息、最终发布材料与发布批准尚未完成。[许可证与来源说明](docs/release-license-audit.md)已随开发归档保留，插件不分发内核。
+- 正在复跑候选版本的归档、安装与六平台 CI，尚未公开发布。[许可证与来源说明](docs/release-license-audit.md)随归档保留，插件不分发内核。
 - [管理适配器](docs/magpie-management-adapter.md)保存前后核对完整公开范围，外部客户端仍可能在读取与整表保存之间覆盖配置。此前一次真实保存报错的原因仍未知，后续真实后台完整流程已通过。
 - 宿主异常退出保留运行持有权并拒绝自动接管，恢复方法和限制见[运行器说明](docs/core-runtime.md)。分组出口和异常退出自动恢复仍待实现。
 
@@ -67,7 +67,7 @@ The original code and documentation in this project are licensed under the [MIT 
 
 订阅与停用出口的管理页面已完成本机官方 Magpie Web 合成验证，使用独立管理配对与固定操作接口。未知写入结果须先核对，详情见[页面管理](docs/page-management.md)。此进展尚未完成正式发布条件。
 
-本地分发校验：`.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。结果标记为 `development-validation-only`，不上传、不发布，也不包含 Mihomo 二进制。
+本地分发校验使用 `.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。候选结果标记为 `release-candidate`，不上传、不发布，也不包含 Mihomo 二进制。包清单继续保留 `private: true`，不发布到 npm。
 
 本地路径的[安装、原路径升级与移除说明](docs/install-upgrade-remove.md)已补齐，并通过官方 Magpie 0.1.6758 的隔离 CLI 实验。正式支持范围仍以验收矩阵为准。
 
@@ -77,4 +77,4 @@ Management API 适配器已连接加密绑定记录与[独立账号管理页面]
 
 真实官方 Mihomo 的本机数据链已验证 HTTP CONNECT、绝对形式 GET 和 SOCKS5 入口，经两种认证节点转发，并验证双出口隔离、节点失败不直连和稳定入口切换。测试同时发现并修复 HTTP 方法首字节重复问题，详见[运行器验证](docs/core-runtime.md#官方内核真实数据传输)。
 
-官方网关现已通过[完整合成数据链验收](docs/gateway-forwarding-validation.md)。请求经正式账号映射、产品出口及官方内核到达本机模拟供应商，节点关闭后网关返回 502 且目标计数不增加，原设置与临时资源均恢复或清理。最新六平台运行中五项通过，Windows x64 的 profile 集成测试请求超时已修正，完整复跑结果待确认。
+官方网关现已通过[完整合成数据链验收](docs/gateway-forwarding-validation.md)。请求经正式账号映射、产品出口及官方内核到达本机模拟供应商，节点关闭后网关返回 502 且目标计数不增加，原设置与临时资源均恢复或清理。`192374e` 的六平台运行 `50557471664` 中五项已通过，包含此前超时的 Windows x64 完整流程，Windows ARM64 仍在运行。候选提交的结果另行记录。

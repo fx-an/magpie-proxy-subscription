@@ -13,7 +13,8 @@ import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 import { startProfileFixture } from './fixtures/page-profile.mjs';
 
 const timeout = { timeout: 120000 };
-function request(base, path = '/', { method = 'GET', token, origin, host, headers = {}, body } = {}) {
+function request(base, path = '/', { method = 'GET', token, origin, host, headers = {}, body,
+  timeoutMs = 4000 } = {}) {
   const url = new URL(base);
   return new Promise((resolveRequest, reject) => {
     const req = http.request({
@@ -34,7 +35,7 @@ function request(base, path = '/', { method = 'GET', token, origin, host, header
           json: () => JSON.parse(text) });
       });
     });
-    req.setTimeout(4000, () => req.destroy(new Error('TEST_REQUEST_TIMEOUT')));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('TEST_REQUEST_TIMEOUT')));
     req.on('error', reject);
     req.end(body);
   });
@@ -427,9 +428,13 @@ test('real managed profile is shared by two sessions and survives service restar
   const first = await open();
   assert.equal(existsSync(join(config, 'magpie-proxy-subscription', 'default')), false);
   const a = await first.pair(), b = await first.pair();
-  const before = await request(first.host.url, '/api/profile', { token: a });
+  // Real profile creation and reopening invoke several native ACL checks on
+  // Windows. Keep a bounded integration deadline separate from transport tests.
+  const profileRequest = (host, token) =>
+    request(host.url, '/api/profile', { token, timeoutMs: 30000 });
+  const before = await profileRequest(first.host, a);
   assert.equal(before.status, 200);
-  assert.equal((await request(first.host.url, '/api/profile', { token: b })).text, before.text);
+  assert.equal((await profileRequest(first.host, b)).text, before.text);
   const canaries = JSON.parse(readFileSync(join(config, 'page-profile-test-private.json'), 'utf8'));
   for (const value of Object.values(canaries)) assert.equal(before.text.includes(value), false);
   assert.equal(before.json().sources.length, 1);
@@ -439,7 +444,7 @@ test('real managed profile is shared by two sessions and survives service restar
   const second = await open();
   assert.equal((await request(second.host.url, '/api/profile', { token: a })).status, 401);
   const c = await second.pair();
-  assert.equal((await request(second.host.url, '/api/profile', { token: c })).text, before.text);
+  assert.equal((await profileRequest(second.host, c)).text, before.text);
 });
 
 test('read-only pairing cannot be promoted by the page and cannot call write routes', timeout, async t => {

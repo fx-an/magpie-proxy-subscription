@@ -3,6 +3,7 @@
 (async () => {
   const fixture = '__MPS_FIXTURE__';
   const passwordMode = __MPS_PASSWORD_MODE__;
+  const realOpen = __MPS_NATIVE_OPEN__;
   const password = 'synthetic-native-page-password-482193';
   const checks = [];
   let stage = 'pair';
@@ -100,6 +101,17 @@
         element('account-target').value !== '')
       throw new Error('native account disconnect retained view');
     checks.push('native account disconnect clears authorization and account views');
+    if (realOpen) {
+      stage = 'trusted browser opening click';
+      element('open-in-browser').checked = true;
+      element('open-in-browser').dispatchEvent(new Event('change', { bubbles: true }));
+      element('open-management').scrollIntoView({ block: 'center' });
+      let trusted = false;
+      element('open-management').addEventListener('click', event => { trusted = event.isTrusted; }, { once: true });
+      await fetch(`__mps/ready-open?fixture=${fixture}`, { method: 'POST' });
+      await wait(() => trusted && element('auth-status').textContent.includes('已请求在系统浏览器打开'));
+      checks.push('trusted native user click opens the fixed credential-free browser entry through the official host');
+    }
     await report({ ok: true, checks });
   } catch {
     await report({ ok: false, checks, stage, error: 'NATIVE_ACCOUNT_EXPECTATION_FAILED',

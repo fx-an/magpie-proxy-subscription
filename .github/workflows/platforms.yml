@@ -74,6 +74,7 @@ jobs:
         timeout-minutes: 10
         env:
           MPS_KEY_PROOF: ${{ runner.temp }}/mps-system-keys-native-proof.json
+          MPS_AUTH_KEY_PROOF: ${{ runner.temp }}/mps-authorization-native-proof.json
         run: |
           dbus-run-session -- bash -euo pipefail <<'CREDENTIAL_TEST'
           export XDG_DATA_HOME="$(mktemp -d)"

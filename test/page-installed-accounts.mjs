@@ -20,6 +20,7 @@ import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 const [binary, mode, liveBaseUrl, liveKeyFile, liveTarget] = process.argv.slice(2);
 const live = mode === '--live';
 const passwordMode = ['--authorization', '--ci-authorization'].includes(mode);
+const realOpen = passwordMode && process.platform === 'darwin' && process.env.MPS_NATIVE_OPEN_CLICK === '1';
 const ci = ['--ci', '--ci-authorization'].includes(mode) && process.env.CI === 'true';
 if (ci) assert.equal(typeof Bun, 'object', 'CI native acceptance requires the pinned Bun runtime');
 assert(process.platform === 'darwin' || ci, 'other native platforms require a disposable CI runner');
@@ -89,7 +90,8 @@ cpSync(join(repo, 'plugin'), spec, { recursive: true });
 const fixture = randomBytes(32).toString('hex');
 const driver = readFileSync(join(repo, 'test/native/accounts-driver.js'), 'utf8')
   .replace('__MPS_FIXTURE__', fixture).replace('__MPS_TARGET_JSON__', JSON.stringify(target))
-  .replace('__MPS_PASSWORD_MODE__', JSON.stringify(passwordMode));
+  .replace('__MPS_PASSWORD_MODE__', JSON.stringify(passwordMode))
+  .replace('__MPS_NATIVE_OPEN__', JSON.stringify(realOpen));
 writeFileSync(join(spec, 'service/app.js'), readFileSync(join(spec, 'service/app.js'), 'utf8') + '\n' + driver);
 writeFileSync(join(spec, 'index.mjs'), `
 import http from 'node:http';
@@ -173,6 +175,11 @@ http.Server.prototype.emit = function(event,...args) {
         req.on('end',()=>{writeFileSync(${JSON.stringify(join(work, 'result.json'))},body,{mode:0o600});res.end('{}');});
         return true;
       }
+      if(url.pathname==='/__mps/ready-open' && req.method==='POST') {
+        writeFileSync(${JSON.stringify(join(work, 'ready-open.json'))},JSON.stringify({
+          url:'http://127.0.0.1:${port}/browser/',ready:true
+        }),{mode:0o600});res.end('{}');return true;
+      }
       res.writeHead(404);res.end('{}');return true;
     }
   }
@@ -226,7 +233,7 @@ const bun = code => run(bunBinary, ['-e', code]);
 const pause = ms => new Promise(resolvePause => setTimeout(resolvePause, ms));
 let keyId, child, log;
 const proof = { mode: passwordMode ? 'installed-native-password-account-wizard' : live ? 'installed-native-explicit-live-account'
-  : 'installed-native-synthetic-account-real-profile-credential', work };
+  : 'installed-native-synthetic-account-real-profile-credential', work, passed: false, realOpeningRequested: realOpen };
 console.log(`Installed native accounts experiment ${work}`);
 try {
   if (!live) {
@@ -252,8 +259,10 @@ try {
   }
   assert(existsSync(join(work, 'result.json')), 'installed native account UI did not produce result');
   const result = JSON.parse(readFileSync(join(work, 'result.json'), 'utf8'));
+  proof.checks = result.checks;
+  if (!result.ok) proof.failedStage = result.stage;
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.equal(result.checks.length, passwordMode ? 7 : 5);
+  assert.equal(result.checks.length, passwordMode ? realOpen ? 8 : 7 : 5);
   if (passwordMode) {
     const remaining = JSON.parse(readFileSync(join(config, 'caller-keys.json'), 'utf8'));
     assert.deepEqual(remaining.map(row => row.id), [keyId]);
@@ -281,6 +290,7 @@ try {
   if (!live) proof.nonTargetStoredSettingsPreserved = true;
   for (const check of result.checks) console.log(`PASS ${check}`);
   console.log('PASS independent audit confirms eight authenticated native account commands');
+  proof.passed = true;
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) {
     const ended = new Promise(resolveExit => child.once('exit', resolveExit));

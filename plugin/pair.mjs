@@ -20,7 +20,9 @@ if (!path || args.length !== (scope === 'accounts' ? 4 : scoped ? 2 : 1)) {
     console.log(['setup', 'reset-password'].includes(scope) ? '请在页面的初始化或恢复密码区域输入以下一次性码。' : '请在代理订阅页面输入以下一次性配对码，两分钟内有效。');
     console.log(pairing.code);
   } catch {
-    console.error('无法签发配对码。请确认插件服务正在运行，且文件属于当前用户并保持私有。');
+    console.error(['setup', 'reset-password'].includes(scope)
+      ? '当前版本默认无需管理密码或初始化码，请直接打开管理页面。若连接旧兼容服务，请检查其状态及私有文件。'
+      : '无法签发配对码。请确认插件服务正在运行，且文件属于当前用户并保持私有。');
     process.exitCode = 1;
   }
 }

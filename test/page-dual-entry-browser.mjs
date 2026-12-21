@@ -7,7 +7,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
-import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
 const [playwrightModule, browserExecutable] = process.argv.slice(2);
 assert(playwrightModule && browserExecutable);
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -47,11 +46,11 @@ function record(value) { checks.push(value); console.log(`PASS ${value}`); }
 try {
   await start(); await launch();
   let page = context.pages()[0] ?? await context.newPage();
-  const password = '1';
   await page.goto(`${info.url}/browser/#prefer-browser`);
-  await page.locator('#setup-panel').waitFor({ state: 'visible' });
+  await page.locator('#profile').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#auth-password, #setup-panel, #account-auth-password').count(), 0);
   assert.equal(await page.locator('#help-dialog').isVisible(), false);
-  await page.screenshot({ path: join(work, 'setup-desktop.png'), fullPage: true });
+  await page.screenshot({ path: join(work, 'automatic-desktop.png'), fullPage: true });
   await page.locator('#open-help').click();
   await page.locator('#help-dialog').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#help-dialog').evaluate(dialog => dialog.contains(document.activeElement)), true);
@@ -61,44 +60,39 @@ try {
   await page.locator('#close-help').press('Escape');
   assert.equal(await page.locator('#help-dialog').isVisible(), false);
   assert.equal(await page.locator('#open-help').evaluate(button => button === document.activeElement), true);
-  await page.locator('#setup-panel [data-open-help]').click();
-  await page.locator('#close-help').click();
-  assert.equal(await page.locator('#setup-panel [data-open-help]').evaluate(button => button === document.activeElement), true);
   record('help stays collapsed initially and modal keyboard, Escape and opener focus restoration work');
   await page.setViewportSize({ width: 375, height: 812 });
   assert.equal(await page.locator('html').evaluate(root => root.scrollWidth <= innerWidth), true);
-  await page.screenshot({ path: join(work, 'setup-mobile.png'), fullPage: true });
+  await page.screenshot({ path: join(work, 'automatic-mobile.png'), fullPage: true });
   await page.locator('#open-help').click();
   assert.equal(await page.locator('#help-dialog').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth), true);
   await page.screenshot({ path: join(work, 'help-mobile.png'), fullPage: true });
   await page.locator('#close-help').click();
   await page.setViewportSize({ width: 1250, height: 1050 });
-  record('setup and help fit a 375px viewport without horizontal overflow');
-  const ticket = await requestPagePairing(info.handoff, { scope: 'setup' });
-  await page.locator('#auth-setup-code').fill(ticket.code);
-  await page.locator('#auth-setup-password').fill(password);
-  await page.locator('#auth-password-confirm').fill(password);
-  await page.locator('#auth-remember').check();
-  await page.locator('#auth-setup').click();
-  await page.locator('#profile').waitFor({ state: 'visible' });
+  record('management and help fit a 375px viewport without horizontal overflow');
   assert.equal(await page.locator('#open-in-browser').isChecked(), true);
-  record('browser initializes once and logs in without a separate native component');
+  record('browser automatically connects without a password, initialization code or native component');
   await page.locator('#source-name').fill('Shared subscription');
   await page.locator('#source-url').fill('https://catalog.invalid/synthetic');
   await page.locator('#source-add').click();
   await page.locator('#sources').filter({ hasText: 'Shared subscription' }).waitFor();
   record('authenticated browser uses the unchanged business operation dispatcher');
   await page.reload(); await page.locator('#profile').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#password-panel').isVisible(), false);
-  record('browser reload restores the HttpOnly cookie login');
+  assert.equal(await page.locator('#auth-reconnect').isVisible(), false);
+  record('browser reload restores the HttpOnly cookie session');
   const cookies = await context.cookies(`${info.url}/browser/`);
-  assert(cookies.some(cookie => cookie.name.startsWith('mps_browser_') && cookie.httpOnly && cookie.expires > Date.now() / 1000));
+  assert(cookies.some(cookie => cookie.name.startsWith('mps_browser_') && cookie.httpOnly && cookie.expires === -1));
   await context.close(); context = undefined; await stop(); await start(); await launch();
   page = context.pages()[0] ?? await context.newPage();
   await page.goto(`${info.url}/browser/`); await page.locator('#profile').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#open-in-browser').isChecked(), true);
-  record('browser process and service restart preserve remembered login and opening preference');
+  record('browser process and service restart automatically reconnect and preserve opening preference');
   parentServer = http.createServer((req, res) => {
+    if (req.url === '/outside-parent' || req.url === '/outside-body') {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(req.url === '/outside-parent' ? '<!doctype html><iframe sandbox="allow-scripts" src="/outside-body"></iframe>' : '<!doctype html><body>Outside page</body>');
+      return;
+    }
     if (req.url === '/fixture-parent') {
       res.setHeader('Content-Type', 'text/html');
       res.end(`<!doctype html><title>Protocol fixture</title><iframe sandbox="allow-scripts" src="/" style="width:100%;height:1100px"></iframe><script>
@@ -112,6 +106,16 @@ try {
     }); upstream.on('error', () => { res.writeHead(502); res.end(); }); req.pipe(upstream);
   });
   await new Promise(resolveListen => parentServer.listen(0, '127.0.0.1', resolveListen));
+  const outside = await context.newPage();
+  await outside.goto(`http://127.0.0.1:${parentServer.address().port}/outside-parent`);
+  assert.equal(await outside.frameLocator('iframe').locator('body').evaluate(async (_, url) => {
+    try { await fetch(url); return false; } catch { return true; }
+  }, `${info.url}/`), true);
+  assert.equal(await outside.frameLocator('iframe').locator('body').evaluate(async (_, url) => {
+    try { await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ticket:'x'.repeat(43)})}); return false; } catch { return true; }
+  }, `${info.url}/browser/api/auth/open`), true);
+  await outside.close();
+  record('outside opaque-origin pages cannot read navigation credentials or use the browser session endpoint');
   const embedded = await context.newPage();
   await embedded.goto(`http://127.0.0.1:${parentServer.address().port}/fixture-parent`);
   const frame = embedded.frameLocator('iframe');
@@ -120,25 +124,23 @@ try {
   await frame.locator('#close-help').press('Escape');
   assert.equal(await frame.locator('#help-dialog').isVisible(), false);
   record('help dialog also opens and closes inside the opaque embedded page');
-  await frame.locator('#auth-password').fill(password); await frame.locator('#auth-login').click();
   await frame.locator('#profile').waitFor({ state: 'visible' });
   await frame.locator('#sources').filter({ hasText: 'Shared subscription' }).waitFor();
   assert.equal(await frame.locator('#account-management').isVisible(), false);
-  record('opaque iframe logs in with the same password and sees shared data without account permission');
-  await frame.locator('#account-auth-password').fill(password); await frame.locator('#account-auth-confirm').check();
+  record('opaque iframe automatically connects and sees shared data without account permission');
+  await frame.locator('#account-auth-confirm').check();
   await frame.locator('#account-auth-connect').click();
   await frame.locator('#account-management').waitFor({ state: 'visible' });
   await frame.locator('#account-target').fill('browser-test@example.invalid');
   await frame.locator('#account-observe').click();
   await frame.locator('#status').filter({ hasText: '账号操作已完成' }).waitFor();
   assert.equal(await frame.locator('#management').isVisible(), true);
-  assert.equal(await frame.locator('#account-auth-password').inputValue(), '');
   await embedded.screenshot({ path: join(work, 'connected-account-wizard.png'), fullPage: true });
   record('iframe account consent upgrades the same login and permits account observation while configuration remains available');
   await page.locator('#account-auth-refresh').click();
   await page.locator('#account-management').waitFor({ state: 'visible' });
   record('browser refresh acquires the shared account capability while retaining its independent login');
-  await page.locator('#account-auth-password').fill(password); await page.locator('#account-auth-confirm').check();
+  await page.locator('#account-auth-confirm').check();
   await page.locator('#account-auth-disconnect').click();
   await page.locator('#auth-status').filter({ hasText: '连接已清理' }).waitFor();
   assert.equal(await page.locator('#management').isVisible(), true);
@@ -152,23 +154,27 @@ try {
   assert.equal(await page.locator('#open-in-browser').isChecked(), false);
   record('opening preference is shared while session credentials remain separate');
   await embedded.reload();
-  await frame.locator('#auth-password').waitFor({ state: 'visible' });
-  assert.equal(await frame.locator('#profile').isVisible(), false);
-  assert.equal(await page.locator('#profile').isVisible(), true);
-  record('iframe document recreation requires login and cannot borrow the browser cookie');
-  await frame.locator('#auth-password').fill(password); await frame.locator('#auth-login').click();
   await frame.locator('#profile').waitFor({ state: 'visible' });
-  await frame.locator('#disconnect').click();
-  await frame.locator('#password-panel').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#profile').isVisible(), true);
-  record('embedded logout does not revoke the independent browser session');
+  assert.equal(await frame.locator('#auth-password').count(), 0);
+  record('iframe document recreation automatically obtains its own session without borrowing browser cookies');
+  await frame.locator('#disconnect').click();
+  await frame.locator('#auth-reconnect').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#profile').isVisible(), true);
+  record('embedded disconnect leaves the independent browser session active');
+  await frame.locator('#auth-reconnect').click();
+  await frame.locator('#profile').waitFor({ state: 'visible' });
   await page.locator('#auth-logout-all').click();
-  await page.locator('#auth-revoke-password').fill(password); await page.locator('#auth-revoke-confirm').check();
-  await page.locator('#auth-revoke-all').click();
-  await page.locator('#password-panel').waitFor({ state: 'visible' });
-  await page.reload(); await page.locator('#password-panel').waitFor({ state: 'visible' });
-  record('global logout revokes remembered browser credentials');
-  await page.screenshot({ path: join(work, 'login.png'), fullPage: true });
+  await page.locator('#auth-revoke-confirm').check(); await page.locator('#auth-revoke-all').click();
+  await page.locator('#auth-reconnect').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(async () => (await fetch('api/auth/session')).status), 401);
+  assert.equal(await frame.locator('body').evaluate(async () => globalThis.mpsAuthorization.recover()), false);
+  await frame.locator('#auth-reconnect').waitFor({ state: 'visible' });
+  record('disconnecting all pages revokes both independent sessions with explicit confirmation');
+  await page.reload(); await page.locator('#profile').waitFor({ state: 'visible' });
+  await page.locator('#sources').filter({ hasText: 'Shared subscription' }).waitFor();
+  record('opening again obtains a fresh session while subscriptions remain unchanged');
+  await page.screenshot({ path: join(work, 'connected.png'), fullPage: true });
   assert.deepEqual(errors, []);
   writeFileSync(join(work, 'proof.json'), JSON.stringify({ checks, officialParent: false, systemCredentials: false,
     runtime: 'Bun 1.4.2', browser: await context.browser().version() }, null, 2), { mode: 0o600 });

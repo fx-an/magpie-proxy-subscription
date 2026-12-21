@@ -34,7 +34,7 @@ test('default page stays inert before considering any service address', async ()
       assert.deepEqual(result.navigations, []);
       if (!missingStatus) assert.equal(result.title, '功能尚未启用');
       assert.match(result.text, /experimentalPageService/);
-      assert.match(result.text, /管理密码或高级配对/);
+      assert.match(result.text, /打开管理页面即可使用/);
       assert.doesNotMatch(result.text, /暂不提供|连接实验|当前开发版/);
     }
   }

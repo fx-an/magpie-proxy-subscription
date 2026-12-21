@@ -12,33 +12,32 @@ import { createPageAuthorization } from '../plugin/src/page-authorization.mjs';
 
 assert.equal(typeof Bun.secrets?.delete, 'function');
 const root = temporaryPrivateDirectory(tmpdir(), 'mps-native-authorization-'), handles = [], owned = new Set(), checks = [];
-const base = authorizationKeys(), password = 'synthetic-native-authorization-password';
+const base = authorizationKeys();
 const provider = { read: name => base.read(name), async create(name, key) { owned.add(name); await base.create(name, key); } };
 const record = message => { checks.push(message); console.log(`PASS ${message}`); };
 let primary;
 try {
-  const auth = createPageAuthorization({ root, provider }); handles.push(auth);
-  await auth.initialize(auth.issueSetup().code, password);
-  const first = await auth.login(password, 'browser', true);
+  const auth = createPageAuthorization({ root, provider, localAccess: true }); handles.push(auth);
+  const first = await auth.openPage(auth.issuePage('browser').code, 'browser');
   await auth.preferences(first.id, true);
   record('independent authorization state initialized with a fresh real system credential');
   await auth.close();
   const output = execFileSync(process.execPath, ['-e', `
     import assert from 'node:assert/strict';
     import {createPageAuthorization} from ${JSON.stringify(new URL('../plugin/src/page-authorization.mjs', import.meta.url).href)};
-    const auth = createPageAuthorization({root:process.env.MPS_AUTH_TEST_ROOT});
+    const auth = createPageAuthorization({root:process.env.MPS_AUTH_TEST_ROOT,localAccess:true});
     try {
-      const session = await auth.login(${JSON.stringify(password)}, 'embedded');
+      const session = await auth.openPage(auth.issuePage('embedded').code, 'embedded');
       assert.equal(session.openInBrowser, true);
       assert.equal(session.capabilities.includes('accounts.bind'), false);
       console.log('reopened');
     } finally { await auth.close(); }
   `], { env: { ...process.env, MPS_AUTH_TEST_ROOT: root }, encoding: 'utf8', timeout: 60000 });
   assert.equal(output.trim(), 'reopened');
-  record('a new Bun process reopens the same password and preferences through the real system credential provider');
-  const reopened = createPageAuthorization({ root, provider }); handles.push(reopened);
+  record('a new Bun process reopens the passwordless state and preferences through the real system credential provider');
+  const reopened = createPageAuthorization({ root, provider, localAccess: true }); handles.push(reopened);
   assert.equal((await reopened.authenticate(first.renewal, 'browser')).id, first.id);
-  record('remembered browser authorization survives the independent authorization process restart');
+  record('browser authorization survives the independent authorization process restart');
 } catch (error) { primary = error; }
 finally {
   for (const auth of handles) await auth.close();

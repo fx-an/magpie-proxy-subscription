@@ -2,9 +2,8 @@
 // account handlers, Management API and profile credential provider stay real.
 (async () => {
   const fixture = '__MPS_FIXTURE__';
-  const passwordMode = __MPS_PASSWORD_MODE__;
+  const authorizationMode = __MPS_AUTHORIZATION_MODE__;
   const realOpen = __MPS_NATIVE_OPEN__;
-  const password = '1';
   const checks = [];
   let stage = 'pair';
   const element = id => document.getElementById(id);
@@ -29,18 +28,15 @@
       throw new Error('not installed native iframe');
     const response = await fetch(`__mps/code?fixture=${fixture}`);
     if (!response.ok) throw new Error('pairing unavailable');
-    if (passwordMode) {
-      stage = 'password setup';
+    if (authorizationMode) {
+      stage = 'automatic local connection';
       await wait(() => !element('authorization-panel').hidden);
-      element('auth-setup-code').value = (await response.json()).code;
-      element('auth-setup-password').value = element('auth-password-confirm').value = password;
-      element('auth-setup').click();
+      if (document.getElementById('auth-password') || document.getElementById('auth-setup-code')) throw new Error('password form retained');
       await wait(() => !element('profile').hidden && !element('accounts-connection').hidden);
       if (!element('account-management').hidden || element('management').hidden)
         throw new Error('account permission granted before consent');
-      checks.push('official native iframe initializes a management password without granting account permission');
+      checks.push('official native iframe connects without a password or setup code and does not grant account permission');
       stage = 'account connection wizard';
-      element('account-auth-password').value = password;
       element('account-auth-confirm').checked = true;
       element('account-auth-connect').click();
       await wait(() => !element('account-management').hidden && element('auth-status').textContent.includes('连接已确认'));
@@ -85,9 +81,8 @@
     if (!element('account-summary').textContent.includes('尚无本地绑定'))
       throw new Error('local binding retained');
     checks.push('native page restores inherit and complete provider state before releasing the local binding');
-    if (passwordMode) {
+    if (authorizationMode) {
       stage = 'disconnect account management';
-      element('account-auth-password').value = password;
       element('account-auth-confirm').checked = true;
       element('account-auth-disconnect').click();
       await wait(() => element('auth-status').textContent.includes('连接已清理'));
@@ -99,7 +94,7 @@
       checks.push('native wizard revokes its dedicated key after restoring and releasing bindings while configuration login remains active');
     }
     element('disconnect').click();
-    await wait(() => element('status').textContent === (passwordMode ? '已退出当前页面。' : '已断开连接。'));
+    await wait(() => element('status').textContent === (authorizationMode ? '已断开当前页面。' : '已断开连接。'));
     if (!element('profile').hidden || !element('account-management').hidden ||
         element('account-target').value !== '')
       throw new Error('native account disconnect retained view');

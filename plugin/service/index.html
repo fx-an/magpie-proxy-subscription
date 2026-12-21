@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
+  <meta name="mps-page-ticket" content="__MPS_PAGE_TICKET__">
   <title>代理订阅</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -13,29 +14,15 @@
       <h1>代理订阅</h1>
       <button class="help-button" id="open-help" data-open-help type="button" aria-label="查看使用帮助" aria-haspopup="dialog" aria-controls="help-dialog">?</button>
     </header>
-    <section id="authorization-panel" hidden aria-label="登录与打开方式">
+    <section id="authorization-panel" hidden aria-label="连接与打开方式">
       <label><input id="open-in-browser" type="checkbox">在浏览器中打开管理页面</label>
       <p id="opening-help" class="muted" hidden></p>
       <button id="open-management" type="button">打开管理页面</button>
       <div id="browser-fallback" hidden><p>请手动打开本机管理地址。</p><code id="browser-address"></code></div>
-        <label id="remember-choice" hidden><input id="auth-remember" type="checkbox">记住此浏览器，最长 30 天</label>
-      <div id="password-panel">
-        <label for="auth-password">管理密码</label>
-        <input id="auth-password" type="password" autocomplete="current-password" maxlength="1024">
-        <button id="auth-login" type="button">登录</button>
-      </div>
-      <div id="setup-panel" hidden>
-        <div class="section-heading"><h2>设置管理密码</h2><button class="text-button" data-open-help type="button" aria-haspopup="dialog" aria-controls="help-dialog">如何获取初始化码</button></div>
-        <label for="auth-setup-code">一次性初始化或恢复码</label><input id="auth-setup-code" type="password" autocomplete="off" maxlength="43">
-        <label for="auth-setup-password">新管理密码</label><input id="auth-setup-password" type="password" autocomplete="new-password" maxlength="1024">
-        <label for="auth-password-confirm">再次输入新管理密码</label><input id="auth-password-confirm" type="password" autocomplete="new-password" maxlength="1024">
-        <button id="auth-setup" type="button">保存管理密码并登录</button>
-      </div>
       <section id="accounts-connection" hidden aria-label="账号管理授权">
         <h2>连接 Magpie 账号管理</h2>
         <p>连接将创建并安全保存专用管理密钥。权限包含供应商、账号和网关密钥管理，请确认后继续。</p>
         <p id="account-auth-status" role="status">正在读取账号授权状态。</p>
-        <label for="account-auth-password">重新输入管理密码</label><input id="account-auth-password" type="password" autocomplete="current-password" maxlength="1024">
         <label><input id="account-auth-confirm" type="checkbox"><span id="account-auth-consent">同意创建并安全保存上述专用管理密钥</span></label>
         <div class="actions">
           <button id="account-auth-connect" type="button" disabled>连接账号管理</button>
@@ -46,15 +33,14 @@
         </div>
       </section>
       <p id="auth-status" role="status" aria-live="polite"></p>
-      <div id="auth-recovery" hidden><button id="show-auth-recovery" type="button">使用本机恢复码重设密码</button></div>
-      <button id="auth-logout-all" type="button" hidden>退出全部页面</button>
+      <button id="auth-reconnect" type="button" hidden>重新连接</button>
+      <button id="auth-logout-all" type="button" hidden>断开全部页面</button>
       <div id="all-sessions-panel" hidden>
-        <label for="auth-revoke-password">重新输入管理密码</label><input id="auth-revoke-password" type="password" autocomplete="current-password" maxlength="1024">
-        <label><input id="auth-revoke-confirm" type="checkbox">确认退出全部页面，代理运行和账号关联保持原样</label>
-        <button id="auth-revoke-all" type="button">确认退出全部页面</button>
+        <label><input id="auth-revoke-confirm" type="checkbox">确认断开全部页面，代理运行和账号关联保持原样</label>
+        <button id="auth-revoke-all" type="button">确认断开全部页面</button>
       </div>
     </section>
-    <details id="legacy-pairing"><summary>使用一次性配对码</summary>
+    <details id="legacy-pairing" hidden><summary>使用一次性配对码</summary>
     <div id="pair-form" class="pairing" role="group" aria-label="配对">
       <label for="code">配对码</label>
       <input id="code" type="password" required autocomplete="off" spellcheck="false" maxlength="43">
@@ -192,20 +178,18 @@
     <dialog id="help-dialog" aria-labelledby="help-title">
       <div class="dialog-header"><h2 id="help-title">使用帮助</h2><button id="close-help" type="button" aria-label="关闭帮助" autofocus>关闭</button></div>
       <section>
-        <h3>首次设置</h3>
-        <p>在运行 Magpie 的电脑上，用 Bun 执行插件中的命令，取得一次性初始化码。将下列占位路径替换为实际位置。</p>
-        <pre><code>bun &lt;插件目录&gt;/pair.mjs --setup &lt;Magpie配置目录&gt;/magpie-proxy-subscription/page-service-3477.json</code></pre>
-        <p>使用自定义端口时替换文件名中的 3477。码在两分钟内有效，仅可使用一次。管理密码自行设置，不能为空，不要求最短长度或字符组合。后续直接使用密码登录。</p>
+        <h3>打开即可使用</h3>
+        <p>页面自动连接本机后台，无需管理密码或初始化码。订阅与运行操作按插件已开启的功能显示，打开页面不会自动抓取订阅或启动代理。</p>
+        <p>本机管理页信任能访问这台电脑上服务的用户和程序。请在可信电脑上使用。后台仍校验页面会话及请求来源，外部网页不能直接调用管理接口。</p>
       </section>
       <section>
-        <h3>打开方式与登录</h3>
-        <p>勾选“在浏览器中打开管理页面”使用本机浏览器，取消则在 Magpie 内使用。登录后保存选择，两种入口共享订阅、出口和账号关联。</p>
-        <p>两种入口分别管理登录状态。Magpie 内嵌页面重新打开后需要登录，浏览器可选择“记住此浏览器”，最长 30 天。远程 Magpie Web 仅保留内嵌入口。</p>
+        <h3>打开方式与连接</h3>
+        <p>勾选“在浏览器中打开管理页面”使用本机浏览器，取消则在 Magpie 内使用。两种入口共享订阅、出口和账号关联，分别维护页面连接。</p>
+        <p>重新打开页面会自动建立连接，远程 Magpie Web 仅保留内嵌入口。断开页面不会停止代理，也不会修改账号关联。</p>
       </section>
       <section>
-        <h3>忘记密码与高级配对</h3>
-        <p>忘记密码时，将首次设置命令中的 <code>--setup</code> 换成 <code>--reset-password</code>，再点击登录区的恢复按钮。恢复密码会退出全部页面，订阅、代理运行和账号关联保持原样。</p>
-        <p>高级配对可在“使用一次性配对码”中输入。码在两分钟内有效，仅可使用一次，会话有效期为 15 分钟，权限取决于签发选项。具体命令见插件 README。</p>
+        <h3>重新连接</h3>
+        <p>断开或连接失效后，点击“重新连接”即可重新打开当前页面，无需输入密码。上次操作结果未确认时，应先核对实际配置，避免重复提交。</p>
       </section>
       <section>
         <h3>账号管理与运行范围</h3>

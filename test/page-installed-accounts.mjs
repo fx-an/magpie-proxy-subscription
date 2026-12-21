@@ -19,14 +19,14 @@ import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 
 const [binary, mode, liveBaseUrl, liveKeyFile, liveTarget] = process.argv.slice(2);
 const live = mode === '--live';
-const passwordMode = ['--authorization', '--ci-authorization'].includes(mode);
-const realOpen = passwordMode && process.platform === 'darwin' && process.env.MPS_NATIVE_OPEN_CLICK === '1';
+const authorizationMode = ['--authorization', '--ci-authorization'].includes(mode);
+const realOpen = authorizationMode && process.platform === 'darwin' && process.env.MPS_NATIVE_OPEN_CLICK === '1';
 const ci = ['--ci', '--ci-authorization'].includes(mode) && process.env.CI === 'true';
 if (ci) assert.equal(typeof Bun, 'object', 'CI native acceptance requires the pinned Bun runtime');
 assert(process.platform === 'darwin' || ci, 'other native platforms require a disposable CI runner');
 assert(isAbsolute(binary ?? '') && (live && process.argv.length === 7 &&
   liveBaseUrl && isAbsolute(liveKeyFile ?? '') && liveTarget ||
-  process.argv.length === 3 || (ci || passwordMode && process.platform === 'darwin') && process.argv.length === 4),
+  process.argv.length === 3 || (ci || authorizationMode && process.platform === 'darwin') && process.argv.length === 4),
   'installed native binary required, with optional --live base URL, authorized private key file and complete target');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 mkdirSync(join(repo, 'runtime'), { recursive: true, mode: 0o700 });
@@ -87,10 +87,16 @@ if (!live) {
 }
 const spec = join(work, 'plugin');
 cpSync(join(repo, 'plugin'), spec, { recursive: true });
+if (!authorizationMode) {
+  const hostPath = join(spec, 'src/page-host.mjs');
+  const originalHost = readFileSync(hostPath, 'utf8');
+  assert(originalHost.includes('localAccess = true'));
+  writeFileSync(hostPath, originalHost.replace('localAccess = true', 'localAccess = false'));
+}
 const fixture = randomBytes(32).toString('hex');
 const driver = readFileSync(join(repo, 'test/native/accounts-driver.js'), 'utf8')
   .replace('__MPS_FIXTURE__', fixture).replace('__MPS_TARGET_JSON__', JSON.stringify(target))
-  .replace('__MPS_PASSWORD_MODE__', JSON.stringify(passwordMode))
+  .replace('__MPS_AUTHORIZATION_MODE__', JSON.stringify(authorizationMode))
   .replace('__MPS_NATIVE_OPEN__', JSON.stringify(realOpen));
 writeFileSync(join(spec, 'service/app.js'), readFileSync(join(spec, 'service/app.js'), 'utf8') + '\n' + driver);
 writeFileSync(join(spec, 'index.mjs'), `
@@ -129,9 +135,7 @@ http.Server.prototype.emit = function(event,...args) {
         (async()=>{
           original=await admin.observe(${JSON.stringify(target)});
           originalStored=comparable();
-          const pairing=await requestPagePairing(${JSON.stringify(join(config, 'magpie-proxy-subscription', `page-service-${port}.json`))},
-            ${passwordMode ? "{scope:'setup'}" : `{scope:'accounts',admin:{baseUrl:${JSON.stringify(baseUrl)},
-              adminKey:readPairingAdminKey(${JSON.stringify(keyFile)})}}`});
+          const pairing=${authorizationMode ? "{code:'local-page'}" : `await requestPagePairing(${JSON.stringify(join(config, 'magpie-proxy-subscription', `page-service-${port}.json`))}, {scope:'accounts',admin:{baseUrl:${JSON.stringify(baseUrl)},adminKey:readPairingAdminKey(${JSON.stringify(keyFile)})}})`};
           res.end(JSON.stringify(pairing));
         })().catch(async error=>{
           writeFileSync(${JSON.stringify(join(work, 'initialization-error.json'))},
@@ -232,7 +236,7 @@ const run = (program, args, extra = {}) => execFileSync(...invocation(program, a
 const bun = code => run(bunBinary, ['-e', code]);
 const pause = ms => new Promise(resolvePause => setTimeout(resolvePause, ms));
 let keyId, child, log;
-const proof = { mode: passwordMode ? 'installed-native-password-account-wizard' : live ? 'installed-native-explicit-live-account'
+const proof = { mode: authorizationMode ? 'installed-native-passwordless-account-wizard' : live ? 'installed-native-explicit-live-account'
   : 'installed-native-synthetic-account-real-profile-credential', work, passed: false, realOpeningRequested: realOpen };
 console.log(`Installed native accounts experiment ${work}`);
 try {
@@ -262,8 +266,8 @@ try {
   proof.checks = result.checks;
   if (!result.ok) proof.failedStage = result.stage;
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.equal(result.checks.length, passwordMode ? realOpen ? 8 : 7 : 5);
-  if (passwordMode) {
+  assert.equal(result.checks.length, authorizationMode ? realOpen ? 8 : 7 : 5);
+  if (authorizationMode) {
     const remaining = JSON.parse(readFileSync(join(config, 'caller-keys.json'), 'utf8'));
     assert.deepEqual(remaining.map(row => row.id), [keyId]);
     proof.dedicatedKeyRevoked = true;
@@ -331,7 +335,7 @@ try {
     proof.testCredentialDeleted = true;
   }
   const authorizationRef = join(config, 'magpie-proxy-subscription/authorization/key.ref');
-  if (passwordMode && existsSync(authorizationRef) && proof.dedicatedKeyRevoked) {
+  if (authorizationMode && existsSync(authorizationRef) && proof.dedicatedKeyRevoked) {
     const name = readFileSync(authorizationRef, 'utf8');
     assert.match(name, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     bun(`import assert from 'node:assert/strict';

@@ -142,7 +142,7 @@ test('logout revokes only this page while global logout rechecks password and cl
 test('private host setup issuance integrates with the unchanged handoff format', timeout, async t => {
   const root = temporaryPrivateDirectory(tmpdir(), 'mps-auth-host-'), keys = new Map();
   const provider = { async read(id) { return keys.has(id) ? Buffer.from(keys.get(id)) : null; }, async create(id, value) { keys.set(id, Buffer.from(value)); } };
-  const host = await startMagpiePageHost({ configDirectory: root, port: 0, authorizationProvider: provider });
+  const host = await startMagpiePageHost({ localAccess: false, configDirectory: root, port: 0, authorizationProvider: provider });
   t.after(async () => { await host.close(); rmSync(root, { recursive: true, force: true }); });
   const issued = await requestPagePairing(host.handoffPath, { scope: 'setup' });
   assert.equal(issued.scope, 'setup');
@@ -191,7 +191,7 @@ test('disconnect-only profile access remains service-owned and closes exactly on
   const root = temporaryPrivateDirectory(tmpdir(), 'mps-auth-owner-'), keys = new Map();
   const provider = { async read(id) { return keys.has(id) ? Buffer.from(keys.get(id)) : null; }, async create(id, value) { keys.set(id, Buffer.from(value)); } };
   let opens = 0, closes = 0;
-  const host = await startMagpiePageHost({ configDirectory: root, port: 0, authorizationProvider: provider,
+  const host = await startMagpiePageHost({ localAccess: false, configDirectory: root, port: 0, authorizationProvider: provider,
     profileManager: { async open() { opens++; return { view() {}, hasBindings() { return false; }, close() { closes++; } }; } },
     accountConnector: { async prepare() { return { name: 'synthetic' }; }, async connect(intent) { return intent; }, async verify() {}, async remove() {} } });
   t.after(async () => { await host.close(); rmSync(root, { recursive: true, force: true }); });

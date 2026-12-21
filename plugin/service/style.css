@@ -27,7 +27,7 @@ input, select, textarea { background: var(--page); min-width: 0; }
 button { cursor: pointer; background: var(--control); }
 button:hover:enabled { border-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#auth-login, #auth-setup, #open-management { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#auth-reconnect, #open-management { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 [hidden] { display: none !important; }
 
 .editor { display: grid; gap: .6rem; margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; }
@@ -37,9 +37,7 @@ button:disabled { cursor: default; opacity: .55; }
 input[type="checkbox"] { width: auto; }
 
 #authorization-panel { display: grid; gap: .8rem; margin: 1rem 0; padding: 1.2rem; border: 1px solid var(--line); border-radius: .6rem; }
-#password-panel, #setup-panel, #all-sessions-panel { display: grid; gap: .65rem; }
-#setup-panel, #all-sessions-panel { border-top: 1px solid var(--line); padding-top: 1rem; }
-#authorization-panel input[type="password"] { min-width: 0; width: 100%; box-sizing: border-box; }
+#all-sessions-panel { display: grid; gap: .65rem; border-top: 1px solid var(--line); padding-top: 1rem; }
 #auth-status:empty, #status:empty { display: none; }
 details { margin: 1rem 0; }
 summary { cursor: pointer; color: var(--muted); }

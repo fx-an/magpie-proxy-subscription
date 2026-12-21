@@ -7,7 +7,7 @@
     const options = await magpie.options.get();
     if (options?.experimentalPageService !== true) {
       if (status) status.textContent = '功能尚未启用';
-      message.textContent = '插件已安装，管理页面尚未开启。请在 Magpie 的本插件选项中启用 experimentalPageService。启用后通过管理密码或高级配对登录，订阅、运行和账号功能按各自开关开放。';
+      message.textContent = '插件已安装，管理页面尚未开启。请在 Magpie 的本插件选项中启用 experimentalPageService。启用后打开管理页面即可使用，订阅、运行和账号功能按各自开关开放。';
       return;
     }
     const here = new URL(location.href);

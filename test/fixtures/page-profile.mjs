@@ -37,7 +37,7 @@ export async function startProfileFixture({ configDirectory = process.cwd(), por
     },
   });
   const manager = createMagpieProfileManager({ configDirectory, provider });
-  return startMagpiePageHost({ configDirectory, port, profileManager: {
+  return startMagpiePageHost({ localAccess: false, configDirectory, port, profileManager: {
     async open() {
       const store = await manager.open();
       try {

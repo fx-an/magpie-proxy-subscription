@@ -1,17 +1,19 @@
-// Shared login UI. Embedded credentials stay in this document's memory.
+// Passwordless local page access. Embedded credentials stay in document memory.
 // Browser renewal credentials are HttpOnly cookies and never enter this script.
 (() => {
   const get = id => document.getElementById(id);
   const browser = document.body.dataset.transport === 'browser';
   const listeners = new Set();
-  let session, renewal, accessToken, accessExpires = 0, renewing, initialized = false, authGeneration = 0;
+  let session, renewal, accessToken, accessExpires = 0, renewing, localMode = false, authGeneration = 0;
   let shown = true;
   let dirtyPreference = false, bridgeReady = false, bridgeRemote = true, bridgeId = 90000;
   const pendingBridge = new Map();
+  const ticketNode = document.querySelector('meta[name="mps-page-ticket"]');
+  let pageTicket = ticketNode?.content;
+  ticketNode?.remove();
   let accountState, accountBusy = false;
-  const errorMessage = error => error.status === 429 ? '尝试过于频繁，请稍后重试。'
-    : error.code === 'password_requirements' ? '请输入有效的非空管理密码。'
-    : error.status === 401 ? '密码或初始化码无效，请核对后重试。'
+  const errorMessage = error => error.status === 429 ? '操作过于频繁，请稍后重试。'
+    : error.status === 401 ? '页面连接已失效，请重新连接。'
     : '连接未完成，请确认后台可用后重试。';
   const report = text => { get('auth-status').textContent = text; };
   const emit = () => { for (const listener of listeners) listener(session); };
@@ -48,18 +50,11 @@
     return { ...supplied, headers, credentials: browser ? 'same-origin' : 'omit' };
   }
   async function authenticated(path, supplied = {}) { return raw(path, await options(path, supplied)); }
-  function showLogin() {
-    get('remember-choice').hidden = !browser || Boolean(session);
-    get('password-panel').hidden = !initialized || Boolean(session);
-    get('setup-panel').hidden = initialized || Boolean(session);
-    get('auth-password').value = '';
-    get('auth-setup-code').value = '';
-    get('auth-setup-password').value = '';
-    get('auth-password-confirm').value = '';
-    get('legacy-pairing').hidden = Boolean(session) || browser;
-    get('auth-recovery').hidden = Boolean(session) || !initialized;
+  function renderConnection() {
+    get('auth-reconnect').hidden = Boolean(session);
+    get('legacy-pairing').hidden = Boolean(session) || browser || localMode;
     get('auth-logout-all').hidden = !session;
-    if (!session) { get('accounts-connection').hidden = true; accountState = undefined; get('account-auth-password').value = ''; get('account-auth-confirm').checked = false; }
+    if (!session) { get('accounts-connection').hidden = true; accountState = undefined; get('account-auth-confirm').checked = false; }
   }
   function validate(result) {
     if (!result || !/^[A-Za-z0-9_-]{43}$/.test(result.id ?? '') || !Array.isArray(result.capabilities) ||
@@ -80,49 +75,22 @@
     session = result; accessToken = result.token; accessExpires = result.accessExpires ?? 0;
     renewal = result.renewal;
     if (!dirtyPreference) get('open-in-browser').checked = result.openInBrowser;
-    showLogin();
-    report(browser ? '已在此浏览器登录。' : '已在 Magpie 内登录，当前页面会自动续期。');
+    renderConnection();
+    report('');
     emit();
     if (dirtyPreference) {
-      try { await savePreference(); } catch { report('已登录，打开方式尚未保存，请稍后重新选择。'); }
+      try { await savePreference(); } catch { report('已连接，打开方式尚未保存，请稍后重新选择。'); }
     }
     await refreshAccounts();
-  }
-  async function login() {
-    const attempt = ++authGeneration;
-    const value = get('auth-password').value;
-    get('auth-password').value = '';
-    get('auth-login').disabled = true;
-    try {
-      const result = await raw('api/auth/login', json({ password: value, remember: browser && get('auth-remember').checked }));
-      if (attempt === authGeneration) await accept(result);
-    } catch (error) { report(errorMessage(error)); }
-    finally { get('auth-login').disabled = false; }
-  }
-  async function setup() {
-    const attempt = ++authGeneration;
-    const code = get('auth-setup-code').value, value = get('auth-setup-password').value;
-    const confirmation = get('auth-password-confirm').value;
-    get('auth-setup-code').value = get('auth-setup-password').value = get('auth-password-confirm').value = '';
-    if (value !== confirmation) { report('两次输入的管理密码不一致。'); return; }
-    get('auth-setup').disabled = true;
-    try {
-      await raw('api/auth/setup', json({ code, password: value }));
-      if (attempt !== authGeneration) return;
-      initialized = true; showLogin();
-      const result = await raw('api/auth/login', json({ password: value, remember: browser && get('auth-remember').checked }));
-      if (attempt === authGeneration) await accept(result);
-    } catch (error) { report(errorMessage(error)); }
-    finally { get('auth-setup').disabled = false; }
   }
   function forget() {
     authGeneration++;
     session = undefined; renewal = accessToken = undefined; accessExpires = 0;
-    showLogin(); emit();
+    renderConnection(); emit();
   }
   async function logout() {
-    try { await authenticated('api/session', { method: 'DELETE' }); forget(); report('已退出当前页面，代理运行和账号关联保持原样。'); }
-    catch { forget(); report('退出结果尚未确认，恢复连接后请再次退出。'); }
+    try { await authenticated('api/session', { method: 'DELETE' }); forget(); report('已断开当前页面，代理运行和账号关联保持原样。'); }
+    catch { forget(); report('断开结果尚未确认，恢复连接后请再次核对。'); }
   }
   function bridge(method, params) {
     return new Promise((resolve, reject) => {
@@ -151,8 +119,7 @@
   });
   get('open-management').addEventListener('click', () => {
     if (!get('open-in-browser').checked) {
-      get(initialized ? 'auth-password' : 'auth-setup-code').focus();
-      report(initialized ? '请在下方登录。' : '请先设置管理密码。'); return;
+      report(session ? '已在 Magpie 内连接，可直接管理订阅。' : '请点击重新连接。'); return;
     }
     if (!bridgeReady || bridgeRemote) { report('当前宿主不支持此打开方式，请继续在 Magpie 内使用。'); return; }
     const here = new URL(location.href);
@@ -198,12 +165,11 @@
   }
   async function accountRequest(action) {
     if (!session || accountBusy || !accountState) return;
-    const value = get('account-auth-password').value; get('account-auth-password').value = '';
     if (!get('account-auth-confirm').checked) { report('请先阅读并勾选账号管理授权确认。'); return; }
     const owner = session.id; accountBusy = true; renderAccounts();
     get('account-auth-confirm').checked = false;
     try {
-      await authenticated(`api/auth/accounts/${action}`, json({ password: value, confirm: true }));
+      await authenticated(`api/auth/accounts/${action}`, json({ confirm: true }));
       if (session?.id !== owner) return;
       const updated = await authenticated('api/auth/session');
       await accept({ ...session, ...updated, ...(browser ? {} : { token: accessToken, renewal, accessExpires }) });
@@ -222,18 +188,14 @@
     try { await globalThis.mpsAuthorization.recover(); } catch { /* Keep the last view and report availability below. */ }
     await refreshAccounts();
   });
-  get('auth-login').addEventListener('click', login);
-  get('auth-password').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); login(); } });
-  get('auth-setup').addEventListener('click', setup);
-  get('show-auth-recovery').addEventListener('click', () => { get('setup-panel').hidden = false; });
+  get('auth-reconnect').addEventListener('click', () => location.reload());
   get('auth-logout-all').addEventListener('click', () => { get('all-sessions-panel').hidden = false; });
   get('auth-revoke-all').addEventListener('click', async () => {
-    const value = get('auth-revoke-password').value; get('auth-revoke-password').value = '';
-    if (!get('auth-revoke-confirm').checked) { report('请先确认退出全部页面。'); return; }
+    if (!get('auth-revoke-confirm').checked) { report('请先确认断开全部页面。'); return; }
     try {
-      await authenticated('api/auth/logout-all', json({ password: value, confirm: true }));
+      await authenticated('api/auth/logout-all', json({ confirm: true }));
       get('all-sessions-panel').hidden = true; get('auth-revoke-confirm').checked = false;
-      forget(); report('已退出全部页面，代理运行和账号关联保持原样。');
+      forget(); report('已断开全部页面，代理运行和账号关联保持原样。');
     } catch (error) { report(errorMessage(error)); }
   });
   globalThis.mpsAuthorization = Object.freeze({
@@ -241,7 +203,7 @@
     get browser() { return browser; },
     get visible() { return shown && !document.hidden; },
     options, logout,
-    expire() { forget(); report('登录已失效，请重新输入管理密码。'); },
+    expire() { forget(); report('页面连接已失效，请重新连接。'); },
     async recover() {
       if (!session) return false;
       try {
@@ -258,7 +220,7 @@
         if (changed) emit();
         return true;
       } catch (error) {
-        if (error.status === 401) { forget(); report('登录已失效，请重新输入管理密码。'); return false; }
+        if (error.status === 401) { forget(); report('页面连接已失效，请重新连接。'); return false; }
         throw error;
       }
     },
@@ -269,29 +231,46 @@
     try {
       const state = await raw('api/auth/status');
       if (attempt !== authGeneration) return;
-      if (!state.enabled) { get('authorization-panel').hidden = true; get('legacy-pairing').hidden = false; return; }
-      initialized = state.initialized;
+      if (!state.enabled || !state.passwordless) {
+        get('authorization-panel').hidden = true;
+        get('legacy-pairing').hidden = browser;
+        return;
+      }
+      localMode = true;
       get('authorization-panel').hidden = false;
       get('open-in-browser').checked = state.openInBrowser;
       if (browser && location.hash === '#prefer-browser') {
         get('open-in-browser').checked = true; dirtyPreference = true;
         history.replaceState(null, '', location.pathname);
       }
-      get('remember-choice').hidden = !browser;
       get('open-management').hidden = browser;
-      showLogin();
-      if (browser) {
-        try { const restored = await raw('api/auth/session'); if (attempt === authGeneration) await accept(restored); } catch (error) { if (error.status !== 401) report(errorMessage(error)); }
-      } else if (parent !== globalThis) {
-        try {
-          const hello = await bridge('hello'); bridgeReady = true; bridgeRemote = Boolean(hello?.service);
+      renderConnection();
+      if (!browser && parent !== globalThis) {
+        bridge('hello').then(hello => {
+          bridgeReady = true; bridgeRemote = Boolean(hello?.service);
           if (bridgeRemote) {
             get('open-in-browser').disabled = true;
             get('opening-help').hidden = false;
             get('opening-help').textContent = '远程 Magpie Web 仅支持内嵌管理。';
           }
-        } catch { report('已打开管理页面，当前宿主暂未提供浏览器打开能力。'); }
+        }, () => { /* The connection remains usable without browser-opening support. */ });
       }
-    } catch { report('无法读取登录状态，请确认后台可用后重新打开。'); }
+      if (browser) {
+        try {
+          const restored = await raw('api/auth/session');
+          if (attempt === authGeneration) await accept(restored);
+          return;
+        } catch (error) { if (error.status !== 401) throw error; }
+      }
+      if (!/^[A-Za-z0-9_-]{43}$/.test(pageTicket ?? '')) throw new Error('PAGE_TICKET_UNAVAILABLE');
+      const ticket = pageTicket; pageTicket = undefined;
+      const result = await raw('api/auth/open', json({ ticket }));
+      if (attempt === authGeneration) await accept(result);
+    } catch (error) {
+      get('authorization-panel').hidden = false;
+      get('open-management').hidden = browser;
+      get('auth-reconnect').hidden = false;
+      report(errorMessage(error));
+    }
   })();
 })();

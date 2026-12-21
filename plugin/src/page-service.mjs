@@ -44,9 +44,9 @@ async function bodyJSON(req, { pairing = true, limit = 256 } = {}) {
 }
 
 // A loopback address and Origin:null are transport checks only. State requires
-// a short-lived session obtained with an out-of-band, single-use pairing code.
+// a session obtained by the product document or the legacy pairing transport.
 // A backend-injected manager owns a dedicated profile handle. Writes require
-// a separate manage-scoped pairing and the fixed operation dispatcher.
+// the corresponding session capability and the fixed operation dispatcher.
 // Public plugin options cannot choose the manager, key provider or directory.
 export async function startPageService({ port = 0, now = Date.now, profileManager, backendFactory, bindingFactory, authorization } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535 || typeof now !== 'function' ||
@@ -100,7 +100,8 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
       clearTimeout(value.timer);
       pending.delete(key);
     }
-    for (const [key, value] of sessions) if (value.expires <= time) revoke(key);
+    for (const [key, value] of sessions)
+      if (value.expires <= time || value.authId && authorization?.sessionActive && !authorization.sessionActive(value.authId)) revoke(key);
     for (const [key, value] of operations)
       if (value.expires <= time && value.outcome !== 'pending') operations.delete(key);
   };
@@ -140,7 +141,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           `connect-src 'self' http://${host}; base-uri 'none'; form-action 'none'; ` +
           (browser ? `frame-ancestors 'none'` : `sandbox allow-scripts; frame-ancestors 'self' wails://localhost http://wails.localhost`));
       }
-      if (path.startsWith('/api/auth/') && !['/api/auth/status', '/api/auth/setup', '/api/auth/login', '/api/auth/renew', '/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all', '/api/auth/accounts', '/api/auth/accounts/connect', '/api/auth/accounts/reconcile', '/api/auth/accounts/clear-pending', '/api/auth/accounts/disconnect'].includes(path)) throw fail(404, 'not_found');
+      if (path.startsWith('/api/auth/') && !['/api/auth/status', '/api/auth/setup', '/api/auth/login', '/api/auth/open', '/api/auth/renew', '/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all', '/api/auth/accounts', '/api/auth/accounts/connect', '/api/auth/accounts/reconcile', '/api/auth/accounts/clear-pending', '/api/auth/accounts/disconnect'].includes(path)) throw fail(404, 'not_found');
       if (path.startsWith('/api/auth/') && !browser && req.method === 'OPTIONS') {
         const get = ['/api/auth/status', '/api/auth/session', '/api/auth/accounts'].includes(path);
         const requested = req.headers['access-control-request-headers']?.split(',').map(value => value.trim().toLowerCase()).sort().join(',');
@@ -154,12 +155,14 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         res.setHeader('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers');
         return send(204);
       }
-      if (!browser && req.headers.origin === 'null') {
+      // Documents carry short-lived navigation credentials. Opaque-origin
+      // scripts may call the API, but cannot read document or asset responses.
+      if (!browser && req.headers.origin === 'null' && !files.has(path)) {
         res.setHeader('Access-Control-Allow-Origin', 'null');
         res.setHeader('Vary', 'Origin');
       }
       if (path.startsWith('/api/auth/')) {
-        if (await authHTTP.publicRoute(req, res, path, browser)) return;
+        if (await authHTTP.publicRoute(req, res, path, browser)) { prune(); return; }
       }
       const operationPath = ['/api/operations', '/api/operations/status'].includes(path);
       if (!files.has(path) && !['/internal/pairing', '/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path) &&
@@ -185,8 +188,15 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         if (!['GET', 'HEAD'].includes(req.method)) throw fail(405, 'method_not_allowed');
         if (hasBody) throw fail(400, 'body_forbidden');
         const asset = assets.get(path);
-        const data = browser && path === '/'
-          ? Buffer.from(asset.data.toString('utf8').replace('<body>', '<body data-transport="browser">')) : asset.data;
+        let data = asset.data;
+        if (path === '/') {
+          let html = data.toString('utf8');
+          if (browser) html = html.replace('<body>', '<body data-transport="browser">');
+          const ticket = authorization?.passwordless && req.method === 'GET'
+            ? authorization.issuePage(browser ? 'browser' : 'embedded').code : '';
+          html = html.replace('__MPS_PAGE_TICKET__', ticket);
+          data = Buffer.from(html);
+        }
         res.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': data.length });
         res.end(req.method === 'HEAD' ? undefined : data);
         return;

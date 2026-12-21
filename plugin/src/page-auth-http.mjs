@@ -41,14 +41,23 @@ export function createPageAuthorizationHTTP({ authorization, getHost, readJSON, 
         if (req.method !== 'GET') throw fail('method_not_allowed', 405);
         if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)) throw fail('body_forbidden');
         send(res, 200, { enabled: Boolean(authorization), initialized: authorization?.status().initialized ?? false,
+          ...(authorization?.passwordless ? { passwordless: true } : {}),
           openInBrowser: authorization?.presentation().openInBrowser ?? false });
         return true;
       }
-      if (!['/api/auth/setup', '/api/auth/login', '/api/auth/renew'].includes(path)) return false;
+      if (!['/api/auth/setup', '/api/auth/login', '/api/auth/open', '/api/auth/renew'].includes(path)) return false;
       if (!authorization) throw fail('authorization_unavailable', 503);
       if (req.method !== 'POST') throw fail('method_not_allowed', 405);
       const body = await readJSON(req, { pairing: false, limit: 4096 });
-      if (path === '/api/auth/setup') {
+      if (path === '/api/auth/open') {
+        if (!exact(body, ['ticket'])) throw fail('invalid_page_ticket', 401);
+        const result = await authorization.openPage(body.ticket, browser ? 'browser' : 'embedded');
+        if (browser) {
+          setCookie(res, result.renewal, false, result.expires);
+          const { renewal, ...data } = result;
+          send(res, 200, data);
+        } else send(res, 200, result);
+      } else if (path === '/api/auth/setup') {
         if (!exact(body, ['code', 'password'])) throw fail('invalid_setup');
         const result = await authorization.initialize(body.code, body.password);
         onRevoke();
@@ -84,14 +93,14 @@ export function createPageAuthorizationHTTP({ authorization, getHost, readJSON, 
           if (!exact(body, ['openInBrowser'])) throw fail('invalid_preferences');
           send(res, 200, await authorization.preferences(current.id, body.openInBrowser));
         } else if (path.startsWith('/api/auth/accounts/')) {
-          if (!exact(body, ['password', 'confirm']) || body.confirm !== true) throw fail('confirmation_required');
+          if (!exact(body, authorization.passwordless ? ['confirm'] : ['password', 'confirm']) || body.confirm !== true) throw fail('confirmation_required');
           const method = { '/api/auth/accounts/connect': 'connectAccounts', '/api/auth/accounts/reconcile': 'reconcileAccounts',
             '/api/auth/accounts/clear-pending': 'clearPendingAccounts', '/api/auth/accounts/disconnect': 'disconnectAccounts' }[path];
           const result = await authorization[method](current.id, body.password);
           await onAccountsChanged();
           send(res, 200, result);
         } else {
-          if (!exact(body, ['password', 'confirm']) || body.confirm !== true) throw fail('confirmation_required');
+          if (!exact(body, authorization.passwordless ? ['confirm'] : ['password', 'confirm']) || body.confirm !== true) throw fail('confirmation_required');
           const result = await authorization.logoutAll(current.id, body.password);
           if (browser) clearCookie(res);
           onRevoke();

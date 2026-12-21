@@ -15,9 +15,12 @@ function granted(values) {
     throw fail('invalid_capabilities');
   return [...new Set(['profile.read', ...values])].sort();
 }
-export function createPageAuthorization({ root, provider, now = Date.now, password = Bun.password, browserDefault = false, accountConnector, canDisconnectAccounts = async () => false } = {}) {
+export function createPageAuthorization({ root, provider, now = Date.now, password = Bun.password, browserDefault = false, accountConnector, canDisconnectAccounts = async () => false,
+  localAccess = false, localCapabilities = ['profile.manage', 'runtime.operate'] } = {}) {
   let opening, store, closed = false, activePassword = false, attempts = [], setup;
   const access = new Map();
+  const pageTickets = new Map();
+  const baseCapabilities = localAccess ? granted(localCapabilities) : undefined;
   const jobs = new Set();
   async function open(create = false) {
     if (closed) throw fail('authorization_closed', 503);
@@ -62,6 +65,10 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
   }
   function newSession(record, transport, remember) {
     record.sessions = record.sessions.filter(value => value.expires > now() && value.epoch === record.epoch);
+    if (localAccess && record.sessions.length >= 64) {
+      const removed = record.sessions.shift();
+      for (const [key, value] of access) if (value.id === removed.id) access.delete(key);
+    }
     if (record.sessions.length >= 64) throw fail('session_limit', 429);
     const renewal = secret(), csrf = secret();
     const session = { id: secret(), digest: store.digest(renewal), transport, csrf,
@@ -78,7 +85,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
   async function verifiedOwner(id, value) {
     const db = await open(), record = db.read();
     activeSession(record, id);
-    await checkPassword(value, record);
+    if (!localAccess || !record.localAccess) await checkPassword(value, record);
     if (db.read().epoch !== record.epoch) throw fail('unauthorized', 401);
     return { db, record };
   }
@@ -97,9 +104,44 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
     });
   }
   return Object.freeze({
-    status() { return { initialized: Boolean(store?.read().password) || authorizationExists(root) }; },
+    get passwordless() { return localAccess; },
+    sessionActive(id) {
+      if (closed || !store) return false;
+      const record = store.read();
+      return record.sessions.some(session => session.id === id && session.epoch === record.epoch && session.expires > now());
+    },
+    status() { return { initialized: Boolean(store?.read().password) || authorizationExists(root),
+      ...(localAccess ? { passwordless: true } : {}) }; },
+    issuePage(transport) {
+      if (closed) throw fail('authorization_closed', 503);
+      if (!localAccess || !['embedded', 'browser'].includes(transport)) throw fail('page_access_unavailable', 403);
+      for (const [key, ticket] of pageTickets) if (ticket.expires <= now()) pageTickets.delete(key);
+      if (pageTickets.size >= 128) throw fail('page_open_rate_limit', 429);
+      const code = secret(), expires = now() + 60000;
+      pageTickets.set(code, { transport, expires });
+      return { code, expires };
+    },
+    openPage(code, transport) { return tracked(async () => {
+      const ticket = validAuthorizationSecret(code) ? pageTickets.get(code) : undefined;
+      if (!localAccess || !ticket || ticket.transport !== transport || ticket.expires <= now())
+        throw fail('invalid_page_ticket', 401);
+      pageTickets.delete(code);
+      const db = await open(true);
+      return db.mutate(record => {
+        if (!record.localAccess) {
+          record.password = null; record.localAccess = true;
+          record.epoch++; record.sessions = []; access.clear();
+        }
+        record.capabilities = granted([...baseCapabilities,
+          ...(record.admin && accountConnector ? ['accounts.bind'] : [])]);
+        const { session, renewal } = newSession(record, transport, false);
+        return transport === 'embedded' ? { ...issueAccess(record, session), renewal }
+          : { ...identity(record, session), renewal, csrf: session.csrf, remember: false };
+      });
+    }); },
     issueSetup(values = ['profile.manage', 'runtime.operate'], reset = false) {
       if (closed) throw fail('authorization_closed', 503);
+      if (localAccess) throw fail('password_removed', 410);
       // No keychain or business profile access until a valid setup token is consumed.
       if (authorizationExists(root) && !reset) throw fail('already_initialized', 409);
       if (reset && !authorizationExists(root)) throw fail('not_initialized', 409);
@@ -107,6 +149,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       return { ...setup, capabilities: [...setup.capabilities] };
     },
     initialize(code, value) { return tracked(async () => {
+      if (localAccess) throw fail('password_removed', 410);
       if (!setup || setup.expires <= now() || !equal(code, setup.code)) throw fail('invalid_setup', 401);
       if (!passwordValid(value)) throw fail('password_requirements');
       const ticket = setup; setup = undefined;
@@ -121,6 +164,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       });
     }); },
     login(value, transport, remember = false) { return tracked(async () => {
+      if (localAccess) throw fail('password_removed', 410);
       if (!['embedded', 'browser'].includes(transport) || typeof remember !== 'boolean' || transport === 'embedded' && remember)
         throw fail('invalid_login');
       const db = await open(), before = db.read();
@@ -268,7 +312,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
     logoutAll(id, value) { return tracked(async () => {
       const db = await open(), before = db.read();
       if (!before.sessions.some(session => session.id === id && session.expires > now() && session.epoch === before.epoch)) throw fail('unauthorized', 401);
-      await checkPassword(value, before);
+      if (!localAccess || !before.localAccess) await checkPassword(value, before);
       db.mutate(record => {
         if (record.epoch !== before.epoch) throw fail('unauthorized', 401);
         record.epoch++; record.sessions = [];
@@ -278,7 +322,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
     }); },
     async close() {
       if (!closed) {
-        closed = true; setup = undefined; access.clear();
+        closed = true; setup = undefined; access.clear(); pageTickets.clear();
         await Promise.allSettled([...jobs]);
         if (opening) { try { await opening; } catch { /* No successful store. */ } }
         store?.close();

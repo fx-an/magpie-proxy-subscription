@@ -177,7 +177,7 @@
         showProfile(data);
       }
       clearTimeout(reconnectTimer); reconnectTimer = undefined; reconnectDelay = 1000;
-      status.textContent = scope === 'unified' ? '已登录。' : scope === 'operate'
+      status.textContent = scope === 'unified' ? '已连接本机管理服务。' : scope === 'operate'
         ? '配对成功，已获得配置与运行管理权限。' : scope === 'manage'
         ? '配对成功，已获得订阅和停用出口配置管理权限。'
         : scope === 'accounts' ? '配对成功，当前仅有 Codex 账号代理管理权限。'
@@ -201,7 +201,7 @@
           else if (token === current) reconnectTimer = setTimeout(() => readState(), 30000);
         }, reconnectDelay);
         reconnectDelay = Math.min(30000, reconnectDelay * 2);
-      } else reset(error.status === 401 ? '连接已失效，请重新登录或配对。' : '读取失败，请恢复连接后重试。');
+      } else reset(error.status === 401 ? '连接已失效，请重新连接。' : '读取失败，请恢复连接后重试。');
     }
   }
   async function connect() {
@@ -445,7 +445,7 @@
           element('operation-review').hidden = false;
           element('operation-status').textContent = '原会话的回执不可由新登录领取，请核对当前配置与账号未决记录后再继续。';
         }
-      } else element('operation-status').textContent = '查询失败。请恢复登录后再次查询，不能据此判断操作失败。';
+      } else element('operation-status').textContent = '查询失败。请重新连接后再次查询，不能据此判断操作失败。';
     } finally { writing = false; updateControls(); }
   });
   element('operation-dismiss').addEventListener('click', () => {
@@ -470,7 +470,7 @@
     } catch { /* The local credential has already been discarded. */ }
   });
   authorization?.onChange(session => {
-    if (!session) { reset('已退出当前页面。'); return; }
+    if (!session) { reset('已断开当前页面。'); return; }
     generation++;
     token = session.id; scope = 'unified'; capabilities = session.capabilities;
     form.hidden = true;

@@ -234,6 +234,7 @@ try {
       ...(scope === 'accounts' ? { admin: { baseUrl: `http://127.0.0.1:${gatewayPort}`,
         adminKey: readPairingAdminKey(accountAdminFile) } } : {}),
     });
+    await target.locator('#legacy-pairing').evaluate(details => { details.open = true; });
     await target.locator('#code').fill(pairing.code);
     await target.locator('#connect').evaluate(button => {
       window.__pairingTestClicks = [];

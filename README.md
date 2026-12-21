@@ -13,7 +13,9 @@ A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy
 - 用户指定的真实 Codex Team 账号通过后台及已安装原生页面的完整绑定、读回、恢复及引用解除，原值与完整公开范围均已恢复，测试密钥与系统凭据已清理。
 - 明确选择的候选版完整本机回归为 331/331，覆盖 28 个文件，其中产品测试 308 项。候选提交 `71f5bf3` 的六平台 CI 全部通过，包含实际内核传输、真实系统凭据、官方原生账号页面及离线包安装、升级和移除。
 
-所有能力默认关闭。页面使用独立的只读、管理、运行或账号配对，账号管理另需用户提供原版 `admin local` 专用管理密钥。密钥经本机私有文件交给后台，不进入页面或插件 options，权限范围与限制见[账号页面说明](docs/page-accounts.md)。
+当前源码正在接入[管理密码与双入口](docs/page-authorization.md)，独立浏览器可记住登录，原配对作为高级模式保留。该更新尚未包含在旧候选归档，也没有完成新连接方式的全部平台验收。
+
+所有能力默认关闭。旧候选归档页面使用独立的只读、管理、运行或账号配对，账号管理另需用户提供原版 `admin local` 专用管理密钥。密钥经本机私有文件交给后台，不进入页面或插件 options，权限范围与限制见[账号页面说明](docs/page-accounts.md)。
 
 本地候选归档可复现，不包含 Mihomo 内核。本地路径的安装、同 schema 原路径升级和移除已有官方 CLI 隔离验证，使用方法见[安装与移除](docs/install-upgrade-remove.md)。候选归档标为 `release-candidate`，包内包含独立使用说明。支持范围和限制见[首版候选说明](docs/release-notes-0.1.0.md)。
 

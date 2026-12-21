@@ -4,14 +4,16 @@ import { join } from 'node:path';
 import { assertPrivateDirectory, assertPrivateFile } from './filesystem.mjs';
 import { magpieProfileRoot } from './magpie-profile.mjs';
 import { startPageService } from './page-service.mjs';
+import { createPageAuthorization } from './page-authorization.mjs';
 
 // The private handoff is for the local pairing CLI. No page, URL or Magpie
 // options value contains the issuer credential.
-export async function startMagpiePageHost({ port = 3477, configDirectory = process.cwd(), profileManager, backendFactory, bindingFactory } = {}) {
-  const service = await startPageService({ port, profileManager, backendFactory, bindingFactory });
+export async function startMagpiePageHost({ port = 3477, configDirectory = process.cwd(), profileManager, backendFactory, bindingFactory, authorizationProvider } = {}) {
+  const root = magpieProfileRoot(configDirectory);
+  const authorization = createPageAuthorization({ root, provider: authorizationProvider });
+  const service = await startPageService({ port, profileManager, backendFactory, bindingFactory, authorization });
   let path, identity;
   try {
-    const root = magpieProfileRoot(configDirectory);
     assertPrivateDirectory(root);
     path = join(root, `page-service-${new URL(service.url).port}.json`);
     // The port is already owned. A handoff left by a previous host may be

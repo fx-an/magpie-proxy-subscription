@@ -244,7 +244,8 @@ test('CLI refuses unsafe handoffs before sending their contents to any endpoint'
 test('page app keeps credentials in memory and uses no options or browser storage', () => {
   const js = readFileSync(new URL('../plugin/service/app.js', import.meta.url), 'utf8');
   assert.doesNotMatch(js, /localStorage|sessionStorage|document\.cookie|options\.set|innerHTML/);
-  assert.match(js, /credentials: 'omit'/);
+  assert.match(js, /credentials: secured\.credentials \?\? 'omit'/);
+  assert.match(js, /authorization\.options/);
   assert.match(js, /redirect: 'error'/);
 });
 

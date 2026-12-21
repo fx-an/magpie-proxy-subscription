@@ -57,7 +57,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
     for (const [key, value] of access) if (value.expires <= now()) access.delete(key);
     if (access.size >= 256) throw fail('session_limit', 429);
     const token = secret(), expires = Math.min(now() + AUTH_ACCESS_TTL, session.expires);
-    access.set(store.digest(token), { id: session.id, expires });
+    access.set(token, { id: session.id, expires });
     return { token, accessExpires: expires, ...identity(record, session) };
   }
   function newSession(record, transport, remember) {
@@ -85,12 +85,12 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       if (!passwordValid(value)) throw fail('password_requirements');
       const ticket = setup; setup = undefined;
       const hash = await password.hash(value, { algorithm: 'argon2id', memoryCost: 65536, timeCost: 3 });
-      const db = await open(!ticket.reset);
+      const db = await open(true);
       return db.mutate(record => {
         if (record.password !== null && !ticket.reset) throw fail('already_initialized', 409);
         if (ticket.reset) { record.epoch++; record.sessions = []; access.clear(); }
+        if (!record.password || !ticket.reset) record.capabilities = ticket.capabilities;
         record.password = hash;
-        if (!ticket.reset) record.capabilities = ticket.capabilities;
         return { initialized: true };
       });
     }); },
@@ -107,12 +107,12 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       });
     }); },
     authenticate(token, transport, csrf) { return tracked(async () => {
-      if (!['embedded', 'browser'].includes(transport)) throw fail('unauthorized', 401);
+      if (!['embedded', 'browser'].includes(transport) || transport === 'embedded' && !access.has(token)) throw fail('unauthorized', 401);
       const db = await open(), record = db.read();
       let session;
       if (transport === 'embedded') {
         if (!validAuthorizationSecret(token)) throw fail('unauthorized', 401);
-        const entry = access.get(db.digest(token));
+        const entry = access.get(token);
         if (!entry || entry.expires <= now()) throw fail('unauthorized', 401);
         session = record.sessions.find(value => value.id === entry.id && value.transport === 'embedded' && value.epoch === record.epoch && value.expires > now());
         if (!session) throw fail('unauthorized', 401);

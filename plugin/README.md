@@ -31,7 +31,13 @@ magpie plugin options "$plugin_dir" \
 
 ## 配对与操作
 
-打开 Magpie 的代理订阅页面。使用 Bun 1.4.2 运行包内 `pair.mjs`。以下为 macOS 常见位置，其他系统或自定义 XDG 配置应使用自己的真实路径。
+当前源码新增管理密码与双入口，首次通过下面的命令取得初始化码，在页面设置至少十二个字符的管理密码。之后直接登录，打开方式通过“在浏览器中打开管理页面”选择，浏览器可单独选择记住登录。内嵌页面刷新后需重新登录，账号管理仍需独立授权。旧候选归档的原字节不包含此源码更新。
+
+```sh
+bun /absolute/plugin/pair.mjs --setup /absolute/private/magpie/magpie-proxy-subscription/page-service-3477.json
+```
+
+下面保留一次性配对高级入口。打开 Magpie 的代理订阅页面。使用 Bun 1.4.2 运行包内 `pair.mjs`。以下为 macOS 常见位置，其他系统或自定义 XDG 配置应使用自己的真实路径。
 
 ```sh
 BUN="$HOME/.cache/magpie/bun/1.4.2/magpie-bun"

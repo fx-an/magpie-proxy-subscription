@@ -13,3 +13,11 @@ button { cursor: pointer; }
 textarea { resize: vertical; }
 button:disabled { cursor: default; opacity: .55; }
 input[type="checkbox"] { width: auto; }
+
+#authorization-panel { display: grid; gap: .8rem; margin: 1.5rem 0; padding: 1.2rem; border: 1px solid #8886; border-radius: .6rem; }
+#password-panel, #setup-panel, #all-sessions-panel { display: grid; gap: .65rem; }
+#setup-panel, #all-sessions-panel { border-top: 1px solid #8886; padding-top: 1rem; }
+#authorization-panel input[type="password"] { min-width: 0; width: 100%; box-sizing: border-box; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; }
+#browser-address { overflow-wrap: anywhere; }

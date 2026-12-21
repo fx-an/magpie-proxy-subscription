@@ -10,14 +10,44 @@
 <body>
   <main>
     <p class="muted">代理订阅 · 本地管理</p>
-    <h1>连接此页面</h1>
+    <h1>代理订阅</h1>
+    <section id="authorization-panel" hidden aria-label="登录与打开方式">
+      <label><input id="open-in-browser" type="checkbox">在浏览器中打开管理页面</label>
+      <p id="opening-help" class="muted">取消勾选后，在 Magpie 内使用。登录后会保存打开方式。</p>
+      <button id="open-management" type="button">打开管理页面</button>
+      <div id="browser-fallback" hidden><p>请手动打开本机管理地址。</p><code id="browser-address"></code></div>
+        <label id="remember-choice" hidden><input id="auth-remember" type="checkbox">记住此浏览器，最长 30 天</label>
+      <div id="password-panel">
+        <label for="auth-password">管理密码</label>
+        <input id="auth-password" type="password" autocomplete="current-password" maxlength="1024">
+        <button id="auth-login" type="button">登录</button>
+      </div>
+      <div id="setup-panel" hidden>
+        <h2>首次设置或恢复管理密码</h2>
+        <p>在运行 Magpie 的电脑上，通过私有配对命令的 --setup 选项取得一次性初始化码。恢复密码使用 --reset-password，会退出全部页面。之后使用管理密码登录。</p>
+        <label for="auth-setup-code">一次性初始化或恢复码</label><input id="auth-setup-code" type="password" autocomplete="off" maxlength="43">
+        <label for="auth-setup-password">新管理密码，至少 12 个字符</label><input id="auth-setup-password" type="password" autocomplete="new-password" maxlength="1024">
+        <label for="auth-password-confirm">再次输入新管理密码</label><input id="auth-password-confirm" type="password" autocomplete="new-password" maxlength="1024">
+        <button id="auth-setup" type="button">保存管理密码并登录</button>
+      </div>
+      <p id="auth-status" role="status" aria-live="polite"></p>
+      <div id="auth-recovery" hidden><button id="show-auth-recovery" type="button">使用本机恢复码重设密码</button></div>
+      <button id="auth-logout-all" type="button" hidden>退出全部页面</button>
+      <div id="all-sessions-panel" hidden>
+        <label for="auth-revoke-password">重新输入管理密码</label><input id="auth-revoke-password" type="password" autocomplete="current-password" maxlength="1024">
+        <label><input id="auth-revoke-confirm" type="checkbox">确认退出全部页面，代理运行和账号关联保持原样</label>
+        <button id="auth-revoke-all" type="button">确认退出全部页面</button>
+      </div>
+    </section>
+    <details id="legacy-pairing"><summary>高级连接方式，使用一次性配对码</summary>
     <p>在运行 Magpie 的电脑上生成配对码，再粘贴到这里。配对码两分钟内有效，仅可使用一次。</p>
     <div id="pair-form" class="pairing" role="group" aria-label="配对">
       <label for="code">配对码</label>
       <input id="code" type="password" required autocomplete="off" spellcheck="false" maxlength="43">
       <button id="connect" type="button" disabled>连接</button>
     </div>
-    <p id="status" role="status" aria-live="polite">等待配对</p>
+    </details>
+    <p id="status" role="status" aria-live="polite">尚未登录，可使用管理密码或高级配对。</p>
     <button id="refresh" hidden type="button">读取状态</button>
     <button id="disconnect" hidden type="button">断开连接</button>
     <section id="profile" hidden aria-label="配置视图">
@@ -32,7 +62,7 @@
     </section>
     <section id="management" hidden aria-label="配置管理">
       <h2>配置管理</h2>
-      <p>管理配对允许修改订阅和停用出口配置。此区域不会启用代理或修改账号。运行控制另需运行配对。</p>
+      <p>此区域管理订阅和停用出口配置。运行控制与账号操作会单独显示，打开页面不会自动执行。</p>
       <div class="editor" role="group" aria-label="订阅操作">
         <h3>订阅</h3>
         <label for="source-select">现有订阅</label><select id="source-select"></select>
@@ -146,8 +176,9 @@
         <button id="operation-dismiss" type="button">结束本次核对</button>
       </div>
     </section>
-    <p class="muted">普通配对只读。配置、运行与账号管理分别授权，页面不能自行提升权限。账号管理仍需用户授予 Magpie 正式 Management API 权限。</p>
+    <p class="muted">页面登录后，各功能按已授予的权限开放。账号管理仍需单独连接 Magpie 正式管理接口。打开页面不会自动启动代理或修改账号。</p>
   </main>
-  <script src="app.js"></script>
+  <script src="auth-client.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

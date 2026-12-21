@@ -5,6 +5,7 @@ import { publicState } from './public-state.mjs';
 import { createPageOperations, pageOperationError, validatePageOperation,
   requiresOperatingScope, requiresAccountScope } from './page-operations.mjs';
 import { createMagpieAdmin } from './magpie-admin.mjs';
+import { pageTransport, createPageAuthorizationHTTP } from './page-auth-http.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 const validSecret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -16,6 +17,7 @@ const SESSION_TTL = 15 * 60000;
 const MAX_PROFILE_BYTES = 8 * 1024 * 1024;
 const files = new Map([
   ['/', ['text/html; charset=utf-8', new URL('../service/index.html', import.meta.url)]],
+  ['/auth-client.js', ['text/javascript; charset=utf-8', new URL('../service/auth-client.js', import.meta.url)]],
   ['/app.js', ['text/javascript; charset=utf-8', new URL('../service/app.js', import.meta.url)]],
   ['/style.css', ['text/css; charset=utf-8', new URL('../service/style.css', import.meta.url)]],
 ]);
@@ -44,7 +46,7 @@ async function bodyJSON(req, { pairing = true, limit = 256 } = {}) {
 // A backend-injected manager owns a dedicated profile handle. Writes require
 // a separate manage-scoped pairing and the fixed operation dispatcher.
 // Public plugin options cannot choose the manager, key provider or directory.
-export async function startPageService({ port = 0, now = Date.now, profileManager, backendFactory, bindingFactory } = {}) {
+export async function startPageService({ port = 0, now = Date.now, profileManager, backendFactory, bindingFactory, authorization } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535 || typeof now !== 'function' ||
       (profileManager !== undefined && typeof profileManager?.open !== 'function') ||
       (backendFactory !== undefined && (typeof backendFactory !== 'function' || !profileManager)) ||
@@ -100,36 +102,60 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
     for (const [key, value] of operations)
       if (value.expires <= time && value.outcome !== 'pending') operations.delete(key);
   };
+  const sendJSON = (res, status, value) => {
+    if (res.destroyed || res.writableEnded) return;
+    const data = value === undefined ? undefined : JSON.stringify(value);
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8',
+      ...(status === 204 ? {} : { 'Content-Length': Buffer.byteLength(data ?? '') }) });
+    res.end(data);
+  };
+  const authHTTP = createPageAuthorizationHTTP({ authorization, getHost: () => host,
+    readJSON: bodyJSON, send: sendJSON, now,
+    onRevoke() { for (const [key, session] of sessions) if (session.authId) revoke(key); },
+  });
+  const can = (session, capability) => session.capabilities?.includes(capability);
   const server = http.createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    if (files.has(req.url)) {
-      res.setHeader('Content-Security-Policy',
-        `default-src 'none'; script-src 'self' http://${host}; style-src 'self' http://${host}; ` +
-        `connect-src 'self' http://${host}; base-uri 'none'; form-action 'none'; ` +
-        `sandbox allow-scripts; frame-ancestors 'self' wails://localhost http://wails.localhost`);
-    }
-    const send = (status, value) => {
-      if (res.destroyed || res.writableEnded) return;
-      const data = value === undefined ? undefined : JSON.stringify(value);
-      res.writeHead(status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        ...(status === 204 ? {} : { 'Content-Length': Buffer.byteLength(data ?? '') }),
-      });
-      res.end(data);
-    };
+    const send = (status, value) => sendJSON(res, status, value);
     try {
       if (closing) throw fail(503, 'service_closing');
       if (req.headers.host !== host) throw fail(403, 'bad_host');
-      const path = req.url;
+      const { path, browser } = pageTransport(req, host);
+      if (files.has(path)) {
+        res.setHeader('Content-Security-Policy',
+          `default-src 'none'; script-src 'self' http://${host}; style-src 'self' http://${host}; ` +
+          `connect-src 'self' http://${host}; base-uri 'none'; form-action 'none'; ` +
+          (browser ? `frame-ancestors 'none'` : `sandbox allow-scripts; frame-ancestors 'self' wails://localhost http://wails.localhost`));
+      }
+      if (path.startsWith('/api/auth/') && !['/api/auth/status', '/api/auth/setup', '/api/auth/login', '/api/auth/renew', '/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all'].includes(path)) throw fail(404, 'not_found');
+      if (path.startsWith('/api/auth/') && !browser && req.method === 'OPTIONS') {
+        const get = ['/api/auth/status', '/api/auth/session'].includes(path);
+        const requested = req.headers['access-control-request-headers']?.split(',').map(value => value.trim().toLowerCase()).sort().join(',');
+        const expected = get ? (path.endsWith('status') ? undefined : 'authorization') :
+          ['/api/auth/preferences', '/api/auth/logout-all'].includes(path) ? 'authorization,content-type' : 'content-type';
+        if (req.headers.origin !== 'null' || req.headers['access-control-request-method'] !== (get ? 'GET' : 'POST') ||
+            requested !== expected || req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)) throw fail(403, 'bad_preflight');
+        res.setHeader('Access-Control-Allow-Origin', 'null');
+        res.setHeader('Access-Control-Allow-Methods', get ? 'GET' : 'POST');
+        if (expected) res.setHeader('Access-Control-Allow-Headers', expected);
+        res.setHeader('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers');
+        return send(204);
+      }
+      if (!browser && req.headers.origin === 'null') {
+        res.setHeader('Access-Control-Allow-Origin', 'null');
+        res.setHeader('Vary', 'Origin');
+      }
+      if (path.startsWith('/api/auth/')) {
+        if (await authHTTP.publicRoute(req, res, path, browser)) return;
+      }
       const operationPath = ['/api/operations', '/api/operations/status'].includes(path);
       if (!files.has(path) && !['/internal/pairing', '/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path) &&
-          !operationPath)
+          !operationPath && !['/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all'].includes(path))
         throw fail(404, 'not_found');
-      if (req.headers.origin && req.headers.origin !== 'null') throw fail(403, 'bad_origin');
       const hasBody = req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0;
-      if (req.method === 'OPTIONS' && (['/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path) || operationPath)) {
+      if (!browser && req.method === 'OPTIONS' && (['/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path) || operationPath)) {
         const method = path === '/api/pair' || operationPath ? 'POST' : path === '/api/session' ? 'DELETE' : 'GET';
         const header = operationPath ? 'authorization,content-type' : path === '/api/pair' ? 'content-type' : 'authorization';
         const requested = req.headers['access-control-request-headers']?.split(',')
@@ -148,16 +174,25 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         if (!['GET', 'HEAD'].includes(req.method)) throw fail(405, 'method_not_allowed');
         if (hasBody) throw fail(400, 'body_forbidden');
         const asset = assets.get(path);
-        res.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': asset.data.length });
-        res.end(req.method === 'HEAD' ? undefined : asset.data);
+        const data = browser && path === '/'
+          ? Buffer.from(asset.data.toString('utf8').replace('<body>', '<body data-transport="browser">')) : asset.data;
+        res.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': data.length });
+        res.end(req.method === 'HEAD' ? undefined : data);
         return;
       }
       prune();
       if (path === '/internal/pairing') {
+        if (browser) throw fail(404, 'not_found');
         if (req.headers.origin !== undefined || req.headers['sec-fetch-mode'] !== undefined ||
             !matches(req.headers.authorization, `Bearer ${issuer}`)) throw fail(401, 'unauthorized');
         if (req.method !== 'POST') throw fail(405, 'method_not_allowed');
         const scope = req.headers['x-mps-pairing-scope'] ?? 'read';
+        if (['setup', 'reset-password'].includes(scope)) {
+          if (hasBody) throw fail(400, 'body_forbidden');
+          if (!authorization) throw fail(503, 'authorization_unavailable');
+          const result = authorization.issueSetup(['profile.manage', ...(backendFactory ? ['runtime.operate'] : [])], scope === 'reset-password');
+          return send(200, { code: result.code, expires: result.expires, instance, scope });
+        }
         if (!['read', 'manage', 'operate', 'accounts'].includes(scope)) throw fail(400, 'invalid_pairing_scope');
         let admin;
         if (scope === 'accounts') {
@@ -185,6 +220,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         res.setHeader('Vary', 'Origin');
       }
       if (path === '/api/pair') {
+        if (browser) throw fail(404, 'not_found');
         if (req.method !== 'POST') throw fail(405, 'method_not_allowed');
         if (now() - attemptWindow >= 60000) { attempts = 0; attemptWindow = now(); }
         if (++attempts > 30) throw fail(429, 'pairing_rate_limit');
@@ -205,12 +241,22 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         return send(200, { token, expires: sessionExpires, instance, scope: issued.scope });
       }
       const supplied = req.headers.authorization;
-      if (typeof supplied !== 'string' || !supplied.startsWith('Bearer ') ||
-          !sessions.has(supplied.slice(7))) throw fail(401, 'unauthorized');
-      const token = supplied.slice(7);
+      let token = supplied?.startsWith('Bearer ') ? supplied.slice(7) : undefined;
+      let authIdentity;
+      if (browser || !sessions.has(token) || sessions.get(token)?.authId || path.startsWith('/api/auth/')) {
+        authIdentity = await authHTTP.identity(req, browser);
+        token = `authorization-${authIdentity.id}`;
+        if (!sessions.has(token)) sessions.set(token, { authId: authIdentity.id, expires: authIdentity.expires,
+          scope: 'unified', capabilities: authIdentity.capabilities, accountsConnected: authIdentity.accountsConnected });
+        const current = sessions.get(token);
+        current.capabilities = authIdentity.capabilities;
+        current.accountsConnected = authIdentity.accountsConnected;
+        if (await authHTTP.authenticatedRoute(req, res, path, browser, authIdentity)) return;
+      }
+      if (!sessions.has(token)) throw fail(401, 'unauthorized');
       if (operationPath) {
         if (req.method !== 'POST') throw fail(405, 'method_not_allowed');
-        if (!['manage', 'operate', 'accounts'].includes(sessions.get(token).scope)) throw fail(403, 'read_only_session');
+        if (!['manage', 'operate', 'accounts', 'unified'].includes(sessions.get(token).scope)) throw fail(403, 'read_only_session');
         if (!profileManager) throw fail(503, 'profile_unavailable');
         const command = await bodyJSON(req, { pairing: false, limit: 32 * 1024 * 1024 });
         prune();
@@ -220,20 +266,27 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
               typeof command.operation !== 'string' ||
               !/^[a-f0-9]{32}$/.test(command.operation)) throw fail(400, 'invalid_operation');
           const found = operations.get(command.operation);
-          if (found && (found.scope === 'accounts') !== (sessions.get(token).scope === 'accounts'))
+          if (found && (found.owner || sessions.get(token).authId) && found.owner !== sessions.get(token).authId) throw fail(403, 'operation_owner_required');
+          if (found && !sessions.get(token).authId && (found.scope === 'accounts') !== (sessions.get(token).scope === 'accounts'))
             throw fail(403, 'account_session_required');
           return send(200, found?.response ?? { operation: command.operation,
             outcome: found ? 'pending' : 'unknown' });
         }
         try { validatePageOperation(command); } catch { throw fail(400, 'invalid_operation'); }
-        if (requiresAccountScope(command.action) && sessions.get(token).scope !== 'accounts')
+        const current = sessions.get(token);
+        if (current.authId) {
+          const capability = requiresAccountScope(command.action) ? 'accounts.bind' : requiresOperatingScope(command.action) ? 'runtime.operate' : 'profile.manage';
+          if (!can(current, capability)) throw fail(403, 'capability_required');
+        }
+        if (!current.authId && requiresAccountScope(command.action) && sessions.get(token).scope !== 'accounts')
           throw fail(403, 'account_session_required');
-        if (!requiresAccountScope(command.action) && sessions.get(token).scope === 'accounts')
+        if (!current.authId && !requiresAccountScope(command.action) && sessions.get(token).scope === 'accounts')
           throw fail(403, 'configuration_session_required');
-        if (requiresOperatingScope(command.action) && sessions.get(token).scope !== 'operate')
+        if (!current.authId && requiresOperatingScope(command.action) && sessions.get(token).scope !== 'operate')
           throw fail(403, 'operating_session_required');
         const digest = createHmac('sha256', issuer).update(JSON.stringify(command)).digest('hex');
         let operation = operations.get(command.operation);
+        if (operation && (operation.owner || current.authId) && operation.owner !== current.authId) throw fail(403, 'operation_owner_required');
         if (operation && operation.digest !== digest) throw fail(409, 'operation_conflict');
         if (!operation) {
           if (operations.size >= 2048) throw fail(429, 'operation_limit');
@@ -243,9 +296,9 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           const abort = () => { if (!res.writableEnded) controller.abort(); };
           res.once('close', abort);
           const timeout = setTimeout(() => controller.abort(),
-            Math.max(1, sessions.get(token).expires - now()));
+            Math.min(2147483647, Math.max(1, sessions.get(token).expires - now())));
           timeout.unref?.();
-          operation = { digest, outcome: 'pending', scope: sessions.get(token).scope,
+          operation = { digest, outcome: 'pending', scope: sessions.get(token).scope, owner: current.authId,
             expires: sessions.get(token).expires + SESSION_TTL };
           operations.set(command.operation, operation);
           const owned = operation;
@@ -315,7 +368,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           const backend = await openBackend(store);
           data = JSON.stringify({
             profile: 'default', runtimeObserved: Boolean(backend),
-            accountsAvailable: Boolean(bindingFactory),
+            accountsAvailable: Boolean(bindingFactory) && (!sessions.get(token)?.authId || sessions.get(token).accountsConnected),
             ...publicState(store, backend ?? { status: () => [] }),
             ...(backend ? { backend: backend.view() } : {}),
           });
@@ -332,7 +385,9 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         return;
       }
       if (req.method !== 'DELETE') throw fail(405, 'method_not_allowed');
+      if (sessions.get(token).authId) await authorization.logout(sessions.get(token).authId);
       revoke(token);
+      if (browser) authHTTP.clearCookie(res);
       return send(200, { disconnected: true });
     } catch (error) {
       req.resume();
@@ -364,6 +419,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           server.close(() => resolve());
           server.closeAllConnections();
         }).then(async () => {
+          await authorization?.close();
           // A manager that was never requested never opens. An in-flight
           // successful open is still closed when the service is shutting down.
           const opening = profileOpening;

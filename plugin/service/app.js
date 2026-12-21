@@ -1,6 +1,12 @@
 (() => {
   let token;
   let scope = 'read';
+  let capabilities = [];
+  const authorization = globalThis.mpsAuthorization;
+  const manages = () => scope === 'unified' ? capabilities.includes('profile.manage') : ['manage', 'operate'].includes(scope);
+  const operates = () => scope === 'unified' ? capabilities.includes('runtime.operate') : scope === 'operate';
+  const accounts = () => scope === 'unified' ? capabilities.includes('accounts.bind') : scope === 'accounts';
+  const writes = () => manages() || operates() || accounts();
   let snapshot;
   let writing = false;
   let accountObservation, accountBinding, accountPreview;
@@ -22,17 +28,17 @@
   const runtimeActionIds = ['core-import', 'core-activate', 'exit-enable', 'exit-disable', 'exit-switch',
     'source-schedule', 'schedule-start', 'schedule-stop', 'runtime-reset'];
   function updateControls() {
-    element('management').hidden = !['manage', 'operate'].includes(scope) || !snapshot;
+    element('management').hidden = !manages() || !snapshot;
     for (const id of actionIds) element(id).disabled = writing || Boolean(unresolved) || !snapshot;
-    element('runtime-management').hidden = scope !== 'operate' || !snapshot?.backend;
+    element('runtime-management').hidden = !operates() || !snapshot?.backend;
     for (const id of runtimeActionIds) element(id).disabled = writing || Boolean(unresolved) || !snapshot?.backend;
-    element('account-management').hidden = scope !== 'accounts' || !snapshot?.accountsAvailable;
+    element('account-management').hidden = !accounts() || !snapshot?.accountsAvailable;
     element('account-target').disabled = writing || Boolean(unresolved);
     element('account-provider').disabled = writing || Boolean(unresolved);
     element('account-exit-select').disabled = writing || Boolean(unresolved);
     for (const id of accountActions.keys())
-      element(id).disabled = writing || Boolean(unresolved) || !snapshot?.accountsAvailable || scope !== 'accounts';
-    if (!writing && !unresolved && scope === 'accounts' && snapshot?.accountsAvailable) {
+      element(id).disabled = writing || Boolean(unresolved) || !snapshot?.accountsAvailable || !accounts();
+    if (!writing && !unresolved && accounts() && snapshot?.accountsAvailable) {
       element('binding-create').disabled = !accountObservation || Boolean(accountBinding);
       element('binding-preview-change').disabled = !accountBinding || accountBinding.pending || accountBinding.needsReview;
       element('binding-preview-restore').disabled = !accountBinding ||
@@ -42,7 +48,7 @@
       element('binding-release').disabled = !accountBinding || accountBinding.pending || accountBinding.needsReview;
     }
     element('operation-recovery').hidden = !unresolved;
-    element('operation-check').disabled = !token || !['manage', 'operate', 'accounts'].includes(scope) || writing || !unresolved;
+    element('operation-check').disabled = !token || !writes() || writing || !unresolved;
     element('operation-dismiss').disabled = !snapshot || !unresolved?.unknown;
     refresh.disabled = writing;
   }
@@ -64,6 +70,7 @@
       ? previous : rows.length ? choiceKey(id, rows[0]) : '';
     selectionValues.set(id, select.value);
   }
+  let reconnectTimer, reconnectDelay = 1000;
   let busy = false;
   let generation = 0;
   const form = document.getElementById('pair-form');
@@ -122,9 +129,10 @@
     updateControls();
   }
   function reset(message) {
+    clearTimeout(reconnectTimer); reconnectTimer = undefined; reconnectDelay = 1000;
     generation++;
     token = undefined;
-    scope = 'read';
+    scope = 'read'; capabilities = [];
     clearInputs();
     code.value = '';
     form.hidden = false;
@@ -141,8 +149,9 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), path === 'api/operations' ? 60000 : 15000);
     try {
+      const secured = authorization?.active ? await authorization.options(path, options) : options;
       const response = await fetch(path, {
-        ...options, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
+        ...secured, credentials: secured.credentials ?? 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
       });
       if (!response.ok) {
         const error = new Error('REQUEST_FAILED');
@@ -154,7 +163,7 @@
       clearTimeout(timer);
     }
   }
-  async function readState() {
+  async function readState(retried = false) {
     const current = token;
     const attempt = ++generation;
     clearProfile();
@@ -167,7 +176,8 @@
         if (token !== current || attempt !== generation) return;
         showProfile(data);
       }
-      status.textContent = scope === 'operate'
+      clearTimeout(reconnectTimer); reconnectTimer = undefined; reconnectDelay = 1000;
+      status.textContent = scope === 'unified' ? '已登录，功能按当前授权开放。' : scope === 'operate'
         ? '配对成功，已获得配置与运行管理权限。' : scope === 'manage'
         ? '配对成功，已获得订阅和停用出口配置管理权限。'
         : scope === 'accounts' ? '配对成功，当前仅有 Codex 账号代理管理权限。'
@@ -176,7 +186,22 @@
       return true;
     } catch (error) {
       if (token !== current || attempt !== generation) return;
-      reset(error.status === 401 ? '连接已失效，请重新配对。' : '读取失败，请重新配对。');
+      if (authorization?.active) {
+        if (error.status === 401) {
+          if (retried) { authorization.expire(); return; }
+          try { if (await authorization.recover()) return readState(true); else return; }
+          catch { /* A transient renewal failure keeps the memory credential for retry. */ }
+        }
+        for (const id of ['source-url', 'source-input', 'core-file']) element(id).value = '';
+        status.textContent = '服务暂时不可用，正在重连。未决操作不会自动重发。';
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = undefined;
+          if (token === current && !writing && authorization.visible !== false) readState();
+          else if (token === current) reconnectTimer = setTimeout(() => readState(), 30000);
+        }, reconnectDelay);
+        reconnectDelay = Math.min(30000, reconnectDelay * 2);
+      } else reset(error.status === 401 ? '连接已失效，请重新登录或配对。' : '读取失败，请恢复连接后重试。');
     }
   }
   async function connect() {
@@ -343,9 +368,9 @@
     updateControls();
   }
   async function operate(action) {
-    if (!token || !['manage', 'operate', 'accounts'].includes(scope) || writing || unresolved || !snapshot) return;
-    if (isAccountAction(action) !== (scope === 'accounts')) return;
-    if (runtimeActionIds.includes(action.replace('.', '-')) && scope !== 'operate') return;
+    if (!token || !writes() || writing || unresolved || !snapshot) return;
+    if (isAccountAction(action) ? !accounts() : !manages() && !operates()) return;
+    if (runtimeActionIds.includes(action.replace('.', '-')) && !operates()) return;
     let data;
     const current = token;
     writing = true;
@@ -392,7 +417,7 @@
     accountPreview = undefined; renderAccount(); updateControls();
   });
   element('operation-check').addEventListener('click', async () => {
-    if (!token || !['manage', 'operate', 'accounts'].includes(scope) || !unresolved || writing) return;
+    if (!token || !writes() || !unresolved || writing) return;
     const current = token, receipt = unresolved;
     writing = true;
     updateControls();
@@ -413,8 +438,14 @@
           element('operation-status').textContent = '没有可用回执，请核对最新配置。操作可能已经完成。';
         }
       } else await finishOperation(reply);
-    } catch {
-      element('operation-status').textContent = '查询失败。请重新配对后再次查询，不能据此判断操作失败。';
+    } catch (error) {
+      if (authorization?.active && error.status === 403) {
+        receipt.unknown = true;
+        if (await readState()) {
+          element('operation-review').hidden = false;
+          element('operation-status').textContent = '原会话的回执不可由新登录领取，请核对当前配置与账号未决记录后再继续。';
+        }
+      } else element('operation-status').textContent = '查询失败。请恢复登录后再次查询，不能据此判断操作失败。';
     } finally { writing = false; updateControls(); }
   });
   element('operation-dismiss').addEventListener('click', () => {
@@ -431,11 +462,20 @@
   });
   refresh.addEventListener('click', () => { if (!writing) return readState(); });
   disconnect.addEventListener('click', async () => {
+    if (authorization?.active) { await authorization.logout(); return; }
     const old = token;
     reset('已断开连接。');
     try {
       await call('api/session', { method: 'DELETE', headers: { Authorization: `Bearer ${old}` } });
     } catch { /* The local credential has already been discarded. */ }
+  });
+  authorization?.onChange(session => {
+    if (!session) { reset('已退出当前页面。'); return; }
+    generation++;
+    token = session.id; scope = 'unified'; capabilities = session.capabilities;
+    form.hidden = true;
+    refresh.hidden = disconnect.hidden = false;
+    readState();
   });
   updateControls();
   document.getElementById('connect').disabled = false;

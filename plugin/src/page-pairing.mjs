@@ -18,7 +18,7 @@ export function readPairingAdminKey(path) {
 }
 
 export async function requestPagePairing(path, { scope = 'read', admin } = {}) {
-  if (!['read', 'manage', 'operate', 'accounts'].includes(scope)) throw new Error('INVALID_PAIRING_SCOPE');
+  if (!['read', 'manage', 'operate', 'accounts', 'setup', 'reset-password'].includes(scope)) throw new Error('INVALID_PAIRING_SCOPE');
   if (scope === 'accounts') {
     let url;
     try { url = new URL(admin?.baseUrl); } catch { throw new Error('INVALID_ADMIN_CONFIGURATION'); }

@@ -16,7 +16,7 @@ const deferred = () => {
   return { promise, resolve };
 };
 async function flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
-function fixture(fetch) {
+function fixture(fetch, authorization) {
   let timerId = 0;
   const elements = new Map(), timers = new Map();
   function element() {
@@ -32,7 +32,7 @@ function fixture(fetch) {
     return elements.get(id);
   };
   runInNewContext(app, {
-    AbortController, Error, fetch, crypto: webcrypto, Uint8Array,
+    AbortController, Error, fetch, crypto: webcrypto, Uint8Array, mpsAuthorization: authorization,
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     document: { getElementById: get, createElement: element },
@@ -420,4 +420,39 @@ test('changing the account identity clears its local binding display and preview
   assert.equal(f.get('binding-apply').disabled, true);
   assert.equal(f.get('account-preview').textContent, '');
   assert.equal(writes, 2);
+});
+
+test('unified capability login exposes both configuration and account controls without switching scopes', async () => {
+  let notify;
+  const auth = { active: true, onChange(fn) { notify = fn; }, async options(_path, options) { return options; } };
+  const observed = [];
+  const f = fixture(async (path, options) => {
+    if (path === 'api/state') return json({ status: 'paired', profileConnected: true });
+    if (path === 'api/profile') return json({ ...view('Unified'), accountsAvailable: true });
+    observed.push(JSON.parse(options.body));
+    return json({ ...observed.at(-1), outcome: 'completed', result: { id: 'account', provider: 'codex', scope: 's'.repeat(64), currentKind: 'inherit' } });
+  }, auth);
+  notify({ id: token, capabilities: ['profile.read', 'profile.manage', 'accounts.bind'] });
+  await flush();
+  assert.equal(f.get('management').hidden, false);
+  assert.equal(f.get('account-management').hidden, false);
+  assert.equal(f.get('account-observe').disabled, false);
+  f.get('account-target').value = 'synthetic@example.invalid';
+  await f.get('account-observe').trigger('click');
+  assert.equal(observed[0].action, 'account.observe');
+});
+
+test('unified temporary read failure preserves the session and schedules only a state reconnect', async () => {
+  let notify, reads = 0;
+  const auth = { active: true, visible: true, onChange(fn) { notify = fn; }, async options(_path, options) { return options; } };
+  const f = fixture(async path => {
+    assert.equal(path, 'api/state'); reads++; throw new Error('temporary disconnect');
+  }, auth);
+  notify({ id: token, capabilities: ['profile.read', 'profile.manage'] });
+  await flush();
+  assert.match(f.get('status').textContent, /正在重连/);
+  assert.equal(f.get('refresh').hidden, false);
+  assert.equal(f.get('management').hidden, true);
+  assert.equal(reads, 1);
+  assert.equal(f.timers.size, 1);
 });

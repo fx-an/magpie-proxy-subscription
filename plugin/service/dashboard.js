@@ -23,6 +23,40 @@
       ADMIN_IDENTITY_UNKNOWN: '此账号当前不可配置，请核对 Magpie 中的账号状态。', ADMIN_IDENTITY_AMBIGUOUS: '账号标识重复，暂不能安全修改。',
       ADMIN_UNAUTHORIZED: '账号授权已失效，请在设置中重新连接。', RUNTIME_OWNER_UNAVAILABLE: '代理运行状态需要核对，请打开高级诊断。',
       FETCH_FAILED: '订阅更新失败，请检查订阅地址和网络。', DESTINATION_BLOCKED: '此订阅地址不可访问，请使用可公开访问的 HTTPS 订阅。',
+      FETCH_TIMEOUT: '订阅下载超时，请稍后重试。', HTTP_FAILED: '订阅服务器未返回有效内容，请检查订阅是否过期。',
+      INVALID_CATALOG: '订阅节点未能导入，原有节点保持不变。',
+      INVALID_DOCUMENT: '订阅格式无法解析，请使用 Clash YAML 或 JSON 格式。',
+      INVALID_SUBSCRIPTION: '订阅内容无法识别，请检查订阅格式。',
+      INVALID_URI: '订阅中的节点链接格式错误或协议暂不支持。',
+      INVALID_BASE64: '订阅的 Base64 编码不完整或格式错误。',
+      INVALID_NAME: '订阅中的名称为空、过长或包含不支持的字符。',
+      INVALID_PORT: '订阅节点端口格式错误，须为 1 至 65535 的整数。',
+      INVALID_SERVER: '订阅节点的服务器地址格式错误。',
+      INVALID_CONNECTION: '订阅节点连接参数格式错误。',
+      INVALID_SEQUENCE: '订阅列表格式错误或数量超过上限。',
+      DOCUMENT_TOO_COMPLEX: '订阅结构过于复杂，未导入此订阅。',
+      INVALID_GROUP_COUNT: '订阅分组数量超过上限，未导入此订阅。',
+      INVALID_MEMBERS: '订阅分组的成员列表为空、格式错误或超过上限。',
+      UNSUPPORTED_PROTOCOL: '订阅包含暂不支持的节点协议。当前支持 HTTP、SOCKS5、VLESS 和 Hysteria2。',
+      UNSUPPORTED_TRANSPORT: '此 VLESS 传输方式暂不支持，请使用 TCP 或 Reality 节点。',
+      UNSUPPORTED_FIELD: '订阅节点包含暂不支持的参数，未导入此订阅。',
+      UNSUPPORTED_TLS_POLICY: '节点要求跳过证书校验，当前暂不支持。',
+      INVALID_NODE_OPTION: '订阅节点参数不完整或格式错误，未导入此订阅。',
+      INVALID_CREDENTIALS: '订阅节点的认证参数格式错误。',
+      UNSUPPORTED_GROUP: '订阅包含暂不支持的代理组类型，请使用 select 分组。',
+      UNKNOWN_MEMBER: '订阅分组引用了不存在的节点。',
+      AMBIGUOUS_MEMBER: '订阅包含重名节点或分组，无法确定引用。',
+      RESERVED_MEMBER: '订阅中的节点或分组名称使用了保留名称。',
+      DUPLICATE_MEMBER: '订阅分组重复引用了同一成员。',
+      DUPLICATE_NODE: '订阅包含重复连接，未导入此订阅。',
+      GROUP_CYCLE: '订阅分组存在循环引用，未导入此订阅。',
+      INVALID_NODE_COUNT: '订阅没有可用节点，或节点数量超过上限。',
+      SUBSCRIPTION_TOO_LARGE: '订阅内容超过 4 MiB 上限，未导入此订阅。',
+      RESPONSE_TOO_LARGE: '订阅下载内容超过 4 MiB 上限，未导入此订阅。',
+      FETCH_CANCELLED: '本次订阅更新已取消，原有节点保持不变。',
+      REDIRECT_BLOCKED: '订阅跳转到了不允许的地址，请使用最终的 HTTPS 订阅地址。',
+      REDIRECT_LIMIT: '订阅跳转次数过多，请使用最终的 HTTPS 订阅地址。',
+      UNSUPPORTED_ENCODING: '订阅服务器返回了暂不支持的压缩格式。',
       EXIT_LIMIT: '最多同时启用 5 个节点，请先停用暂不使用的代理。',
       PORT_RESERVED: '未能分配可用代理端口，请稍后重试。',
       SOURCE_IN_USE: '此订阅仍有代理使用，请先恢复相关账号的原代理，并在高级诊断中移除出口。',
@@ -112,7 +146,8 @@
       info.append(el('strong','',node.name),el('small','',active?'运行中':exit?.enabled?'运行状态待核对':'未启用'));
       row.append(protocol,info,actionButton('分配',()=>openAssignment(undefined,node),'assign-button'));list.append(row);
     }
-    if(!sourceNodes.length)list.append(el('p','inline-empty',current.last_error?'更新未完成，请编辑地址或重试更新。':'暂无节点，点击“更新”读取订阅。'));
+    if(current.last_error)list.append(el('p','inline-empty',errorText({message:current.last_error})));
+    else if(!sourceNodes.length)list.append(el('p','inline-empty','暂无节点，点击“更新”读取订阅。'));
     card.append(list);get('proxy-list').replaceChildren(card);renderRunning();
   }
   function proxyLabel(row) {

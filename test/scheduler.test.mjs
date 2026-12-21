@@ -149,7 +149,7 @@ test('network and parse failures keep previous snapshots and wait until the next
   assert.equal(await job.runOnce(),0);
   assert.equal(calls,1);
   f.due();assert.equal(await job.runOnce(),1);
-  assert.equal(f.store.view().sources[0].last_error,'INVALID_CATALOG');
+  assert.equal(f.store.view().sources[0].last_error,'INVALID_NODE_COUNT');
   assert.deepEqual(f.store.view().nodes,nodes);
   assert.deepEqual(f.store.material(id,1),material);
 });

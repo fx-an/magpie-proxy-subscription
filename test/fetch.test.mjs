@@ -182,7 +182,7 @@ test('HTTP and parsing failures preserve the full prior catalog and frozen exit'
     assert.deepEqual(f.store.view().nodes,before.nodes);
     assert.deepEqual(f.store.view().exits,before.exits);
     assert.deepEqual(f.store.material(id,1),material);
-    assert.equal(f.store.view().sources[0].last_error,mode === 'status' ? 'HTTP_FAILED' : 'INVALID_CATALOG');
+    assert.equal(f.store.view().sources[0].last_error,mode === 'status' ? 'HTTP_FAILED' : 'INVALID_NODE_COUNT');
   }
 });
 

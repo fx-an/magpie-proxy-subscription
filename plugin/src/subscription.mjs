@@ -8,6 +8,15 @@ const maxGroups = 256;
 const maxMembers = 20000;
 const controls = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ud800-\udfff]/u;
 const reserved = /^(direct|reject|reject-drop|pass|compatible|global)$/i;
+const builtins = new Set(['DIRECT', 'REJECT', 'REJECT-DROP']);
+export const subscriptionErrorCodes = Object.freeze([
+  'INVALID_SUBSCRIPTION', 'SUBSCRIPTION_TOO_LARGE', 'INVALID_DOCUMENT', 'DOCUMENT_TOO_COMPLEX',
+  'INVALID_SEQUENCE', 'INVALID_NODE_COUNT', 'INVALID_GROUP_COUNT', 'INVALID_MEMBERS',
+  'INVALID_NAME', 'INVALID_URI', 'INVALID_BASE64', 'INVALID_PORT', 'INVALID_SERVER',
+  'INVALID_CONNECTION', 'INVALID_CREDENTIALS', 'INVALID_NODE_OPTION', 'UNSUPPORTED_FIELD',
+  'UNSUPPORTED_PROTOCOL', 'UNSUPPORTED_TRANSPORT', 'UNSUPPORTED_TLS_POLICY', 'UNSUPPORTED_GROUP',
+  'RESERVED_MEMBER', 'UNKNOWN_MEMBER', 'AMBIGUOUS_MEMBER', 'DUPLICATE_MEMBER', 'GROUP_CYCLE',
+]);
 
 class Invalid extends Error {}
 function check(ok, code = 'INVALID_SUBSCRIPTION') {
@@ -17,15 +26,15 @@ function fields(record, allowed) {
   check(record && typeof record === 'object' && !Array.isArray(record));
   check(Object.keys(record).every(key => allowed.includes(key)), 'UNSUPPORTED_FIELD');
 }
-function name(value) {
+function name(value, member = false) {
   check(typeof value === 'string' && value.trim() && value.length <= 120 &&
     !controls.test(value) && !value.includes('://'), 'INVALID_NAME');
   const text = value.trim();
-  check(!reserved.test(text), 'RESERVED_MEMBER');
+  check(!reserved.test(text) || member && builtins.has(text.toUpperCase()), 'RESERVED_MEMBER');
   return text;
 }
 function normalize(record) {
-  fields(record, ['name', 'type', 'server', 'port', 'username', 'password']);
+  check(record && typeof record === 'object' && !Array.isArray(record));
   const { name: label, type: protocol, ...data } = record;
   let connection;
   try { connection = canonicalConnection(protocol, data); }
@@ -70,7 +79,7 @@ function base64List(text) {
 // Read only the allowed AST shapes. Never expand aliases, apply merge keys,
 // call tag constructors, or expose parser diagnostics containing source text.
 function plain(node, depth = 0) {
-  check(node && !node.anchor && !node.tag && depth <= 5, 'INVALID_DOCUMENT');
+  check(node && !node.anchor && !node.tag && depth <= 8, 'INVALID_DOCUMENT');
   if (isScalar(node)) {
     if (typeof node.value === 'number') check(/^[0-9]{1,5}$/.test(node.source), 'INVALID_PORT');
     return node.value;
@@ -79,7 +88,7 @@ function plain(node, depth = 0) {
     check(node.items.length <= maxNodes + maxGroups, 'INVALID_SEQUENCE');
     return node.items.map(item => plain(item, depth + 1));
   }
-  check(isMap(node) && node.items.length <= 6, 'INVALID_DOCUMENT');
+  check(isMap(node) && node.items.length <= 32, 'INVALID_DOCUMENT');
   const out = Object.create(null);
   for (const { key, value } of node.items) {
     check(isScalar(key) && !key.anchor && !key.tag && typeof key.value === 'string' &&
@@ -87,6 +96,28 @@ function plain(node, depth = 0) {
     out[key.value] = plain(value, depth + 1);
   }
   return out;
+}
+// Inspect discarded settings without materializing them or resolving aliases.
+// They are never copied to node payloads or to an executable core profile.
+function ignored(node, depth = 0) {
+  check(node && !node.anchor && !node.tag && depth <= 16, 'INVALID_DOCUMENT');
+  if (isScalar(node)) return;
+  if (isSeq(node)) {
+    check(node.items.length <= maxMembers, 'INVALID_SEQUENCE');
+    for (const item of node.items) ignored(item, depth + 1);
+    return;
+  }
+  for (const [, value] of entries(node, 128)) ignored(value, depth + 1);
+}
+function entries(node, maximum) {
+  check(isMap(node) && !node.anchor && !node.tag && node.items.length <= maximum, 'INVALID_DOCUMENT');
+  const seen = new Set();
+  return node.items.map(({ key, value }) => {
+    check(isScalar(key) && !key.anchor && !key.tag && typeof key.value === 'string' &&
+      !seen.has(key.value) && !['__proto__', 'constructor', 'prototype', '<<'].includes(key.value), 'INVALID_DOCUMENT');
+    seen.add(key.value);
+    return [key.value, value];
+  });
 }
 // Bound the amount of structure before allocating the document tree. A byte
 // cap alone allows millions of empty flow entries. Quoted text is one token.
@@ -106,8 +137,11 @@ function document(text) {
   // Check uniqueness in plain() using a null-prototype map, before conversion.
   const doc = parseDocument(text, { prettyErrors: false, uniqueKeys: false, resolveKnownTags: false, merge: false });
   check(!doc.errors.length && !doc.warnings.length, 'INVALID_DOCUMENT');
-  const root = plain(doc.contents);
-  fields(root, ['proxies', 'proxy-groups']);
+  const root = Object.create(null);
+  for (const [key, value] of entries(doc.contents, 128)) {
+    if (key === 'proxies' || key === 'proxy-groups') root[key] = plain(value);
+    else ignored(value);
+  }
   check(Array.isArray(root.proxies) && root.proxies.length && root.proxies.length <= maxNodes, 'INVALID_NODE_COUNT');
   const nodes = root.proxies.map(normalize);
   const groups = root['proxy-groups'] === undefined ? [] : root['proxy-groups'];
@@ -134,7 +168,14 @@ function resolveGroups(nodes, groups) {
     check(count <= maxMembers, 'INVALID_MEMBERS');
     const seen = new Set();
     for (const ref of proxies) {
-      const label = name(ref);
+      const label = name(ref, true);
+      if (builtins.has(label.toUpperCase())) {
+        const builtin = label.toUpperCase();
+        check(!seen.has(builtin), 'DUPLICATE_MEMBER');
+        seen.add(builtin);
+        result[i].members.push({ builtin });
+        continue;
+      }
       check(names.has(label), 'UNKNOWN_MEMBER');
       check(names.get(label), 'AMBIGUOUS_MEMBER');
       check(!seen.has(label), 'DUPLICATE_MEMBER');

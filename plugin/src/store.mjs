@@ -7,11 +7,12 @@ import {
 } from './binding-records.mjs';
 import { refreshScheduler } from './scheduler.mjs';
 import { fetchSubscription } from './fetch.mjs';
-import { parseSubscription } from './subscription.mjs';
+import { parseSubscription, subscriptionErrorCodes } from './subscription.mjs';
 import { readCatalog, sealCatalog } from './catalog.mjs';
 import { openDatabase } from './database.mjs';
 import { refreshOwner, recoverRefreshes } from './refresh.mjs';
 import { vault } from './vault.mjs';
+import { supportedProtocols } from './connection.mjs';
 
 function requireState(ok, code) { if (!ok) throw new Error(code); }
 function label(value) {
@@ -34,7 +35,7 @@ function prepareCatalog(secrets, source, revision, items, groups) {
   const rows = [];
   for (const item of items) {
     const { name, protocol, connection } = item ?? {};
-    requireState(['http', 'socks5'].includes(protocol) && typeof connection === 'string' &&
+    requireState(supportedProtocols.includes(protocol) && typeof connection === 'string' &&
       connection.trim() && connection.length <= 65536, 'INVALID_NODE');
     bytes += Buffer.byteLength(connection);
     requireState(bytes <= 4 * 1024 * 1024, 'INVALID_CATALOG');
@@ -80,7 +81,11 @@ export function openStore(directory, key, existing = false) {
       const { nodes, groups } = prepare();
       catalog = prepareCatalog(secrets, source, revision, nodes, groups);
     }
-    catch (error) { fail(ticket, 'INVALID_CATALOG'); throw error; }
+    catch (error) {
+      const code = subscriptionErrorCodes.includes(error?.message) ? error.message : 'INVALID_CATALOG';
+      fail(ticket, code);
+      throw error;
+    }
     try {
       return write(() => {
         pending(ticket);

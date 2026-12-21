@@ -8,6 +8,7 @@ import { startMagpiePageHost } from '../../plugin/src/page-host.mjs';
 import { createBindingOperations } from '../../plugin/src/binding-operations.mjs';
 import { pageBackend } from '../../plugin/src/page-backend.mjs';
 import { createMagpieAdmin } from '../../plugin/src/magpie-admin.mjs';
+import { modernSubscription, vlessNode } from './modern-subscription.mjs';
 const [root, port = '0'] = process.argv.slice(2);
 const keyFile = join(root, 'synthetic-keys.json');
 const provider = {
@@ -63,6 +64,10 @@ const host = await startMagpiePageHost({ configDirectory: root, port: Number(por
       writeFileSync(stateFile,JSON.stringify(state),{mode:0o600});return {ok:true};
     } }) }) : undefined,
   profileManager: {async open(){const store=await manager.open();return {...store,async refreshSource(source,options){
+    const modeFile=join(root,'synthetic-subscription-mode.json');
+    const mode=existsSync(modeFile)?JSON.parse(readFileSync(modeFile,'utf8')).mode:'legacy';
+    if(mode==='modern'||mode==='unsupported')return store.publishSubscription(store.beginRefresh(source,options.generation),
+      mode==='modern'?modernSubscription():modernSubscription([{...vlessNode,type:'trojan'}]));
     return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({proxies:[
       {name:'West Coast 02',type:'socks5',server:'proxy.invalid',port:1080,username:'user',password:'node-private-canary'},
       {name:'Tokyo 01',type:'http',server:'tokyo.invalid',port:8080},

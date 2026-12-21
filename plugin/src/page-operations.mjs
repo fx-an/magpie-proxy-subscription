@@ -2,6 +2,7 @@
 // credential provider or network policy can be selected by page input.
 import { randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
+import { subscriptionErrorCodes } from './subscription.mjs';
 const shapes = {
   'source.add': ['name', 'url'],
   'source.rename': ['generation', 'name', 'source'],
@@ -37,6 +38,7 @@ const operating = new Set(['core.import', 'core.download', 'core.activate', 'exi
 export const requiresOperatingScope = action => operating.has(action);
 export const requiresAccountScope = action => action.startsWith('account.') || action.startsWith('binding.');
 const knownErrors = new Set([
+  ...subscriptionErrorCodes,
   'INVALID_NAME', 'INVALID_SOURCE', 'UNKNOWN_SOURCE', 'STALE_SOURCE', 'SOURCE_IN_USE',
   'INVALID_CATALOG', 'DUPLICATE_NODE', 'INVALID_NODE', 'STALE_REFRESH', 'STORAGE_FAILED',
   'INVALID_PORT', 'PORT_RESERVED', 'STALE_CATALOG', 'UNKNOWN_NODE', 'STALE_EXIT',

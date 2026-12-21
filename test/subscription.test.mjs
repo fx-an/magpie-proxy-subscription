@@ -55,11 +55,11 @@ test('YAML, JSON, URI and wrapped URI bytes canonicalize identically, including 
   assert.equal(parseSubscription('socks5://192.0.2.1:1080').nodes[0].name, 'Node 1');
 });
 
-test('duplicate keys, aliases, tags, merge keys, multiple documents and arbitrary profile options fail closed', () => {
+test('duplicate keys, aliases, tags, merge keys, multiple documents and unsafe node options fail closed', () => {
   for (const input of [yaml.replace('port: 80', 'port: 80\n    port: 81'), json().replace('"port":80', '"port":81,"port":80'),
     yaml.replace('name: 北方', 'name: &anchor 北方'), yaml.replace('name: West', 'name: *alias'),
     yaml.replace('name: 北方', 'name: !!str 北方'), yaml + '---\n' + yaml, yaml + '<<: {}',
-    yaml + 'rules: [MATCH]', yaml + 'proxy-providers: {}', yaml + '__proto__: {}', yaml + 'proxy-groups: null',
+    yaml + '__proto__: {}', yaml + 'proxy-groups: null',
     json([{ ...west, tls: true }], []), json([north, { ...west, type: 'direct' }], []),
     json(nodes, [{ ...groups[0], type: 'url-test' }]), json(nodes, [{ ...groups[0], use: [] }])])
     assert.throws(() => parseSubscription(input));
@@ -91,7 +91,7 @@ test('group graph rejects cycles even in unreachable branches, missing, duplicat
     [[group('A', 'Missing')], /UNKNOWN_MEMBER/], [[group('A', 'West', ' West ')], /DUPLICATE_MEMBER/],
     [[group('A')], /INVALID_MEMBERS/], [[group('West', '北方')], /AMBIGUOUS_MEMBER/],
     [[group('A', 'West'), group('A', '北方')], /AMBIGUOUS_MEMBER/],
-    [[group('A', ' diReCt ')], /RESERVED_MEMBER/], [[group('REJECT', 'West')], /RESERVED_MEMBER/],
+    [[group('A', ' GLOBAL ')], /RESERVED_MEMBER/], [[group('REJECT', 'West')], /RESERVED_MEMBER/],
   ]) assert.throws(() => parseSubscription(json(nodes, list)), reason);
   const repeated = [north, { ...west, name: north.name }];
   assert.equal(parseSubscription(json(repeated, [])).nodes.length, 2);
@@ -135,11 +135,16 @@ test('bad records, duplicate identities and malformed documents never replace th
   publish(json());
   const id = store.createExit('A', { source, revision: 1, node: store.view().nodes[0].id }, 20211);
   const before = store.view(), material = store.material(id, 1);
-  for (const text of [json(nodes, [group('Broken', 'Broken')]), json([north, { ...north, name: 'Renamed' }], []),
-    yaml + 'rules: [synthetic-canary', uris + '\nhttps://synthetic-canary.invalid:80', json([], [])]) {
+  for (const [text, code] of [
+    [json(nodes, [group('Broken', 'Broken')]), 'GROUP_CYCLE'],
+    [json([north, { ...north, name: 'Renamed' }], []), 'INVALID_CATALOG'],
+    [yaml + 'rules: [synthetic-canary', 'INVALID_DOCUMENT'],
+    [uris + '\nhttps://synthetic-canary.invalid:80', 'INVALID_URI'],
+    [json([], []), 'INVALID_NODE_COUNT'],
+  ]) {
     assert.throws(() => publish(text), error => /^[A-Z_]+$/.test(error.message) && !error.stack.includes('synthetic-canary'));
     const after = store.view();
-    assert.equal(after.sources[0].last_error, 'INVALID_CATALOG');
+    assert.equal(after.sources[0].last_error, code);
     assert.equal(after.sources[0].revision, 1);
     assert.deepEqual(after.nodes, before.nodes);
     assert.deepEqual(after.groups, before.groups);

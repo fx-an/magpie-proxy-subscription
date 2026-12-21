@@ -177,7 +177,7 @@
         showProfile(data);
       }
       clearTimeout(reconnectTimer); reconnectTimer = undefined; reconnectDelay = 1000;
-      status.textContent = scope === 'unified' ? '已登录，功能按当前授权开放。' : scope === 'operate'
+      status.textContent = scope === 'unified' ? '已登录。' : scope === 'operate'
         ? '配对成功，已获得配置与运行管理权限。' : scope === 'manage'
         ? '配对成功，已获得订阅和停用出口配置管理权限。'
         : scope === 'accounts' ? '配对成功，当前仅有 Codex 账号代理管理权限。'

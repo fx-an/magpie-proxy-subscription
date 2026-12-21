@@ -1,25 +1,60 @@
-:root { color-scheme: light dark; font: 16px/1.7 system-ui, sans-serif }
+:root {
+  color-scheme: light dark;
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --page: light-dark(#ffffff, #1e1e1e);
+  --text: light-dark(#202327, #ededed);
+  --muted: light-dark(#59616b, #b1b8c1);
+  --line: light-dark(#d8dde3, #505861);
+  --control: light-dark(#f5f6f8, #2b2e33);
+  --accent: light-dark(#245bb3, #9cbfff);
+  background: var(--page);
+  color: var(--text);
+}
 body { margin: 0; }
-main { max-width: 36rem; margin: 8vh auto; padding: 1.5rem; }
-h1 { margin: .2rem 0 1rem; }
-.muted { opacity: .7; font-size: .9rem; }
+main { max-width: 38rem; margin: 2rem auto; padding: 0 1.5rem 1.5rem; }
+h1 { margin: 0; font-size: 1.65rem; font-weight: 650; }
+h2 { margin: 0; font-size: 1.15rem; }
+h3 { margin: .5rem 0; font-size: 1rem; }
+p { margin: .4rem 0; }
+.muted { color: var(--muted); font-size: .9rem; }
+.page-header, .dialog-header, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
+.page-header { margin-bottom: 1rem; }
+.help-button { flex: 0 0 auto; width: 2rem; height: 2rem; padding: 0; border-radius: 50%; font-weight: 650; }
+.text-button { padding: 0; background: none; border: 0; color: var(--accent); font-size: .88rem; text-decoration: underline; text-underline-offset: .18em; }
 .pairing { display: grid; gap: .7rem; margin: 1.5rem 0; }
-input, select, textarea, button { font: inherit; border: 1px solid #888; border-radius: .5rem; padding: .65rem; }
-button { cursor: pointer; }
+input, select, textarea, button { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: .4rem; padding: .55rem .7rem; }
+input, select, textarea { background: var(--page); min-width: 0; }
+button { cursor: pointer; background: var(--control); }
+button:hover:enabled { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#auth-login, #auth-setup, #open-management { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 [hidden] { display: none !important; }
 
-.editor { display: grid; gap: .6rem; margin: 1rem 0; padding: 1rem; border: 1px solid #8886; border-radius: .6rem; }
+.editor { display: grid; gap: .6rem; margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 textarea { resize: vertical; }
 button:disabled { cursor: default; opacity: .55; }
 input[type="checkbox"] { width: auto; }
 
-#authorization-panel { display: grid; gap: .8rem; margin: 1.5rem 0; padding: 1.2rem; border: 1px solid #8886; border-radius: .6rem; }
+#authorization-panel { display: grid; gap: .8rem; margin: 1rem 0; padding: 1.2rem; border: 1px solid var(--line); border-radius: .6rem; }
 #password-panel, #setup-panel, #all-sessions-panel { display: grid; gap: .65rem; }
-#setup-panel, #all-sessions-panel { border-top: 1px solid #8886; padding-top: 1rem; }
+#setup-panel, #all-sessions-panel { border-top: 1px solid var(--line); padding-top: 1rem; }
 #authorization-panel input[type="password"] { min-width: 0; width: 100%; box-sizing: border-box; }
+#auth-status:empty, #status:empty { display: none; }
 details { margin: 1rem 0; }
-summary { cursor: pointer; }
+summary { cursor: pointer; color: var(--muted); }
 #browser-address { overflow-wrap: anywhere; }
 
-#accounts-connection { display: grid; gap: .65rem; border-top: 1px solid #8886; padding-top: 1rem; }
+#accounts-connection { display: grid; gap: .65rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+dialog { width: min(36rem, calc(100vw - 3rem)); max-height: calc(100dvh - 4rem); box-sizing: border-box; overflow: auto; padding: 1.4rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--page); color: var(--text); }
+dialog::backdrop { background: #0008; }
+.dialog-header { margin-bottom: 1rem; }
+dialog section + section { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
+dialog p { color: var(--muted); }
+dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--control); padding: .8rem; border-radius: .4rem; font-size: .85rem; }
+@media (max-width: 480px) {
+  main { margin-top: 1rem; padding-inline: 1rem; }
+  #authorization-panel { padding: 1rem; }
+  .section-heading { align-items: flex-start; flex-direction: column; gap: .35rem; }
+  dialog { width: calc(100vw - 1.5rem); padding: 1rem; max-height: calc(100dvh - 2rem); }
+}

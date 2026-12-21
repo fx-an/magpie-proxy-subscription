@@ -68,11 +68,32 @@ test('default plugin initialization stays inert and all page resources are packa
   assert.doesNotMatch(js, /options\.set/);
 });
 
+test('overlapping page hosts hand the fixed port and private handoff to the replacement', timeout, async t => {
+  const root = temporaryPrivateDirectory(tmpdir(), 'mps-page-handover-');
+  let old, replacement, release;
+  t.after(async () => {
+    clearTimeout(release);
+    await replacement?.close();
+    await old?.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  old = await startMagpiePageHost({ port: 0, configDirectory: root });
+  const previous = JSON.parse(readFileSync(old.handoffPath, 'utf8'));
+  release = setTimeout(() => old.close(), 150);
+  replacement = await startMagpiePageHost({ port: Number(new URL(old.url).port), configDirectory: root });
+  assert.equal(replacement.url, old.url);
+  const current = JSON.parse(readFileSync(replacement.handoffPath, 'utf8'));
+  assert.notEqual(current.instance, previous.instance);
+  await old.close();
+  assert.equal(JSON.parse(readFileSync(replacement.handoffPath, 'utf8')).instance, current.instance);
+  assert.equal((await request(replacement.url, '/api/auth/status')).status, 200);
+});
+
 test('public shell and assets contain no issuer or pairing/session material', timeout, async t => {
   const f = await fixture(t);
   const issued = await f.issue();
   const paired = (await f.pair(issued.code)).json();
-  for (const path of ['/', '/app.js', '/style.css']) {
+  for (const path of ['/', '/app.js', '/style.css', '/help.js']) {
     const res = await f.call(path);
     assert.equal(res.status, 200);
     assert.equal(res.headers['cache-control'], 'no-store');

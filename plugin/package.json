@@ -6,6 +6,7 @@
   "type": "module",
   "main": "index.mjs",
   "magpie": {
+    "name": "代理订阅",
     "options": {
       "experimentalPageService": false,
       "profileEnabled": false,

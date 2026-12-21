@@ -6,6 +6,7 @@ import { createPageOperations, pageOperationError, validatePageOperation,
   requiresOperatingScope, requiresAccountScope } from './page-operations.mjs';
 import { createMagpieAdmin } from './magpie-admin.mjs';
 import { pageTransport, createPageAuthorizationHTTP } from './page-auth-http.mjs';
+import { listenPageServer } from './page-listener.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 const validSecret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -18,6 +19,7 @@ const MAX_PROFILE_BYTES = 8 * 1024 * 1024;
 const files = new Map([
   ['/', ['text/html; charset=utf-8', new URL('../service/index.html', import.meta.url)]],
   ['/auth-client.js', ['text/javascript; charset=utf-8', new URL('../service/auth-client.js', import.meta.url)]],
+  ['/help.js', ['text/javascript; charset=utf-8', new URL('../service/help.js', import.meta.url)]],
   ['/app.js', ['text/javascript; charset=utf-8', new URL('../service/app.js', import.meta.url)]],
   ['/style.css', ['text/css; charset=utf-8', new URL('../service/style.css', import.meta.url)]],
 ]);
@@ -414,13 +416,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
   });
   server.headersTimeout = 5000;
   server.requestTimeout = 30000;
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
-      server.removeListener('error', reject);
-      resolve();
-    });
-  }).catch(() => { server.close(); throw new Error('PAGE_SERVICE_LISTEN_FAILED'); });
+  await listenPageServer(server, port);
   host = `127.0.0.1:${server.address().port}`;
   return Object.freeze({
     url: `http://${host}`, issuer, instance,

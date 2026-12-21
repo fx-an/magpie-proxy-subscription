@@ -275,14 +275,14 @@
       get('open-management').hidden = browser;
       showLogin();
       if (browser) {
-        get('opening-help').textContent = '此选项控制下次从 Magpie 打开的方式。浏览器登录状态单独管理。';
         try { const restored = await raw('api/auth/session'); if (attempt === authGeneration) await accept(restored); } catch (error) { if (error.status !== 401) report(errorMessage(error)); }
       } else if (parent !== globalThis) {
         try {
           const hello = await bridge('hello'); bridgeReady = true; bridgeRemote = Boolean(hello?.service);
           if (bridgeRemote) {
             get('open-in-browser').disabled = true;
-            get('opening-help').textContent = 'Magpie Web 保留内嵌管理，暂不自动打开查看者电脑上的本地服务。';
+            get('opening-help').hidden = false;
+            get('opening-help').textContent = '远程 Magpie Web 仅支持内嵌管理。';
           }
         } catch { report('已打开管理页面，当前宿主暂未提供浏览器打开能力。'); }
       }

@@ -45,12 +45,15 @@ test('distribution is byte-reproducible, complete and excludes local runtime and
   assert.equal(a.sha256, b.sha256);
   assert.equal(digest(readFileSync(a.archive)), a.sha256);
   const manifest = JSON.parse(readFileSync(join(repo, 'plugin/package.json'), 'utf8'));
+  assert.equal(manifest.magpie.name, '代理订阅');
   assert.equal(a.stage, manifest.version.startsWith('0.1.0-rc.')
     ? 'release-candidate' : 'development-validation-only');
   const files = extract(a.archive);
   assert.equal(files.size, a.files);
   assert.equal(files.has('package/LICENSE'), true);
   assert.equal(files.has('package/README.md'), true);
+  assert.equal(files.has('package/service/help.js'), true);
+  assert.equal(files.has('package/src/page-listener.mjs'), true);
   assert.equal(files.has('package/node_modules/yaml/LICENSE'), true);
   assert.equal(files.has('package/third-party/YAML-ISC.txt'), true);
   const metadata = JSON.parse(files.get('package/DISTRIBUTION.json'));

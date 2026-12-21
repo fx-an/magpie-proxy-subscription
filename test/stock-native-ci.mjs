@@ -64,6 +64,12 @@ try {
     WEBKIT_DISABLE_COMPOSITING_MODE: '1', WEBKIT_DISABLE_DMABUF_RENDERER: '1',
   } });
   execFileSync(process.execPath, [
+    fileURLToPath(new URL('./page-installed-accounts.mjs', import.meta.url)), binary, '--ci-authorization',
+  ], { stdio: 'inherit', timeout: 360000, env: { ...process.env,
+    MPS_MAGPIE_ASSET_ROOT: root,
+    WEBKIT_DISABLE_COMPOSITING_MODE: '1', WEBKIT_DISABLE_DMABUF_RENDERER: '1',
+  } });
+  execFileSync(process.execPath, [
     fileURLToPath(new URL('./package-install-isolated.mjs', import.meta.url)), binary, '--ci',
   ], { stdio: 'inherit', timeout: 360000, env: { ...process.env, MPS_MAGPIE_ASSET_ROOT: root } });
 } catch (error) {

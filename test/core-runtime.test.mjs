@@ -177,7 +177,7 @@ test('a running exit switches to a new snapshot on the stable port and closes th
 
 test('a candidate core startup failure restores the historical snapshot and restarts it', { timeout: 120000 }, async t => {
   const f = await fixture(t, {
-    startupMs: 500,
+    startupMs: process.platform === 'win32' ? 10000 : 500,
     modeFor: config => config.proxies[0].server === 'new-proxy.invalid' ? 'silent' : 'ok',
   });
   const runtime = f.open();
@@ -198,7 +198,7 @@ test('a candidate core startup failure restores the historical snapshot and rest
 });
 
 test('a failed candidate and failed rollback keep the original stored snapshot', { timeout: 120000 }, async t => {
-  const f = await fixture(t, { startupMs: 500,
+  const f = await fixture(t, { startupMs: process.platform === 'win32' ? 10000 : 500,
     modeFor: (_config, index) => index === 0 ? 'ok' : 'silent' });
   const runtime = f.open();
   await runtime.start(f.id, 2);

@@ -2,6 +2,8 @@
 // account handlers, Management API and profile credential provider stay real.
 (async () => {
   const fixture = '__MPS_FIXTURE__';
+  const passwordMode = __MPS_PASSWORD_MODE__;
+  const password = 'synthetic-native-page-password-482193';
   const checks = [];
   let stage = 'pair';
   const element = id => document.getElementById(id);
@@ -26,13 +28,32 @@
       throw new Error('not installed native iframe');
     const response = await fetch(`__mps/code?fixture=${fixture}`);
     if (!response.ok) throw new Error('pairing unavailable');
-    element('code').value = (await response.json()).code;
-    element('connect').click();
-    await wait(() => element('status').textContent.includes('配对成功'));
-    if (element('account-management').hidden || !element('management').hidden ||
-        !element('runtime-management').hidden)
-      throw new Error('incorrect account permission');
-    checks.push('installed native parent and SDK open an independently authorized account page');
+    if (passwordMode) {
+      stage = 'password setup';
+      await wait(() => !element('authorization-panel').hidden);
+      element('auth-setup-code').value = (await response.json()).code;
+      element('auth-setup-password').value = element('auth-password-confirm').value = password;
+      element('auth-setup').click();
+      await wait(() => !element('profile').hidden && !element('accounts-connection').hidden);
+      if (!element('account-management').hidden || element('management').hidden)
+        throw new Error('account permission granted before consent');
+      checks.push('official native iframe initializes a management password without granting account permission');
+      stage = 'account connection wizard';
+      element('account-auth-password').value = password;
+      element('account-auth-confirm').checked = true;
+      element('account-auth-connect').click();
+      await wait(() => !element('account-management').hidden && element('auth-status').textContent.includes('连接已确认'));
+      if (element('management').hidden) throw new Error('configuration permission lost');
+      checks.push('native wizard creates a dedicated key through the official CLI and grants account and configuration capabilities together');
+    } else {
+      element('code').value = (await response.json()).code;
+      element('connect').click();
+      await wait(() => element('status').textContent.includes('配对成功'));
+      if (element('account-management').hidden || !element('management').hidden ||
+          !element('runtime-management').hidden)
+        throw new Error('incorrect account permission');
+      checks.push('installed native parent and SDK open an independently authorized account page');
+    }
     element('account-target').value = __MPS_TARGET_JSON__;
     element('account-target').dispatchEvent(new Event('input', { bubbles: true }));
     await click('account-observe');
@@ -63,8 +84,18 @@
     if (!element('account-summary').textContent.includes('尚无本地绑定'))
       throw new Error('local binding retained');
     checks.push('native page restores inherit and complete provider state before releasing the local binding');
+    if (passwordMode) {
+      stage = 'disconnect account management';
+      element('account-auth-password').value = password;
+      element('account-auth-confirm').checked = true;
+      element('account-auth-disconnect').click();
+      await wait(() => element('auth-status').textContent.includes('连接已清理'));
+      if (!element('account-management').hidden || element('management').hidden)
+        throw new Error('incorrect disconnect capabilities');
+      checks.push('native wizard revokes its dedicated key after restoring and releasing bindings while configuration login remains active');
+    }
     element('disconnect').click();
-    await wait(() => element('status').textContent === '已断开连接。');
+    await wait(() => element('status').textContent === (passwordMode ? '已退出当前页面。' : '已断开连接。'));
     if (!element('profile').hidden || !element('account-management').hidden ||
         element('account-target').value !== '')
       throw new Error('native account disconnect retained view');

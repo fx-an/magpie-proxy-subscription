@@ -76,3 +76,7 @@ bun /absolute/plugin/pair.mjs --reset-password \
 这一轮 iframe 的父窗口是测试协议夹具，凭据提供方为合成数据。它证明浏览器与页面行为，不替代官方 Magpie 原生窗口、真实系统授权凭据或六平台完整新连接方式验收。当前没有重新打包或发布旧候选归档。
 
 账号连接另在本机官方 Magpie `0.1.6991`、Bun `1.4.2` 的全新配置中通过实际 CLI 创建、权限限制、正式 API 验证、重开和精确撤销。新授权命名空间通过真实系统凭据跨进程读取及精确删除。实验由操作系统沙箱限制为回环网络，不涉及日常账号。证据分别为 `runtime/account-official-rCYtgM/proof.json` 和 `runtime/account-official-YVwjAr/proof.json`。新向导在官方原生窗口及六平台的完整验收继续单独跟踪。
+
+后续实际 Chromium 已完成十二项检查，新增向导授权、账号读取、两种入口的权限同步和撤销，证据 `runtime/dual-entry-browser-uqr715/proof.json`。本机官方原生 `0.1.6991` 窗口另通过七项检查和八次已认证账号命令，完整供应商状态恢复后解除绑定并撤销专用密钥，新旧测试系统凭据均精确删除，证据 `runtime/installed-accounts-PQpPLW/proof.json`。原生测试只在临时副本追加 DOM 驱动和独立审计，产品认证、官方 CLI、管理接口和系统凭据保持实际实现。
+
+本机新版接口的 `replayReasoning` 和 `socketDefault` 经对应官方固定提交 `cb8b362b0ee874e4c958a7531ec8baf2511c16ff` 核对后兼容。前者在保存时省略会保留，后者属于派生读取值，两者保留在公开范围校验中。其他未知字段仍拒绝写入。

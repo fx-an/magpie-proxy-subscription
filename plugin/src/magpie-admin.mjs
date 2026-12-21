@@ -36,7 +36,7 @@ const knownObserved = new Set([
   'drawIds', 'drawNames', 'drawPicks', 'transcribeIds', 'audioNames', 'agents',
   'apiModels', 'off', 'maxConcurrency', 'maxAccounts', 'recent', 'routing',
   'affinity', 'autoSwitch', 'signInMoves', 'sponsored', 'ready', 'edited',
-  'provider', 'idToken', 'fallback', 'key', 'balanceToken',
+  'provider', 'idToken', 'fallback', 'key', 'balanceToken', 'replayReasoning', 'socketDefault',
   'iconFrom', 'balanceUndetected', 'takesOwnBalance', 'modelsURL', 'mediaURL', 'mediaAPI',
   'listOff', 'takesListOff', 'takesModelHeaders', 'picksUpstream', 'decideAPIKind',
   'keyBalanceAuth', 'keyAccessKey', 'stepPlan', 'qianwenPlan', 'opencodeAccount',
@@ -151,6 +151,11 @@ function locateProvider(raw, email, id) {
   if (!provider || !record(provider)) throw error('ADMIN_PROVIDER_NOT_FOUND');
   const unexpected = Object.keys(provider).filter(key => !knownObserved.has(key));
   if (unexpected.length) throw error('ADMIN_UNSUPPORTED_DTO');
+  // Audited against official v0.1.6991 cb8b362b. ReplayReasoning is
+  // preserved when omitted from save. SocketDefault is derived read state.
+  for (const field of ['replayReasoning', 'socketDefault'])
+    if (Object.hasOwn(provider, field) && typeof provider[field] !== 'boolean')
+      throw error('ADMIN_UNSUPPORTED_DTO');
   if (!Array.isArray(provider.chosen) || provider.chosen.length !== 0 ||
       provider.move !== undefined) throw error('ADMIN_UNSUPPORTED_DTO');
   if (id !== 'codex' && ['noModels', 'bestInFamily', 'freeOnly']

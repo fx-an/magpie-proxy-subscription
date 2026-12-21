@@ -113,7 +113,7 @@
     </section>
     <section id="runtime-management" hidden aria-label="内核与运行管理">
       <h2>内核与运行管理</h2>
-      <p>需要单独的运行配对。启用出口会启动独立内核，只绑定本机回环端口，不修改系统代理或 TUN。</p>
+      <p>当前页面须具有运行权限。启用出口会启动独立内核，只绑定本机回环端口，不修改系统代理或 TUN。</p>
       <p id="core-summary"></p>
       <p id="core-archive" class="muted"></p>
       <div class="editor" role="group" aria-label="内核导入">
@@ -152,7 +152,7 @@
     </section>
     <section id="account-management" hidden aria-label="账号代理">
       <h2>账号代理</h2>
-      <p>需要独立的账号管理配对。管理密钥由本机私有文件交给后台，页面不会获得密钥。此配对不能修改订阅或运行内核。</p>
+      <p>账号操作须先授权管理连接，每次变更都要预览并明确确认。管理凭据只由后台使用。订阅、运行和账号功能按当前页面的授权能力开放。</p>
       <p>按供应商和公开账号标识核对，身份歧义、失效或配置不兼容时拒绝保存。请保留工作区或组织后缀，API Key 使用公开 KeyID，页面不接收账号密钥。配置确认与实际流量、出口健康分别核验。</p>
       <p>Claude 保存会由 Magpie 按原版规则同步托管的客户端代理环境，最后解绑可能移除对应托管变量。插件不会自行修改客户端文件或切换隔离模式。</p>
       <div class="editor" role="group" aria-label="账号绑定">

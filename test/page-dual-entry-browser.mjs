@@ -19,7 +19,7 @@ const checks = [], errors = [];
 let child, context, parentServer, info, port = 0;
 async function start() {
   child = spawn(join(repo, '.tools/bun-1.4.2/bun'), [join(repo, 'test/fixtures/page-auth-server.mjs'), config, String(port)],
-    { cwd: repo, env: { ...process.env, BUN_INSTALL_AUTO: 'disable' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    { cwd: repo, env: { ...process.env, BUN_INSTALL_AUTO: 'disable', MPS_AUTH_TEST_ACCOUNTS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', () => {}); child.stderr.on('data', bytes => errors.push(bytes.toString().slice(0, 500)));
   for (let n = 0; n < 100; n++) {
     if (existsSync(join(config, 'server.json'))) {
@@ -96,6 +96,27 @@ try {
   await frame.locator('#sources').filter({ hasText: 'Shared subscription' }).waitFor();
   assert.equal(await frame.locator('#account-management').isVisible(), false);
   record('opaque iframe logs in with the same password and sees shared data without account permission');
+  await frame.locator('#account-auth-password').fill(password); await frame.locator('#account-auth-confirm').check();
+  await frame.locator('#account-auth-connect').click();
+  await frame.locator('#account-management').waitFor({ state: 'visible' });
+  await frame.locator('#account-target').fill('browser-test@example.invalid');
+  await frame.locator('#account-observe').click();
+  await frame.locator('#status').filter({ hasText: '账号操作已完成' }).waitFor();
+  assert.equal(await frame.locator('#management').isVisible(), true);
+  assert.equal(await frame.locator('#account-auth-password').inputValue(), '');
+  await embedded.screenshot({ path: join(work, 'connected-account-wizard.png'), fullPage: true });
+  record('iframe account consent upgrades the same login and permits account observation while configuration remains available');
+  await page.locator('#account-auth-refresh').click();
+  await page.locator('#account-management').waitFor({ state: 'visible' });
+  record('browser refresh acquires the shared account capability while retaining its independent login');
+  await page.locator('#account-auth-password').fill(password); await page.locator('#account-auth-confirm').check();
+  await page.locator('#account-auth-disconnect').click();
+  await page.locator('#auth-status').filter({ hasText: '连接已清理' }).waitFor();
+  assert.equal(await page.locator('#management').isVisible(), true);
+  await frame.locator('#account-auth-refresh').click();
+  await frame.locator('#account-management').waitFor({ state: 'hidden' });
+  assert.equal(await frame.locator('#management').isVisible(), true);
+  record('disconnect removes account capability from both entries and preserves configuration login and shared data');
   await frame.locator('#open-in-browser').uncheck();
   await frame.locator('#auth-status').filter({ hasText: '打开方式已保存' }).waitFor();
   await page.reload(); await page.locator('#profile').waitFor({ state: 'visible' });

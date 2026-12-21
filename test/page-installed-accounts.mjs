@@ -19,12 +19,13 @@ import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 
 const [binary, mode, liveBaseUrl, liveKeyFile, liveTarget] = process.argv.slice(2);
 const live = mode === '--live';
-const ci = mode === '--ci' && process.env.CI === 'true';
+const passwordMode = ['--authorization', '--ci-authorization'].includes(mode);
+const ci = ['--ci', '--ci-authorization'].includes(mode) && process.env.CI === 'true';
 if (ci) assert.equal(typeof Bun, 'object', 'CI native acceptance requires the pinned Bun runtime');
 assert(process.platform === 'darwin' || ci, 'other native platforms require a disposable CI runner');
 assert(isAbsolute(binary ?? '') && (live && process.argv.length === 7 &&
   liveBaseUrl && isAbsolute(liveKeyFile ?? '') && liveTarget ||
-  process.argv.length === 3 || ci && process.argv.length === 4),
+  process.argv.length === 3 || (ci || passwordMode && process.platform === 'darwin') && process.argv.length === 4),
   'installed native binary required, with optional --live base URL, authorized private key file and complete target');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 mkdirSync(join(repo, 'runtime'), { recursive: true, mode: 0o700 });
@@ -87,7 +88,8 @@ const spec = join(work, 'plugin');
 cpSync(join(repo, 'plugin'), spec, { recursive: true });
 const fixture = randomBytes(32).toString('hex');
 const driver = readFileSync(join(repo, 'test/native/accounts-driver.js'), 'utf8')
-  .replace('__MPS_FIXTURE__', fixture).replace('__MPS_TARGET_JSON__', JSON.stringify(target));
+  .replace('__MPS_FIXTURE__', fixture).replace('__MPS_TARGET_JSON__', JSON.stringify(target))
+  .replace('__MPS_PASSWORD_MODE__', JSON.stringify(passwordMode));
 writeFileSync(join(spec, 'service/app.js'), readFileSync(join(spec, 'service/app.js'), 'utf8') + '\n' + driver);
 writeFileSync(join(spec, 'index.mjs'), `
 import http from 'node:http';
@@ -126,10 +128,26 @@ http.Server.prototype.emit = function(event,...args) {
           original=await admin.observe(${JSON.stringify(target)});
           originalStored=comparable();
           const pairing=await requestPagePairing(${JSON.stringify(join(config, 'magpie-proxy-subscription', `page-service-${port}.json`))},
-            {scope:'accounts',admin:{baseUrl:${JSON.stringify(baseUrl)},
-              adminKey:readPairingAdminKey(${JSON.stringify(keyFile)})}});
+            ${passwordMode ? "{scope:'setup'}" : `{scope:'accounts',admin:{baseUrl:${JSON.stringify(baseUrl)},
+              adminKey:readPairingAdminKey(${JSON.stringify(keyFile)})}}`});
           res.end(JSON.stringify(pairing));
-        })().catch(()=>{res.writeHead(503);res.end('{}');});return true;
+        })().catch(async error=>{
+          writeFileSync(${JSON.stringify(join(work, 'initialization-error.json'))},
+            JSON.stringify({code:error.code??error.message}),{mode:0o600});
+          try {
+            const response=await fetch(${JSON.stringify(baseUrl + '/v1/magpie/admin/providers')},{
+              headers:{Authorization:'Bearer '+readPairingAdminKey(${JSON.stringify(keyFile)})}});
+            const raw=await response.json();
+            const provider=(Array.isArray(raw)?raw:raw.providers).find(row=>row.id==='codex');
+            writeFileSync(${JSON.stringify(join(work, 'provider-shape.json'))},JSON.stringify({
+              keys:Object.keys(provider),chosen:provider.chosen,preset:provider.preset,move:provider.move,
+              accountKeys:Object.keys(provider.account??{}),wsl:provider.account?.wsl,builtin:provider.account?.builtin,
+              logins:provider.account?.logins?.map(row=>({keys:Object.keys(row),agent:row.agent,on:row.on,
+                paused:row.paused,lapsed:row.lapsed,token:Boolean(row.token),accessOnly:row.accessOnly}))
+            }),{mode:0o600});
+          } catch {}
+          res.writeHead(503);res.end('{}');
+        });return true;
       }
       if(url.pathname==='/__mps/verify' && req.method==='GET') {
         (async()=>{
@@ -207,7 +225,7 @@ const run = (program, args, extra = {}) => execFileSync(...invocation(program, a
 const bun = code => run(bunBinary, ['-e', code]);
 const pause = ms => new Promise(resolvePause => setTimeout(resolvePause, ms));
 let keyId, child, log;
-const proof = { mode: live ? 'installed-native-explicit-live-account'
+const proof = { mode: passwordMode ? 'installed-native-password-account-wizard' : live ? 'installed-native-explicit-live-account'
   : 'installed-native-synthetic-account-real-profile-credential', work };
 console.log(`Installed native accounts experiment ${work}`);
 try {
@@ -235,7 +253,12 @@ try {
   assert(existsSync(join(work, 'result.json')), 'installed native account UI did not produce result');
   const result = JSON.parse(readFileSync(join(work, 'result.json'), 'utf8'));
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.equal(result.checks.length, 5);
+  assert.equal(result.checks.length, passwordMode ? 7 : 5);
+  if (passwordMode) {
+    const remaining = JSON.parse(readFileSync(join(config, 'caller-keys.json'), 'utf8'));
+    assert.deepEqual(remaining.map(row => row.id), [keyId]);
+    proof.dedicatedKeyRevoked = true;
+  }
   const admin = liveAdmin ?? createMagpieAdmin({ baseUrl, adminKey: key });
   const final = await admin.observe(target);
   assert.deepEqual(final.currentValue, live ? initialLive.currentValue : { kind: 'inherit' });
@@ -296,6 +319,15 @@ try {
       const item={service:'magpie-proxy-subscription.profile.v1',name:${JSON.stringify(name)}};
       await Bun.secrets.delete(item);assert.equal(await Bun.secrets.get(item),null);`);
     proof.testCredentialDeleted = true;
+  }
+  const authorizationRef = join(config, 'magpie-proxy-subscription/authorization/key.ref');
+  if (passwordMode && existsSync(authorizationRef) && proof.dedicatedKeyRevoked) {
+    const name = readFileSync(authorizationRef, 'utf8');
+    assert.match(name, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    bun(`import assert from 'node:assert/strict';
+      const item={service:'magpie-proxy-subscription.authorization.v1',name:${JSON.stringify(name)}};
+      await Bun.secrets.delete(item);assert.equal(await Bun.secrets.get(item),null);`);
+    proof.authorizationCredentialDeleted = true;
   }
   for (const socket of sockets) socket.destroy();
   if (listener) await new Promise(resolveClose => listener.close(resolveClose));

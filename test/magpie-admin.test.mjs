@@ -226,3 +226,18 @@ test('aborting a real loopback request closes its socket and does not leave the 
     })]);
   } finally { clearTimeout(timer); }
 });
+
+test('official 0.1.6991 reasoning replay and derived socket defaults survive proxy changes without entering the save form', async t => {
+  const state = { ...structuredClone(provider), replayReasoning: true, socketDefault: true };
+  const f = fixture(t, state), before = await f.admin.observe('team-user@example.invalid · Team');
+  const after = await f.admin.saveProxy(before, { kind: 'proxy', value: proxyValue });
+  assert.equal(after.currentValue.value, proxyValue);
+  assert.equal(f.state().replayReasoning, true); assert.equal(f.state().socketDefault, true);
+  const form = f.calls.find(row => row.url.endsWith('/provider/save')).options.body;
+  assert.equal(Object.hasOwn(form, 'replayReasoning'), false); assert.equal(Object.hasOwn(form, 'socketDefault'), false);
+  for (const field of ['replayReasoning', 'socketDefault']) {
+    const bad = fixture(t, { ...structuredClone(provider), [field]: 'true' });
+    await assert.rejects(bad.admin.observe('team-user@example.invalid · Team'), { code: 'ADMIN_UNSUPPORTED_DTO' });
+    assert.equal(bad.calls.some(row => row.url.endsWith('/provider/save')), false);
+  }
+});

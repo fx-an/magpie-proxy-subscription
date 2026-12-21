@@ -57,6 +57,12 @@ jobs:
         if: matrix.platform != 'linux'
         timeout-minutes: 10
         run: bun test/stock-native-ci.mjs
+      - name: Verify independent authorization system credentials
+        if: matrix.platform != 'linux'
+        timeout-minutes: 3
+        env:
+          MPS_AUTH_KEY_PROOF: ${{ runner.temp }}/mps-authorization-native-proof.json
+        run: bun test/page-authorization-native.mjs
       - name: Prepare Linux Secret Service
         if: matrix.platform == 'linux'
         timeout-minutes: 5
@@ -74,5 +80,6 @@ jobs:
           trap 'rm -rf "$XDG_DATA_HOME"' EXIT
           eval "$(printf '%s' 'synthetic-ci-keyring-password' | gnome-keyring-daemon --unlock --components=secrets)"
           bun test/system-keys-native.mjs
+          bun test/page-authorization-native.mjs
           xvfb-run -a bun test/stock-native-ci.mjs
           CREDENTIAL_TEST

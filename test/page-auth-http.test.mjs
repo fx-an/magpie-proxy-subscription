@@ -25,14 +25,14 @@ function request(base, path, { method = 'GET', headers = {}, json } = {}) {
     req.setTimeout(10000, () => req.destroy(new Error('test_timeout'))); req.on('error', reject); req.end(data);
   });
 }
-async function fixture(t, { initialize = true, openDelay = 0 } = {}) {
+async function fixture(t, { initialize = true, openDelay = 0, accountConnector, bindingFactory } = {}) {
   const root = temporaryPrivateDirectory(tmpdir(), 'mps-auth-http-'), keys = new Map();
   const provider = { async read(id) { return keys.has(id) ? Buffer.from(keys.get(id)) : null; }, async create(id, value) { keys.set(id, Buffer.from(value)); } };
   let now = 1000000;
-  const authorization = createPageAuthorization({ root, provider, now: () => now });
+  const authorization = createPageAuthorization({ root, provider, now: () => now, accountConnector, canDisconnectAccounts: async () => true });
   if (initialize) await authorization.initialize(authorization.issueSetup().code, password);
   const profileManager = createMagpieProfileManager({ configDirectory: root, provider });
-  const service = await startPageService({ authorization, profileManager: { async open() {
+  const service = await startPageService({ authorization, bindingFactory, profileManager: { async open() {
     if (openDelay) await new Promise(resolve => setTimeout(resolve, openDelay));
     return profileManager.open();
   } }, now: () => now });
@@ -156,4 +156,52 @@ test('thirty-day browser session cannot overflow the operation deadline timer', 
   const response = await f.call('/browser/api/operations', { method: 'POST', headers: browserHeaders(f, browser), json: addCommand() });
   assert.equal(response.status, 200, response.text);
   assert.equal(response.json().outcome, 'completed');
+});
+
+test('account wizard requires password and confirmation and upgrades the same session without exposing credentials', timeout, async t => {
+  let creates = 0, closed = 0;
+  const privateKey = 'k'.repeat(43);
+  const connector = { async prepare() { return { name: 'synthetic-owned', adminKey: privateKey, baseUrl: 'http://127.0.0.1:3425' }; },
+    async connect(intent) { creates++; return { ...intent, id: 'synthetic-key', owned: true }; },
+    async verify() { return { baseUrl: 'http://127.0.0.1:3425' }; }, async remove() {} };
+  const bindingFactory = ({ adminKey }) => {
+    assert.equal(adminKey, privateKey);
+    return { async observe() { return { provider: 'codex', identityKey: 'synthetic', currentKind: 'inherit' }; },
+      createDraft() {}, previewChange() {}, previewRestore() {}, apply() {}, reconcile() {}, release() {}, close() { closed++; } };
+  };
+  const f = await fixture(t, { accountConnector: connector, bindingFactory }), session = await f.login();
+  for (const json of [{ password, confirm: false }, { password, confirm: true, baseUrl: 'http://evil.invalid' }])
+    assert.equal((await f.call('/api/auth/accounts/connect', { method: 'POST', headers: embeddedHeaders(session), json })).status, 400);
+  const connected = await f.call('/api/auth/accounts/connect', { method: 'POST', headers: embeddedHeaders(session), json: { password, confirm: true } });
+  assert.equal(connected.status, 200, connected.text); assert.equal(creates, 1);
+  const identity = await f.call('/api/auth/session', { headers: embeddedHeaders(session) });
+  assert.equal(identity.json().capabilities.includes('accounts.bind'), true);
+  assert.equal(identity.text.includes(privateKey), false);
+  const command = { operation: randomBytes(16).toString('hex'), action: 'account.observe', data: { target: 'synthetic@example.invalid' } };
+  const observed = await f.call('/api/operations', { method: 'POST', headers: embeddedHeaders(session), json: command });
+  assert.equal(observed.status, 200, observed.text); assert.equal(observed.json().outcome, 'completed');
+  assert.equal(observed.text.includes(privateKey), false);
+  assert.equal((await f.call('/api/operations', { method: 'POST', headers: embeddedHeaders(session), json: addCommand() })).json().outcome, 'completed');
+  assert.equal((await f.call('/api/auth/accounts/disconnect', { method: 'POST', headers: embeddedHeaders(session), json: { password, confirm: true } })).status, 200);
+  assert.equal(closed, 1);
+  assert.equal((await f.call('/api/operations', { method: 'POST', headers: embeddedHeaders(session), json: { ...command, operation: randomBytes(16).toString('hex') } })).status, 403);
+});
+
+test('disconnect-only profile access remains service-owned and closes exactly once', timeout, async t => {
+  const root = temporaryPrivateDirectory(tmpdir(), 'mps-auth-owner-'), keys = new Map();
+  const provider = { async read(id) { return keys.has(id) ? Buffer.from(keys.get(id)) : null; }, async create(id, value) { keys.set(id, Buffer.from(value)); } };
+  let opens = 0, closes = 0;
+  const host = await startMagpiePageHost({ configDirectory: root, port: 0, authorizationProvider: provider,
+    profileManager: { async open() { opens++; return { view() {}, hasBindings() { return false; }, close() { closes++; } }; } },
+    accountConnector: { async prepare() { return { name: 'synthetic' }; }, async connect(intent) { return intent; }, async verify() {}, async remove() {} } });
+  t.after(async () => { await host.close(); rmSync(root, { recursive: true, force: true }); });
+  const ticket = await requestPagePairing(host.handoffPath, { scope: 'setup' });
+  assert.equal((await request(host.url, '/api/auth/setup', { method: 'POST', json: { code: ticket.code, password } })).status, 200);
+  const login = await request(host.url, '/api/auth/login', { method: 'POST', json: { password, remember: false } });
+  const session = login.json(), options = { method: 'POST', headers: embeddedHeaders(session), json: { password, confirm: true } };
+  assert.equal((await request(host.url, '/api/auth/accounts/connect', options)).status, 200);
+  assert.equal(opens, 0);
+  assert.equal((await request(host.url, '/api/auth/accounts/disconnect', options)).status, 200);
+  assert.equal(opens, 1); assert.equal(closes, 0);
+  await host.close(); await host.close(); assert.equal(closes, 1);
 });

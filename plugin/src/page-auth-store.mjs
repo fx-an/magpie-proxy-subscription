@@ -20,7 +20,7 @@ export function authorizationKeys(api = Bun.secrets) {
     },
     async create(name, key) {
       if (await api.get({ service, name }) !== null) throw new Error('AUTH_KEY_EXISTS');
-      await api.set({ service, name, value: key.toString('base64url') });
+      await api.set({ service, name, value: key.toString('base64url'), ...(process.platform === 'win32' ? { persist: 'local' } : {}) });
     },
   };
 }
@@ -137,5 +137,26 @@ export async function openAuthorizationStore({ root, provider = authorizationKey
     if (lockIdentity) {
       try { const st = lstatSync(lock); if (st.dev === lockIdentity.dev && st.ino === lockIdentity.ino) unlinkSync(lock); } catch { /* Keep uncertain ownership. */ }
     }
+  }
+}
+
+export async function withAccountAuthorizationLock(root, operation) {
+  const directory = join(root, 'authorization'); assertPrivateDirectory(directory);
+  const path = join(directory, 'account-operation.sqlite');
+  const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+  try { assertPrivateFile(path, fstatSync(fd)); } finally { closeSync(fd); }
+  const lock = new Database(path, { strict: true, readwrite: true, create: false });
+  let held = false;
+  try {
+    lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE;'); held = true;
+    const version = lock.query('PRAGMA user_version').get().user_version;
+    if (version !== 0 && version !== 1 || lock.query('SELECT 1 FROM sqlite_master LIMIT 1').get()) throw new Error('ACCOUNT_LOCK_UNAVAILABLE');
+    if (version === 0) lock.exec('PRAGMA user_version=1;');
+    return await operation();
+  } catch (error) {
+    if (!held) throw Object.assign(new Error('account_connection_busy'), { code: 'account_connection_busy', status: 409 });
+    throw error;
+  } finally {
+    try { if (held) lock.exec('ROLLBACK;'); } finally { lock.close(); }
   }
 }

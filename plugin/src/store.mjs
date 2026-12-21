@@ -398,6 +398,7 @@ export function openStore(directory, key, existing = false) {
     });
   }
   return {
+    hasBindings() { return Boolean(one('SELECT 1 FROM account_bindings LIMIT 1')); },
     createBinding({ provider, identityKind, identityKey, exitId, reviewedScope, originalValue } = {}) {
       const identity = { provider, identityKind, identityKey };
       const identityDigest = bindingIdentityDigest(secrets, identity);

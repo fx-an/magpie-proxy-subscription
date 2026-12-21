@@ -8,10 +8,12 @@ import { createPageAuthorization } from './page-authorization.mjs';
 
 // The private handoff is for the local pairing CLI. No page, URL or Magpie
 // options value contains the issuer credential.
-export async function startMagpiePageHost({ port = 3477, configDirectory = process.cwd(), profileManager, backendFactory, bindingFactory, authorizationProvider } = {}) {
+export async function startMagpiePageHost({ port = 3477, configDirectory = process.cwd(), profileManager, backendFactory, bindingFactory, authorizationProvider, accountConnector } = {}) {
   const root = magpieProfileRoot(configDirectory);
-  const authorization = createPageAuthorization({ root, provider: authorizationProvider });
-  const service = await startPageService({ port, profileManager, backendFactory, bindingFactory, authorization });
+  let service;
+  const authorization = createPageAuthorization({ root, provider: authorizationProvider, accountConnector,
+    canDisconnectAccounts: async () => Boolean(service && !await service.hasAccountBindings()) });
+  service = await startPageService({ port, profileManager, backendFactory, bindingFactory, authorization });
   let path, identity;
   try {
     assertPrivateDirectory(root);

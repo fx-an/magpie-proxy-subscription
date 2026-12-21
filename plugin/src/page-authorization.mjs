@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { authorizationExists, openAuthorizationStore, readAuthorizationPresentation, writeAuthorizationPresentation } from './page-auth-store.mjs';
+import { authorizationExists, openAuthorizationStore, readAuthorizationPresentation, writeAuthorizationPresentation, withAccountAuthorizationLock } from './page-auth-store.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 export const validAuthorizationSecret = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -15,7 +15,7 @@ function granted(values) {
     throw fail('invalid_capabilities');
   return [...new Set(['profile.read', ...values])].sort();
 }
-export function createPageAuthorization({ root, provider, now = Date.now, password = Bun.password, browserDefault = false } = {}) {
+export function createPageAuthorization({ root, provider, now = Date.now, password = Bun.password, browserDefault = false, accountConnector, canDisconnectAccounts = async () => false } = {}) {
   let opening, store, closed = false, activePassword = false, attempts = [], setup;
   const access = new Map();
   const jobs = new Set();
@@ -45,7 +45,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
   function identity(record, session) {
     return { id: session.id, transport: session.transport, capabilities: [...session.capabilities],
       expires: session.expires, epoch: record.epoch, openInBrowser: record.openInBrowser,
-      accountsConnected: Boolean(record.admin), installation: record.installation };
+      accountsConnected: Boolean(record.admin), accountGeneration: record.accountGeneration ?? 0, installation: record.installation };
   }
   function find(record, token, transport) {
     if (!validAuthorizationSecret(token)) throw fail('unauthorized', 401);
@@ -69,6 +69,32 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       expires: now() + (transport === 'browser' && remember ? AUTH_REMEMBER_TTL : AUTH_DOCUMENT_TTL), remember };
     record.sessions.push(session);
     return { session, renewal };
+  }
+  function activeSession(record, id) {
+    const session = record.sessions.find(value => value.id === id && value.expires > now() && value.epoch === record.epoch);
+    if (!session) throw fail('unauthorized', 401);
+    return session;
+  }
+  async function verifiedOwner(id, value) {
+    const db = await open(), record = db.read();
+    activeSession(record, id);
+    await checkPassword(value, record);
+    if (db.read().epoch !== record.epoch) throw fail('unauthorized', 401);
+    return { db, record };
+  }
+  function accountGuard(db, id, epoch) {
+    const current = db.read(); activeSession(current, id);
+    if (current.epoch !== epoch) throw fail('unauthorized', 401);
+  }
+  function connected(db, pending, result) {
+    return db.mutate(record => {
+      if (record.admin?.name === result.name && !record.provisioning) return { connected: true, pending: false };
+      if (record.provisioning?.name !== pending.name) throw fail('account_connection_pending', 409);
+      record.admin = result; record.provisioning = null; record.accountGeneration = (record.accountGeneration ?? 0) + 1;
+      record.capabilities = granted([...new Set([...record.capabilities, 'accounts.bind'])]);
+      for (const session of record.sessions) session.capabilities = granted([...new Set([...session.capabilities, 'accounts.bind'])]);
+      return { connected: true, pending: false };
+    });
   }
   return Object.freeze({
     status() { return { initialized: Boolean(store?.read().password) || authorizationExists(root) }; },
@@ -143,6 +169,102 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       });
     }); },
     presentation() { return { openInBrowser: store ? store.read().openInBrowser : readAuthorizationPresentation(root, browserDefault).openInBrowser }; },
+    accountStatus(id) { return tracked(async () => {
+      const db = await open(), record = db.read(); activeSession(record, id);
+      let state = record.provisioning ? 'pending' : record.admin ? 'connected' : 'disconnected';
+      if (record.admin && accountConnector) {
+        try { await accountConnector.verify(record.admin); }
+        catch (error) { state = error.message === 'ADMIN_UNAUTHORIZED' ? 'revoked' : 'unavailable'; }
+      }
+      return { available: Boolean(accountConnector), connected: Boolean(record.admin), pending: Boolean(record.provisioning), state };
+    }); },
+    connectAccounts(id, value) { return tracked(async () => {
+      if (!accountConnector) throw fail('accounts_unavailable', 503);
+      const { db, record: before } = await verifiedOwner(id, value);
+      return withAccountAuthorizationLock(root, async () => {
+        const current = db.read(); activeSession(current, id);
+        if (current.admin) throw fail('accounts_already_connected', 409);
+        if (current.provisioning) throw fail('account_connection_pending', 409);
+        const intent = await accountConnector.prepare();
+        accountGuard(db, id, before.epoch);
+        db.mutate(record => {
+          if (record.admin || record.provisioning) throw fail('account_connection_pending', 409);
+          record.provisioning = intent;
+        });
+        let result;
+        try {
+          result = await accountConnector.connect(intent, next => db.mutate(record => {
+            if (record.provisioning?.name !== intent.name) throw fail('account_connection_pending', 409);
+            record.provisioning = next;
+          }), () => accountGuard(db, id, before.epoch));
+          accountGuard(db, id, before.epoch);
+        } catch { throw fail('account_connection_pending', 409); }
+        return connected(db, intent, result);
+      });
+    }); },
+    reconcileAccounts(id, value) { return tracked(async () => {
+      if (!accountConnector) throw fail('accounts_unavailable', 503);
+      const { db, record: before } = await verifiedOwner(id, value);
+      return withAccountAuthorizationLock(root, async () => {
+        const intent = db.read().provisioning;
+        if (!intent) throw fail('no_pending_account_connection', 409);
+        let result;
+        try { result = await accountConnector.reconcile(intent); }
+        catch { throw fail('account_connection_pending', 409); }
+        accountGuard(db, id, before.epoch);
+        return connected(db, intent, result);
+      });
+    }); },
+    clearPendingAccounts(id, value) { return tracked(async () => {
+      if (!accountConnector) throw fail('accounts_unavailable', 503);
+      const { db, record: before } = await verifiedOwner(id, value);
+      return withAccountAuthorizationLock(root, async () => {
+        accountGuard(db, id, before.epoch);
+        const intent = db.read().provisioning;
+        if (!intent) throw fail('no_pending_account_connection', 409);
+        await accountConnector.remove(intent, () => accountGuard(db, id, before.epoch));
+        db.mutate(record => {
+          if (record.provisioning?.name !== intent.name) throw fail('account_connection_pending', 409);
+          record.provisioning = null;
+        });
+        return { connected: false, pending: false };
+      });
+    }); },
+    disconnectAccounts(id, value) { return tracked(async () => {
+      if (!accountConnector) throw fail('accounts_unavailable', 503);
+      const { db, record: before } = await verifiedOwner(id, value);
+      return withAccountAuthorizationLock(root, async () => {
+        accountGuard(db, id, before.epoch);
+        const admin = db.read().admin;
+        if (!admin) throw fail('accounts_not_connected', 409);
+        if (!await canDisconnectAccounts()) throw fail('account_bindings_remain', 409);
+        accountGuard(db, id, before.epoch);
+        await accountConnector.remove(admin, () => accountGuard(db, id, before.epoch));
+        db.mutate(record => {
+          if (record.admin?.name !== admin.name) throw fail('account_connection_pending', 409);
+          record.admin = null; record.accountGeneration = (record.accountGeneration ?? 0) + 1;
+          record.capabilities = record.capabilities.filter(value => value !== 'accounts.bind');
+          for (const session of record.sessions) session.capabilities = session.capabilities.filter(value => value !== 'accounts.bind');
+        });
+        return { connected: false, pending: false };
+      });
+    }); },
+    withAccountOperation(id, operation) { return tracked(async () => {
+      if (!id && !authorizationExists(root)) return operation();
+      return withAccountAuthorizationLock(root, async () => {
+        if (id) activeSession((await open()).read(), id);
+        return operation();
+      });
+    }); },
+    accountCredentials(id) { return tracked(async () => {
+      if (!accountConnector) throw new Error('ACCOUNTS_UNAVAILABLE');
+      const db = await open(), record = db.read(), session = activeSession(record, id);
+      if (!session.capabilities.includes('accounts.bind') || !record.admin) throw new Error('ACCOUNTS_UNAVAILABLE');
+      const verified = await accountConnector.verify(record.admin);
+      const current = db.read(); activeSession(current, id);
+      if (!current.admin || current.accountGeneration !== record.accountGeneration) throw new Error('ACCOUNTS_UNAVAILABLE');
+      return { baseUrl: verified?.baseUrl ?? record.admin.baseUrl, adminKey: record.admin.adminKey };
+    }); },
     logoutAll(id, value) { return tracked(async () => {
       const db = await open(), before = db.read();
       if (!before.sessions.some(session => session.id === id && session.expires > now() && session.epoch === before.epoch)) throw fail('unauthorized', 401);

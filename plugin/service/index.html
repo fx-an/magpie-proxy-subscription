@@ -30,6 +30,20 @@
         <label for="auth-password-confirm">再次输入新管理密码</label><input id="auth-password-confirm" type="password" autocomplete="new-password" maxlength="1024">
         <button id="auth-setup" type="button">保存管理密码并登录</button>
       </div>
+      <section id="accounts-connection" hidden aria-label="账号管理授权">
+        <h2>连接 Magpie 账号管理</h2>
+        <p>将通过官方命令创建插件专用的 admin local 管理密钥，并使用系统凭据保护后长期保存。该权限还可管理供应商、账号和网关密钥，范围大于账号代理。连接完成后仍需逐次预览并确认账号绑定，不会自动发送模型请求。</p>
+        <p id="account-auth-status" role="status">正在读取账号授权状态。</p>
+        <label for="account-auth-password">重新输入管理密码</label><input id="account-auth-password" type="password" autocomplete="current-password" maxlength="1024">
+        <label><input id="account-auth-confirm" type="checkbox"><span id="account-auth-consent">同意创建并安全保存上述专用管理密钥</span></label>
+        <div class="actions">
+          <button id="account-auth-connect" type="button" disabled>连接账号管理</button>
+          <button id="account-auth-reconcile" type="button" hidden>只读核对上次连接</button>
+          <button id="account-auth-clear" type="button" hidden>清理未完成的专用密钥</button>
+          <button id="account-auth-disconnect" type="button" hidden>断开账号管理</button>
+          <button id="account-auth-refresh" type="button">刷新授权状态</button>
+        </div>
+      </section>
       <p id="auth-status" role="status" aria-live="polite"></p>
       <div id="auth-recovery" hidden><button id="show-auth-recovery" type="button">使用本机恢复码重设密码</button></div>
       <button id="auth-logout-all" type="button" hidden>退出全部页面</button>

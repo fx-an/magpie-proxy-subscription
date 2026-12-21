@@ -14,7 +14,7 @@ export function pageTransport(req, host) {
   } else if (req.headers.origin && req.headers.origin !== 'null') throw fail('bad_origin', 403);
   return { browser, path };
 }
-export function createPageAuthorizationHTTP({ authorization, getHost, readJSON, send, now = Date.now, onRevoke = () => {} }) {
+export function createPageAuthorizationHTTP({ authorization, getHost, readJSON, send, now = Date.now, onRevoke = () => {}, onAccountsChanged = async () => {} }) {
   const cookieName = () => `mps_browser_${getHost().split(':').at(-1)}`;
   function cookie(req) {
     const values = String(req.headers.cookie ?? '').split(';').map(part => part.trim()).filter(part => part.startsWith(`${cookieName()}=`));
@@ -68,17 +68,28 @@ export function createPageAuthorizationHTTP({ authorization, getHost, readJSON, 
       return true;
     },
     async authenticatedRoute(req, res, path, browser, current) {
-      if (!['/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all'].includes(path)) return false;
+      if (!['/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all', '/api/auth/accounts', '/api/auth/accounts/connect', '/api/auth/accounts/reconcile', '/api/auth/accounts/clear-pending', '/api/auth/accounts/disconnect'].includes(path)) return false;
+      if (req.method === 'GET' && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0))) throw fail('body_forbidden');
       if (path === '/api/auth/session') {
         if (req.method !== 'GET') throw fail('method_not_allowed', 405);
         if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)) throw fail('body_forbidden');
         send(res, 200, current);
+      } else if (path === '/api/auth/accounts') {
+        if (req.method !== 'GET') throw fail('method_not_allowed', 405);
+        send(res, 200, await authorization.accountStatus(current.id));
       } else {
         if (req.method !== 'POST') throw fail('method_not_allowed', 405);
-        const body = await readJSON(req, { pairing: false, limit: 2048 });
+        const body = await readJSON(req, { pairing: false, limit: 4096 });
         if (path === '/api/auth/preferences') {
           if (!exact(body, ['openInBrowser'])) throw fail('invalid_preferences');
           send(res, 200, await authorization.preferences(current.id, body.openInBrowser));
+        } else if (path.startsWith('/api/auth/accounts/')) {
+          if (!exact(body, ['password', 'confirm']) || body.confirm !== true) throw fail('confirmation_required');
+          const method = { '/api/auth/accounts/connect': 'connectAccounts', '/api/auth/accounts/reconcile': 'reconcileAccounts',
+            '/api/auth/accounts/clear-pending': 'clearPendingAccounts', '/api/auth/accounts/disconnect': 'disconnectAccounts' }[path];
+          const result = await authorization[method](current.id, body.password);
+          await onAccountsChanged();
+          send(res, 200, result);
         } else {
           if (!exact(body, ['password', 'confirm']) || body.confirm !== true) throw fail('confirmation_required');
           const result = await authorization.logoutAll(current.id, body.password);

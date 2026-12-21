@@ -6,7 +6,7 @@ async function initialize(_input, options) {
   if (!pageHost) {
     pageHost = import('./src/page-host.mjs')
       .then(async ({ startMagpiePageHost }) => {
-        let profileManager, backendFactory, bindingFactory;
+        let profileManager, backendFactory, bindingFactory, accountConnector;
         if (options.profileEnabled === true) {
           const { createMagpieProfileManager } = await import('./src/magpie-profile.mjs');
           profileManager = createMagpieProfileManager();
@@ -15,6 +15,8 @@ async function initialize(_input, options) {
             backendFactory = store => createPageBackend({ root: profileManager.root, store });
           }
           if (options.accountsEnabled === true) {
+            const { createLocalAccountConnection } = await import('./src/page-account-connection.mjs');
+            accountConnector = createLocalAccountConnection({ configDirectory: process.cwd() });
             const { createBindingOperations } = await import('./src/binding-operations.mjs');
             const { createMagpieAdmin } = await import('./src/magpie-admin.mjs');
             bindingFactory = ({ store, baseUrl, adminKey }) => createBindingOperations({
@@ -22,7 +24,7 @@ async function initialize(_input, options) {
             });
           }
         }
-        return startMagpiePageHost({ port: options.port, profileManager, backendFactory, bindingFactory });
+        return startMagpiePageHost({ port: options.port, profileManager, backendFactory, bindingFactory, accountConnector });
       })
       .catch(error => { pageHost = undefined; throw error; });
   }

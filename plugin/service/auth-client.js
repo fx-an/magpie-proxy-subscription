@@ -8,6 +8,7 @@
   let shown = true;
   let dirtyPreference = false, bridgeReady = false, bridgeRemote = true, bridgeId = 90000;
   const pendingBridge = new Map();
+  let accountState, accountBusy = false;
   const errorMessage = error => error.status === 429 ? '尝试过于频繁，请稍后重试。'
     : error.code === 'password_requirements' ? '管理密码至少需要 12 个字符。'
     : error.status === 401 ? '密码或初始化码无效，请核对后重试。'
@@ -15,7 +16,7 @@
   const report = text => { get('auth-status').textContent = text; };
   const emit = () => { for (const listener of listeners) listener(session); };
   async function raw(path, options = {}) {
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000);
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), path.startsWith('api/auth/accounts/') ? 60000 : 15000);
     try {
       const response = await fetch(path, { ...options, cache: 'no-store', redirect: 'error',
         credentials: browser ? 'same-origin' : 'omit', signal: controller.signal });
@@ -58,6 +59,7 @@
     get('legacy-pairing').hidden = Boolean(session) || browser;
     get('auth-recovery').hidden = Boolean(session) || !initialized;
     get('auth-logout-all').hidden = !session;
+    if (!session) { get('accounts-connection').hidden = true; accountState = undefined; get('account-auth-password').value = ''; get('account-auth-confirm').checked = false; }
   }
   function validate(result) {
     if (!result || !/^[A-Za-z0-9_-]{43}$/.test(result.id ?? '') || !Array.isArray(result.capabilities) ||
@@ -84,6 +86,7 @@
     if (dirtyPreference) {
       try { await savePreference(); } catch { report('已登录，打开方式尚未保存，请稍后重新选择。'); }
     }
+    await refreshAccounts();
   }
   async function login() {
     const attempt = ++authGeneration;
@@ -161,6 +164,58 @@
       report('宿主暂不支持直接打开，可手动打开下方本机地址，或继续内嵌使用。');
     });
   });
+  function renderAccounts() {
+    get('accounts-connection').hidden = !session || !accountState?.available;
+    for (const id of ['account-auth-connect', 'account-auth-reconcile', 'account-auth-clear', 'account-auth-disconnect', 'account-auth-refresh']) get(id).disabled = accountBusy || id !== 'account-auth-refresh' && accountState?.state === 'unavailable';
+    get('account-auth-connect').hidden = Boolean(accountState?.connected || accountState?.pending);
+    get('account-auth-reconcile').hidden = !accountState?.pending;
+    get('account-auth-clear').hidden = !accountState?.pending;
+    get('account-auth-disconnect').hidden = !accountState?.connected;
+    get('account-auth-consent').textContent = accountState?.connected
+      ? '确认撤销插件专用管理密钥，已先恢复账号代理并解除本地引用'
+      : accountState?.pending ? '确认核对或清理上次连接的专用密钥，不重新创建'
+      : '同意创建并安全保存上述专用管理密钥';
+    const messages = { connected: '账号管理已连接。', disconnected: '尚未连接账号管理。', pending: '上次连接结果尚未确认，请先核对或清理，不会重复创建。',
+      revoked: '专用管理密钥已失效，请先断开并核对，再决定重新连接。', unavailable: '连接凭据已保存，当前无法验证，请稍后刷新状态。' };
+    get('account-auth-status').textContent = messages[accountState?.state] ?? '账号授权状态暂不可用。';
+  }
+  async function refreshAccounts() {
+    if (!session) return;
+    const owner = session.id;
+    try {
+      const state = await authenticated('api/auth/accounts');
+      if (session?.id !== owner) return;
+      accountState = state; renderAccounts();
+    } catch {
+      if (session?.id === owner) { accountState = { ...accountState, available: true, state: 'unavailable' }; renderAccounts(); }
+    }
+  }
+  async function accountRequest(action) {
+    if (!session || accountBusy || !accountState) return;
+    const value = get('account-auth-password').value; get('account-auth-password').value = '';
+    if (!get('account-auth-confirm').checked) { report('请先阅读并勾选账号管理授权确认。'); return; }
+    const owner = session.id; accountBusy = true; renderAccounts();
+    get('account-auth-confirm').checked = false;
+    try {
+      await authenticated(`api/auth/accounts/${action}`, json({ password: value, confirm: true }));
+      if (session?.id !== owner) return;
+      const updated = await authenticated('api/auth/session');
+      await accept({ ...session, ...updated, ...(browser ? {} : { token: accessToken, renewal, accessExpires }) });
+      report(action === 'connect' || action === 'reconcile' ? '账号管理连接已确认，绑定账号仍需单独预览和确认。' : '专用账号管理连接已清理，订阅和代理运行保持原样。');
+    } catch (error) {
+      if (session?.id !== owner) return;
+      report(error.code === 'account_connection_pending' ? '连接结果尚未确认，请先只读核对或清理，不会重复创建。'
+        : error.code === 'account_connection_busy' ? '账号连接操作仍在进行，请稍后核对。'
+        : error.code === 'account_bindings_remain' ? '仍有账号代理引用，请先恢复原代理并解除本地引用。' : errorMessage(error));
+      await refreshAccounts();
+    } finally { accountBusy = false; if (session?.id === owner) renderAccounts(); }
+  }
+  for (const [id, action] of [['account-auth-connect', 'connect'], ['account-auth-reconcile', 'reconcile'], ['account-auth-clear', 'clear-pending'], ['account-auth-disconnect', 'disconnect']])
+    get(id).addEventListener('click', () => accountRequest(action));
+  get('account-auth-refresh').addEventListener('click', async () => {
+    try { await globalThis.mpsAuthorization.recover(); } catch { /* Keep the last view and report availability below. */ }
+    await refreshAccounts();
+  });
   get('auth-login').addEventListener('click', login);
   get('auth-password').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); login(); } });
   get('auth-setup').addEventListener('click', setup);
@@ -189,7 +244,12 @@
           if (!session || result.id !== session.id) return false;
           accessToken = result.token; accessExpires = result.accessExpires;
         }
-        await authenticated('api/auth/session');
+        const updated = await authenticated('api/auth/session');
+        if (!session || session.id !== updated.id) return false;
+        const changed = JSON.stringify(session.capabilities) !== JSON.stringify(updated.capabilities) ||
+          session.accountGeneration !== updated.accountGeneration;
+        session = { ...session, ...updated };
+        if (changed) emit();
         return true;
       } catch (error) {
         if (error.status === 401) { forget(); report('登录已失效，请重新输入管理密码。'); return false; }

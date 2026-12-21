@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../plugin/service/auth-client.js', import.m
 const json = value => ({ ok: true, json: async () => value });
 const id = 'i'.repeat(43), access = 'a'.repeat(43), renewal = 'r'.repeat(43), csrf = 'c'.repeat(43);
 async function flush() { for (let i = 0; i < 40; i++) await Promise.resolve(); }
-async function fixture(fetch, { browser = false, initialized = true, hello = { service: '' } } = {}) {
+async function fixture(fetch, { browser = false, initialized = true, hello = { service: '' }, accounts } = {}) {
   const elements = new Map(), handlers = new Map(), sent = [], timers = new Map();
   let timer = 0, context;
   function element() { return { hidden: false, disabled: false, checked: false, value: '', textContent: '', handlers: new Map(),
@@ -25,6 +25,7 @@ async function fixture(fetch, { browser = false, initialized = true, hello = { s
     history: { replaceState() {} },
     setTimeout(fn) { timers.set(++timer, fn); return timer; }, clearTimeout(id) { timers.delete(id); },
     fetch: async (path, options) => {
+      if (path === 'api/auth/accounts' && !accounts) return json({ available: false, connected: false, pending: false, state: 'disconnected' });
       if (path === 'api/auth/status') return json({ enabled: true, initialized, openInBrowser: false });
       return fetch(path, options);
     } };
@@ -149,4 +150,56 @@ test('embedded access renewal updates wire credentials while keeping the busines
   assert.equal(renewals, 1); assert.equal(events, 1);
   assert.equal(first.headers.Authorization, `Bearer ${'n'.repeat(43)}`);
   assert.equal(second.headers.Authorization, first.headers.Authorization);
+});
+
+test('account wizard requires fresh consent, clears its password and refreshes the same session capabilities', async () => {
+  let connected = false, writes = 0, f;
+  const identity = () => ({ ...embedded(), capabilities: [...embedded().capabilities, ...(connected ? ['accounts.bind'] : [])] });
+  f = await fixture(async (path, options) => {
+    if (path === 'api/auth/login' || path === 'api/auth/session') return json(identity());
+    if (path === 'api/auth/accounts') return json({ available: true, connected, pending: false, state: connected ? 'connected' : 'disconnected' });
+    assert.equal(path, 'api/auth/accounts/connect'); writes++;
+    assert.equal(f.get('account-auth-password').value, '');
+    assert.deepEqual(JSON.parse(options.body), { password: 'synthetic-account-password', confirm: true });
+    connected = true; return json({ connected: true });
+  }, { accounts: true });
+  await f.login(); assert.equal(f.get('accounts-connection').hidden, false);
+  f.get('account-auth-password').value = 'synthetic-account-password';
+  await f.get('account-auth-connect').trigger('click'); assert.equal(writes, 0);
+  f.get('account-auth-password').value = 'synthetic-account-password'; f.get('account-auth-confirm').checked = true;
+  let update; f.api.onChange(value => { update = value; });
+  await f.get('account-auth-connect').trigger('click');
+  assert.equal(writes, 1); assert.equal(update.id, id); assert(update.capabilities.includes('accounts.bind'));
+  assert.equal(f.get('account-auth-connect').hidden, true); assert.equal(f.get('account-auth-disconnect').hidden, false);
+  assert.equal(f.get('account-auth-confirm').checked, false);
+});
+
+test('lost account connection response reads pending status and never retries the creation automatically', async () => {
+  let pending = false, writes = 0;
+  const f = await fixture(async path => {
+    if (path === 'api/auth/login' || path === 'api/auth/session') return json(embedded());
+    if (path === 'api/auth/accounts') return json({ available: true, connected: false, pending, state: pending ? 'pending' : 'disconnected' });
+    assert.equal(path, 'api/auth/accounts/connect'); writes++; pending = true; throw new Error('lost response');
+  }, { accounts: true });
+  await f.login(); f.get('account-auth-password').value = 'synthetic-account-password'; f.get('account-auth-confirm').checked = true;
+  await f.get('account-auth-connect').trigger('click'); await flush();
+  assert.equal(writes, 1); assert.equal(f.get('account-auth-connect').hidden, true);
+  assert.equal(f.get('account-auth-reconcile').hidden, false); assert.equal(f.get('account-auth-clear').hidden, false);
+  assert.equal(f.get('account-auth-password').value, '');
+  await f.get('account-auth-refresh').trigger('click'); assert.equal(writes, 1);
+});
+
+test('refresh propagates account capability changes from another page without changing this page login', async () => {
+  let connected = false, last;
+  const f = await fixture(async path => {
+    if (path === 'api/auth/accounts') return json({ available: true, connected, pending: false, state: connected ? 'connected' : 'disconnected' });
+    return json({ ...embedded(), accountGeneration: connected ? 1 : 2,
+      capabilities: [...embedded().capabilities, ...(connected ? ['accounts.bind'] : [])] });
+  }, { accounts: true });
+  await f.login(); f.api.onChange(value => { last = value; });
+  connected = true; await f.get('account-auth-refresh').trigger('click');
+  assert.equal(last.id, id); assert(last.capabilities.includes('accounts.bind'));
+  connected = false; await f.get('account-auth-refresh').trigger('click');
+  assert.equal(last.id, id); assert(!last.capabilities.includes('accounts.bind'));
+  assert.equal(f.api.active, true);
 });

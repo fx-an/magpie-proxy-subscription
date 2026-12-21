@@ -112,6 +112,15 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
   const authHTTP = createPageAuthorizationHTTP({ authorization, getHost: () => host,
     readJSON: bodyJSON, send: sendJSON, now,
     onRevoke() { for (const [key, session] of sessions) if (session.authId) revoke(key); },
+    async onAccountsChanged() {
+      const closing = [];
+      for (const session of sessions.values()) if (session.authId) {
+        session.admin = undefined;
+        if (session.bindingOpening) closing.push(session.bindingOpening.then(value => value.close()).catch(() => {}));
+        session.bindingOpening = undefined;
+      }
+      await Promise.all(closing);
+    },
   });
   const can = (session, capability) => session.capabilities?.includes(capability);
   const server = http.createServer({ maxHeaderSize: 8192 }, async (req, res) => {
@@ -129,12 +138,12 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           `connect-src 'self' http://${host}; base-uri 'none'; form-action 'none'; ` +
           (browser ? `frame-ancestors 'none'` : `sandbox allow-scripts; frame-ancestors 'self' wails://localhost http://wails.localhost`));
       }
-      if (path.startsWith('/api/auth/') && !['/api/auth/status', '/api/auth/setup', '/api/auth/login', '/api/auth/renew', '/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all'].includes(path)) throw fail(404, 'not_found');
+      if (path.startsWith('/api/auth/') && !['/api/auth/status', '/api/auth/setup', '/api/auth/login', '/api/auth/renew', '/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all', '/api/auth/accounts', '/api/auth/accounts/connect', '/api/auth/accounts/reconcile', '/api/auth/accounts/clear-pending', '/api/auth/accounts/disconnect'].includes(path)) throw fail(404, 'not_found');
       if (path.startsWith('/api/auth/') && !browser && req.method === 'OPTIONS') {
-        const get = ['/api/auth/status', '/api/auth/session'].includes(path);
+        const get = ['/api/auth/status', '/api/auth/session', '/api/auth/accounts'].includes(path);
         const requested = req.headers['access-control-request-headers']?.split(',').map(value => value.trim().toLowerCase()).sort().join(',');
         const expected = get ? (path.endsWith('status') ? undefined : 'authorization') :
-          ['/api/auth/preferences', '/api/auth/logout-all'].includes(path) ? 'authorization,content-type' : 'content-type';
+          ['/api/auth/preferences', '/api/auth/logout-all', '/api/auth/accounts', '/api/auth/accounts/connect', '/api/auth/accounts/reconcile', '/api/auth/accounts/clear-pending', '/api/auth/accounts/disconnect'].includes(path) ? 'authorization,content-type' : 'content-type';
         if (req.headers.origin !== 'null' || req.headers['access-control-request-method'] !== (get ? 'GET' : 'POST') ||
             requested !== expected || req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)) throw fail(403, 'bad_preflight');
         res.setHeader('Access-Control-Allow-Origin', 'null');
@@ -152,7 +161,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
       }
       const operationPath = ['/api/operations', '/api/operations/status'].includes(path);
       if (!files.has(path) && !['/internal/pairing', '/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path) &&
-          !operationPath && !['/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all'].includes(path))
+          !operationPath && !['/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all', '/api/auth/accounts', '/api/auth/accounts/connect', '/api/auth/accounts/reconcile', '/api/auth/accounts/clear-pending', '/api/auth/accounts/disconnect'].includes(path))
         throw fail(404, 'not_found');
       const hasBody = req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0;
       if (!browser && req.method === 'OPTIONS' && (['/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path) || operationPath)) {
@@ -302,7 +311,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             expires: sessions.get(token).expires + SESSION_TTL };
           operations.set(command.operation, operation);
           const owned = operation;
-          owned.promise = (async () => {
+          const execute = async () => {
             const store = await openProfile();
             prune();
             if (closing || !sessions.has(token) || res.destroyed || controller.signal.aborted)
@@ -311,6 +320,13 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             let bindings;
             if (requiresAccountScope(command.action)) {
               const session = sessions.get(token);
+              if (session?.authId) {
+                const credentials = await authorization.accountCredentials(session.authId);
+                if (session.bindingOpening && (session.admin?.baseUrl !== credentials.baseUrl || session.admin?.adminKey !== credentials.adminKey)) {
+                  await (await session.bindingOpening).close(); session.bindingOpening = undefined;
+                }
+                session.admin = credentials;
+              }
               if (!bindingFactory || !session?.admin) throw new Error('ACCOUNTS_UNAVAILABLE');
               if (!session.bindingOpening) {
                 const credentials = session.admin;
@@ -331,7 +347,9 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
               throw new Error('OPERATION_CANCELLED');
             const result = await createPageOperations({ store, backend, bindings }).execute(command, controller.signal);
             return { operation: command.operation, action: command.action, outcome: 'completed', result };
-          })().catch(error => ({
+          };
+          owned.promise = (requiresAccountScope(command.action) && authorization
+            ? authorization.withAccountOperation(current.authId, execute) : execute()).catch(error => ({
             operation: command.operation, action: command.action,
             outcome: 'failed', error: pageOperationError(error),
           })).then(response => {
@@ -406,6 +424,11 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
   host = `127.0.0.1:${server.address().port}`;
   return Object.freeze({
     url: `http://${host}`, issuer, instance,
+    async hasAccountBindings() {
+      if (closing || !profileManager) return true;
+      const store = await openProfile();
+      return typeof store.hasBindings !== 'function' || store.hasBindings();
+    },
     close() {
       if (!closing) {
         for (const value of pending.values()) {

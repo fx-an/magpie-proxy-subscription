@@ -21,3 +21,5 @@ input[type="checkbox"] { width: auto; }
 details { margin: 1rem 0; }
 summary { cursor: pointer; }
 #browser-address { overflow-wrap: anywhere; }
+
+#accounts-connection { display: grid; gap: .65rem; border-top: 1px solid #8886; padding-top: 1rem; }

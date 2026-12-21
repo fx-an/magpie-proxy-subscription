@@ -27,7 +27,7 @@
       <div id="setup-panel" hidden>
         <div class="section-heading"><h2>设置管理密码</h2><button class="text-button" data-open-help type="button" aria-haspopup="dialog" aria-controls="help-dialog">如何获取初始化码</button></div>
         <label for="auth-setup-code">一次性初始化或恢复码</label><input id="auth-setup-code" type="password" autocomplete="off" maxlength="43">
-        <label for="auth-setup-password">新管理密码，至少 12 个字符</label><input id="auth-setup-password" type="password" autocomplete="new-password" maxlength="1024">
+        <label for="auth-setup-password">新管理密码</label><input id="auth-setup-password" type="password" autocomplete="new-password" maxlength="1024">
         <label for="auth-password-confirm">再次输入新管理密码</label><input id="auth-password-confirm" type="password" autocomplete="new-password" maxlength="1024">
         <button id="auth-setup" type="button">保存管理密码并登录</button>
       </div>
@@ -195,7 +195,7 @@
         <h3>首次设置</h3>
         <p>在运行 Magpie 的电脑上，用 Bun 执行插件中的命令，取得一次性初始化码。将下列占位路径替换为实际位置。</p>
         <pre><code>bun &lt;插件目录&gt;/pair.mjs --setup &lt;Magpie配置目录&gt;/magpie-proxy-subscription/page-service-3477.json</code></pre>
-        <p>使用自定义端口时替换文件名中的 3477。码在两分钟内有效，仅可使用一次。设置至少 12 个字符的管理密码后，后续直接使用密码登录。</p>
+        <p>使用自定义端口时替换文件名中的 3477。码在两分钟内有效，仅可使用一次。管理密码自行设置，不能为空，不要求最短长度或字符组合。后续直接使用密码登录。</p>
       </section>
       <section>
         <h3>打开方式与登录</h3>

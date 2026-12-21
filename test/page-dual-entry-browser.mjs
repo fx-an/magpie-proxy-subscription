@@ -47,7 +47,7 @@ function record(value) { checks.push(value); console.log(`PASS ${value}`); }
 try {
   await start(); await launch();
   let page = context.pages()[0] ?? await context.newPage();
-  const password = 'synthetic-browser-password-482193';
+  const password = '1';
   await page.goto(`${info.url}/browser/#prefer-browser`);
   await page.locator('#setup-panel').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#help-dialog').isVisible(), false);

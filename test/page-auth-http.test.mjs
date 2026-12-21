@@ -12,7 +12,7 @@ import { createMagpieProfileManager } from '../plugin/src/magpie-profile.mjs';
 import { startMagpiePageHost } from '../plugin/src/page-host.mjs';
 import { requestPagePairing } from '../plugin/src/page-pairing.mjs';
 
-const timeout = { timeout: 120000 }, password = 'http-synthetic-password-482193';
+const timeout = { timeout: 120000 }, password = '1';
 function request(base, path, { method = 'GET', headers = {}, json } = {}) {
   const url = new URL(base), data = json === undefined ? undefined : JSON.stringify(json);
   return new Promise((resolve, reject) => {

@@ -4,7 +4,7 @@
   const fixture = '__MPS_FIXTURE__';
   const passwordMode = __MPS_PASSWORD_MODE__;
   const realOpen = __MPS_NATIVE_OPEN__;
-  const password = 'synthetic-native-page-password-482193';
+  const password = '1';
   const checks = [];
   let stage = 'pair';
   const element = id => document.getElementById(id);

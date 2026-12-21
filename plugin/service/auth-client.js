@@ -10,7 +10,7 @@
   const pendingBridge = new Map();
   let accountState, accountBusy = false;
   const errorMessage = error => error.status === 429 ? '尝试过于频繁，请稍后重试。'
-    : error.code === 'password_requirements' ? '管理密码至少需要 12 个字符。'
+    : error.code === 'password_requirements' ? '请输入有效的非空管理密码。'
     : error.status === 401 ? '密码或初始化码无效，请核对后重试。'
     : '连接未完成，请确认后台可用后重试。';
   const report = text => { get('auth-status').textContent = text; };

@@ -41,7 +41,7 @@ test('public authorization status and issuing setup stay free of credential acce
 test('setup is bounded, one-time and cannot be reused or reissued after initialization', timeout, async t => {
   const f = fixture(t), auth = f.open();
   let ticket = auth.issueSetup();
-  await assert.rejects(auth.initialize(ticket.code, 'short'), /password_requirements/);
+  await assert.rejects(auth.initialize(ticket.code, ''), /password_requirements/);
   f.advance(120000);
   await assert.rejects(auth.initialize(ticket.code, password), /invalid_setup/);
   ticket = auth.issueSetup();
@@ -50,6 +50,32 @@ test('setup is bounded, one-time and cannot be reused or reissued after initiali
   assert.deepEqual(auth.status(), { initialized: true });
   assert.throws(() => auth.issueSetup(), /already_initialized/);
   await assert.rejects(auth.initialize(ticket.code, password), /invalid_setup/);
+});
+
+test('passwords have no minimum length or composition requirement and preserve exact input', timeout, async t => {
+  for (const value of ['1', 'a', '中', ' a ', 'a'.repeat(1024)]) {
+    const f = fixture(t), auth = f.open();
+    await auth.initialize(auth.issueSetup().code, value);
+    await assert.rejects(auth.login(`${value}x`, 'embedded'), /invalid_login/);
+    const embedded = await auth.login(value, 'embedded');
+    const browser = await auth.login(value, 'browser');
+    assert.equal((await auth.authenticate(embedded.token, 'embedded')).id, embedded.id);
+    assert.equal((await auth.authenticate(browser.renewal, 'browser')).id, browser.id);
+    await auth.close();
+    const reopened = f.open();
+    assert.equal((await reopened.login(value, 'embedded')).transport, 'embedded');
+  }
+});
+
+test('empty, non-string, oversized and null-byte passwords are rejected before saving credentials', timeout, async t => {
+  const f = fixture(t), auth = f.open();
+  const ticket = auth.issueSetup();
+  for (const value of ['', null, undefined, 123, 'a\u0000b', 'a'.repeat(1025), '中'.repeat(342)])
+    await assert.rejects(auth.initialize(ticket.code, value), /password_requirements/);
+  assert.deepEqual(f.stats(), { reads: 0, creates: 0 });
+  assert.deepEqual(auth.status(), { initialized: false });
+  await auth.initialize(ticket.code, '1');
+  assert.equal((await auth.login('1', 'embedded')).transport, 'embedded');
 });
 
 test('password is Argon2id and disk contains no plaintext password, sessions or account keys', timeout, async t => {
@@ -146,7 +172,7 @@ test('unsafe reference and database permissions are rejected on reopen', timeout
 test('private password recovery invalidates every session while keeping authorized capabilities', timeout, async t => {
   const f = await initialized(t), embedded = await f.auth.login(password, 'embedded'), browser = await f.auth.login(password, 'browser', true);
   const recovery = f.auth.issueSetup(['profile.read'], true);
-  const next = 'recovered-synthetic-password-54321';
+  const next = '2';
   await f.auth.initialize(recovery.code, next);
   await assert.rejects(f.auth.renew(embedded.renewal), /unauthorized/);
   await assert.rejects(f.auth.authenticate(browser.renewal, 'browser'), /unauthorized/);

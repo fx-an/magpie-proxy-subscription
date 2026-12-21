@@ -9,7 +9,7 @@ export const AUTH_DOCUMENT_TTL = 24 * 60 * 60000;
 export const AUTH_REMEMBER_TTL = 30 * AUTH_DOCUMENT_TTL;
 const capabilities = ['profile.read', 'profile.manage', 'runtime.operate', 'accounts.bind'];
 const fail = (code, status = 400) => Object.assign(new Error(code), { code, status });
-function passwordValid(value) { return typeof value === 'string' && value.length >= 12 && Buffer.byteLength(value) <= 1024 && !/[\u0000]/.test(value); }
+function passwordValid(value) { return typeof value === 'string' && value.length > 0 && Buffer.byteLength(value) <= 1024 && !/[\u0000]/.test(value); }
 function granted(values) {
   if (!Array.isArray(values) || !values.length || values.some(value => !capabilities.includes(value)) || new Set(values).size !== values.length)
     throw fail('invalid_capabilities');

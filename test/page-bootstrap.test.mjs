@@ -7,12 +7,16 @@ const script = readFileSync(new URL('../plugin/page/bootstrap.js', import.meta.u
 async function bootstrap({
   href = 'wails://localhost/plugin/page/index.html',
   service = '', options = { experimentalPageService: true }, rejected = false,
+  missingStatus = false,
 } = {}) {
-  const message = { textContent: '' }, navigations = [];
+  const message = { textContent: '' }, status = { textContent: '正在连接' }, navigations = [];
   let reads = 0;
   await runInNewContext(script, {
     URL, Number, Error,
-    document: { getElementById(id) { assert.equal(id, 'message'); return message; } },
+    document: { getElementById(id) {
+      assert(['message', 'status'].includes(id));
+      return id === 'message' ? message : missingStatus ? null : status;
+    } },
     location: { href, replace(url) { navigations.push(url); } },
     magpie: {
       ready: Promise.resolve(),
@@ -20,14 +24,19 @@ async function bootstrap({
       options: { async get() { reads++; if (rejected) throw new Error('private'); return options; } },
     },
   });
-  return { text: message.textContent, navigations, reads };
+  return { text: message.textContent, title: status.textContent, navigations, reads };
 }
 
 test('default page stays inert before considering any service address', async () => {
   for (const options of [{}, { experimentalPageService: false }, null]) {
-    const result = await bootstrap({ options, service: 'https://evil.invalid/' });
-    assert.deepEqual(result.navigations, []);
-    assert.match(result.text, /尚未开启/);
+    for (const missingStatus of [false, true]) {
+      const result = await bootstrap({ options, service: 'https://evil.invalid/', missingStatus });
+      assert.deepEqual(result.navigations, []);
+      if (!missingStatus) assert.equal(result.title, '功能尚未启用');
+      assert.match(result.text, /experimentalPageService/);
+      assert.match(result.text, /独立配对/);
+      assert.doesNotMatch(result.text, /暂不提供|连接实验|当前开发版/);
+    }
   }
 });
 
@@ -88,5 +97,6 @@ test('SDK option errors do not trigger navigation or disclose diagnostics', asyn
   const result = await bootstrap({ rejected: true });
   assert.deepEqual(result.navigations, []);
   assert.match(result.text, /无法连接/);
+  assert.equal(result.title, '连接失败');
   assert.equal(result.text.includes('private'), false);
 });

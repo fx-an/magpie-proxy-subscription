@@ -18,7 +18,7 @@ const deferred = () => {
 async function flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
 function fixture(fetch, authorization) {
   let timerId = 0;
-  const elements = new Map(), timers = new Map();
+  const elements = new Map(), timers = new Map(), delays = new Map();
   function element() {
     return {
       checked: false, hidden: false, value: '', textContent: '', disabled: false, children: [], handlers: new Map(),
@@ -33,13 +33,13 @@ function fixture(fetch, authorization) {
   };
   const context = {
     AbortController, Error, fetch, crypto: webcrypto, Uint8Array, mpsAuthorization: authorization,
-    setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
-    clearTimeout(id) { timers.delete(id); },
+    setTimeout(callback,ms) { timers.set(++timerId, callback); delays.set(timerId,ms); return timerId; },
+    clearTimeout(id) { timers.delete(id); delays.delete(id); },
     document: { getElementById: get, createElement: element },
   };
   runInNewContext(app, context);
   return {
-    get, timers, api: context.mpsPage,
+    get, timers, delays, api: context.mpsPage,
     async connect() { get('code').value = 'c'.repeat(43); return get('connect').trigger('click'); },
     refresh() { return get('refresh').trigger('click'); },
   };
@@ -479,4 +479,54 @@ test('a lost read-only account list does not require write recovery or retry its
   let requests=0;
   const f=fixture(async(path)=>{if(path==='api/pair')return json({token,scope:'accounts'});if(path==='api/state')return json({status:'paired',profileConnected:true});if(path==='api/profile')return json(accountView());requests++;throw new Error('lost');});
   await f.connect();await assert.rejects(f.api.run('account.list',{}),/OPERATION_UNAVAILABLE/);assert.equal(f.api.blocked,false);assert.equal(requests,1);
+});
+
+test('core download has a bounded longer request deadline and never activates the imported artifact on its own',async()=>{
+  const pending=deferred();let received;
+  const f=fixture(async(path,options)=>{
+    if(path==='api/pair')return json({token,scope:'operate'});
+    if(path==='api/state')return json({status:'paired',profileConnected:true});
+    if(path==='api/profile')return json({...view('S'),backend:{core:{version:'test',active:{artifact:null},archive:{},artifacts:[]},scheduler:{running:false}}});
+    received=JSON.parse(options.body);await pending.promise;
+    return json({...received,outcome:'completed',result:{id:'artifact'}});
+  });
+  await f.connect();const downloading=f.api.run('core.download',{confirm:true});await flush();
+  assert.deepEqual([...f.delays.values()],[195000]);assert.equal(received.action,'core.download');
+  assert.deepEqual(received.data,{confirm:true});pending.resolve();
+  assert.deepEqual(await downloading,{id:'artifact'});assert.equal(f.api.blocked,false);
+});
+
+test('configuration-only sessions cannot request a core download',async()=>{
+  let writes=0;
+  const f=fixture(async path=>{
+    if(path==='api/pair')return json({token,scope:'manage'});
+    if(path==='api/state')return json({status:'paired',profileConnected:true});
+    if(path==='api/profile')return json(view('S'));
+    writes++;return json({});
+  });
+  await f.connect();await assert.rejects(f.api.run('core.download',{confirm:true}),/OPERATION_UNAVAILABLE/);
+  assert.equal(writes,0);
+});
+
+test('download polling reads the original receipt until completion and never resubmits or activates',async()=>{
+  let posts=0,polls=0,command;
+  const f=fixture(async(path,options)=>{
+    if(path==='api/pair')return json({token,scope:'operate'});
+    if(path==='api/state')return json({status:'paired',profileConnected:true});
+    if(path==='api/profile')return json({...view('S'),backend:{core:{version:'test',active:{artifact:null},archive:{},artifacts:[]},scheduler:{running:false}}});
+    if(path==='api/operations'){
+      posts++;command=JSON.parse(options.body);
+      return json({operation:command.operation,action:command.action,outcome:'pending'});
+    }
+    assert.equal(path,'api/operations/status');assert.deepEqual(JSON.parse(options.body),{operation:command.operation});polls++;
+    return json(polls===1?{operation:command.operation,outcome:'pending'}:
+      {operation:command.operation,action:command.action,outcome:'completed',result:{id:'artifact'}});
+  });
+  await f.connect();const job=f.api.run('core.download',{confirm:true});await flush();
+  for(let count=0;count<2;count++){
+    const [id]=[...f.delays].find(([,delay])=>delay===1000);
+    const callback=f.timers.get(id);f.timers.delete(id);f.delays.delete(id);callback();await flush();
+  }
+  assert.deepEqual(await job,{id:'artifact'});assert.equal(posts,1);assert.equal(polls,2);
+  assert.equal(f.api.blocked,false);
 });

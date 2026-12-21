@@ -62,6 +62,39 @@ test('page core import uses a private generated path, checks exact bytes and lea
     { id: 'artifact', generation: 1 });
 });
 
+test('explicit core download uses only backend release metadata, imports privately and leaves runtime and selection unchanged', async t => {
+  let seen;
+  const f=await fixture(t,{download:async(release,options)=>{seen={release,options};return Buffer.from('test');}});
+  assert.deepEqual(await f.backend.execute('core.download',{confirm:true}),{id:'artifact'});
+  assert.equal(seen.release.archive.name,'pinned.gz');
+  assert.equal(seen.options.signal.aborted,false);
+  assert.deepEqual(f.calls,[]);assert.deepEqual(f.backend.view().core.active,{generation:0,artifact:null});
+  assert.deepEqual(readdirSync(join(f.root,'cores')),[]);
+});
+
+test('failed download does not install or activate a partial artifact',async t=>{
+  const f=await fixture(t,{download:async()=>{throw Error('INVALID_CORE_ARCHIVE');}});
+  await assert.rejects(f.backend.execute('core.download',{confirm:true}),/INVALID_CORE_ARCHIVE/);
+  assert.deepEqual(f.calls,[]);assert.deepEqual(f.backend.view().core.artifacts,[]);
+  assert.deepEqual(readdirSync(join(f.root,'cores')),[]);
+});
+
+test('caller cancellation and backend shutdown stop downloads before installing and closing the registry',async t=>{
+  for(const closeBackend of [false,true]){
+    let entered,aborted=false;
+    const start=new Promise(resolve=>{entered=resolve;});
+    const f=await fixture(t,{download:async(_,{signal})=>{entered();await new Promise(resolve=>{
+      signal.addEventListener('abort',()=>{aborted=true;resolve();},{once:true});
+    });return Buffer.from('test');}});
+    const controller=new AbortController(),job=f.backend.execute('core.download',{confirm:true},controller.signal);
+    const rejected=assert.rejects(job,/CORE_DOWNLOAD_CANCELLED/);await start;
+    if(closeBackend)await f.backend.close();else controller.abort();
+    await rejected;assert.equal(aborted,true);
+    assert.deepEqual(f.calls,closeBackend?['close-runtime','close-registry']:[]);
+    assert.deepEqual(readdirSync(join(f.root,'cores')),[]);
+  }
+});
+
 test('runtime commands preserve partial outcomes and separate desired state from observation', async t => {
   const f = await fixture(t);
   const enabled = await f.backend.execute('exit.enable', { exit: f.exit, generation: 1, confirm: true });

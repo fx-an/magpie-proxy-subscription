@@ -13,7 +13,12 @@
       OPERATION_UNKNOWN: '操作结果尚未确认，请先核对，暂不重复提交。', OPERATION_PENDING: '正在处理其他操作，请稍候。',
       OPERATION_UNAVAILABLE: '当前操作不可用，请确认页面已连接且相关功能已开启。',
       ACCOUNT_NEEDS_REVIEW: '这个账号有待核对的配置，请先点击“核对”或在高级诊断中处理。',
-      CORE_REQUIRED: '请先导入并使用代理内核。', STALE_CATALOG: '节点已更新，请重新选择。', STALE_EXIT: '代理配置已变化，请刷新后重新选择。',
+      CORE_REQUIRED: '请先安装代理内核。', STALE_CATALOG: '节点已更新，请重新选择。', STALE_EXIT: '代理配置已变化，请刷新后重新选择。',
+      CORE_DOWNLOAD_FAILED: '内核下载失败，请检查能否访问 GitHub 后重试，也可使用离线导入。',
+      CORE_DOWNLOAD_TIMEOUT: '内核下载超时，请稍后重试，或使用离线导入。',
+      CORE_DOWNLOAD_CANCELLED: '内核下载已取消，尚未启用代理。',
+      CORE_DOWNLOAD_BLOCKED: '下载地址或网络响应不符合要求，已停止安装。可使用离线导入。',
+      INVALID_CORE_ARCHIVE: '内核文件校验未通过，未安装此文件。请重试或选择匹配的官方归档。',
       ADMIN_READBACK_CONFLICT: '账号配置发生变化，已停止保存，请刷新后核对。', ADMIN_UNSUPPORTED_DTO: '此账号配置暂不支持安全修改。',
       ADMIN_IDENTITY_UNKNOWN: '此账号当前不可配置，请核对 Magpie 中的账号状态。', ADMIN_IDENTITY_AMBIGUOUS: '账号标识重复，暂不能安全修改。',
       ADMIN_UNAUTHORIZED: '账号授权已失效，请在设置中重新连接。', RUNTIME_OWNER_UNAVAILABLE: '代理运行状态需要核对，请打开高级诊断。',
@@ -147,9 +152,13 @@
     if (page.snapshot) view = page.snapshot;
     if (!page.connected) { view = undefined; rows = []; }
     const core = view?.backend?.core;
-    get('core-state').textContent = core?.active.artifact ? `已安装 · Mihomo ${core.version}` : core ? '尚未导入代理内核' : page.connected ? '已连接' : '正在连接';
+    get('core-state').textContent = core?.active.artifact ? `已安装 · Mihomo ${core.version}` : core ? '尚未安装代理内核' : page.connected ? '已连接' : '正在连接';
     get('core-dot').classList.toggle('ready', Boolean(core?.active.artifact));
-    get('open-core').textContent = core?.active.artifact ? '内核详情' : '导入内核';
+    get('open-core').textContent = core?.active.artifact ? '内核详情' : '安装内核';
+    get('download-core').hidden = coreReady();
+    get('download-core').disabled = !page.operates || !view?.backend || busy();
+    get('core-download-info').textContent = coreReady() ? '当前内核已就绪。' :
+      core ? `从 GitHub 下载 Mihomo ${core.version}，约 ${(core.archive.size/1024/1024).toFixed(1)} MB。` : '';
     get('add-proxy').disabled = !page.manages || !view || busy();
     get('save-source').disabled = !page.manages || busy(); get('install-core').disabled = !page.operates || !view?.backend || busy();
     get('reload-accounts').disabled = busy();
@@ -244,7 +253,7 @@
     const needsCore=Boolean(value&&value!=='restore'&&!coreReady());
     get('assign-import-core').hidden=!needsCore;get('assign-import-core').disabled=busy();
     get('save-assignment').disabled=busy()||!account||!value||!page.accounts||needsCore;
-    get('assignment-summary').textContent=needsCore?'首次使用需导入一次代理内核，完成后会返回这里。':value==='restore'?'保存后恢复这个账号原来的代理设置。':'保存会启用所选代理，并修改这个账号的代理设置。';
+    get('assignment-summary').textContent=needsCore?'首次使用需安装代理内核，完成后会返回这里。':value==='restore'?'保存后恢复这个账号原来的代理设置。':'保存会启用所选代理，并修改这个账号的代理设置。';
   }
   get('assign-account').addEventListener('change',()=>fillAssignment());get('assign-proxy').addEventListener('change',updateAssignment);
   get('save-assignment').addEventListener('click',()=>task(async()=>{
@@ -279,10 +288,18 @@
   get('core-dialog').addEventListener('cancel',()=>{returnToAssignment=false;});
   for(const button of get('core-dialog').querySelectorAll('[data-close-dialog]'))button.addEventListener('click',()=>{returnToAssignment=false;});
   get('assign-import-core').addEventListener('click',()=>{returnToAssignment=true;});
-  get('install-core').addEventListener('click',()=>task(async()=>{
-    get('core-install-status').textContent='正在校验并导入…';const data=await page.importCore();const imported=await page.run('core.import',data);
+  async function finishCoreInstall(imported) {
     await page.run('core.activate',{artifact:imported.id,generation:view.backend.core.active.generation,confirm:true});
     get('core-install-status').textContent='内核已就绪。';get('core-dialog').close();notice('代理内核已就绪。');if(returnToAssignment){returnToAssignment=false;globalThis.mpsDialogs.open('assignment-dialog');}
+  }
+  get('download-core').addEventListener('click',()=>task(async()=>{
+    get('core-install-status').textContent='正在从 GitHub 下载并校验，请稍候…';
+    notice('正在下载并安装代理内核，请稍候。');
+    await finishCoreInstall(await page.run('core.download',{confirm:true}));
+  },'core-install-status'));
+  get('install-core').addEventListener('click',()=>task(async()=>{
+    get('core-install-status').textContent='正在校验并导入…';const data=await page.importCore();const imported=await page.run('core.import',data);
+    await finishCoreInstall(imported);
   },'core-install-status'));
   globalThis.mpsAuthorization?.onStatus(text=>{if(get('permission-dialog').open&&text)get('account-auth-status').textContent=text;if(!page.connected&&text)notice(text);});
   globalThis.mpsAuthorization?.onAccountsChange(renderAccounts);

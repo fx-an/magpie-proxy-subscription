@@ -8,7 +8,7 @@ The distribution includes yaml 2.9.1 by Eemeli Aro. Its ISC license is included 
 
 ## Optional Mihomo core
 
-Mihomo is a separate, optional executable managed through explicit import. No Mihomo binary or source is included in this plugin archive. The supported artifacts are official v1.19.35 builds. Exact platform URLs and hashes are recorded in src/core-releases.mjs.
+Mihomo is a separate, optional executable managed through user-initiated download or offline import. No Mihomo binary or source is included in this plugin archive. The supported artifacts are official v1.19.35 builds. Exact platform URLs and hashes are recorded in src/core-releases.mjs.
 
 Mihomo v1.19.35 uses the GNU General Public License version 3. Its license and corresponding versioned source are available from the upstream repository.
 
@@ -16,4 +16,4 @@ Mihomo v1.19.35 uses the GNU General Public License version 3. Its license and c
 - https://github.com/MetaCubeX/mihomo/tree/v1.19.35
 - https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.35.tar.gz
 
-Importing a core leaves its license and attribution unchanged. A distributor who adds or redistributes core executables must separately satisfy the applicable license obligations. This plugin archive must not be described as including an MIT-licensed Mihomo binary.
+Downloading or importing a core leaves its license and attribution unchanged. A distributor who adds or redistributes core executables must separately satisfy the applicable license obligations. This plugin archive must not be described as including an MIT-licensed Mihomo binary.

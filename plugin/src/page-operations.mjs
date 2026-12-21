@@ -14,6 +14,7 @@ const shapes = {
   'exit.replace': ['confirm', 'exit', 'generation', 'selected'],
   'exit.delete': ['confirm', 'exit', 'generation'],
   'core.import': ['archive', 'confirm'],
+  'core.download': ['confirm'],
   'core.activate': ['artifact', 'confirm', 'generation'],
   'exit.enable': ['confirm', 'exit', 'generation'],
   'exit.disable': ['confirm', 'exit', 'generation'],
@@ -31,7 +32,7 @@ const shapes = {
   'binding.reconcile': ['binding', 'generation'],
   'binding.release': ['binding', 'confirm', 'generation'],
 };
-const operating = new Set(['core.import', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
+const operating = new Set(['core.import', 'core.download', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
   'source.schedule', 'schedule.start', 'schedule.stop', 'runtime.reset']);
 export const requiresOperatingScope = action => operating.has(action);
 export const requiresAccountScope = action => action.startsWith('account.') || action.startsWith('binding.');
@@ -44,6 +45,7 @@ const knownErrors = new Set([
   'REDIRECT_BLOCKED', 'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED',
   'INVALID_OPERATION', 'OPERATION_CANCELLED',
   'RUNTIME_UNAVAILABLE', 'INVALID_CORE_ARCHIVE', 'CORE_IMPORT_FAILED', 'CORE_INSTALLATION_DAMAGED',
+  'CORE_DOWNLOAD_FAILED', 'CORE_DOWNLOAD_TIMEOUT', 'CORE_DOWNLOAD_CANCELLED', 'CORE_DOWNLOAD_BLOCKED',
   'UNKNOWN_CORE_ARTIFACT', 'FOREIGN_CORE_ARTIFACT', 'STALE_CORE_SELECTION', 'INVALID_CORE_REGISTRY',
   'UNSUPPORTED_CORE', 'RUNTIME_CLOSED', 'RUNTIME_OWNER_UNAVAILABLE', 'RUNTIME_INTERRUPTED',
   'SCHEDULER_RUNNING', 'INVALID_REFRESH_INTERVAL',

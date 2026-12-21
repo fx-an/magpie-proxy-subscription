@@ -327,7 +327,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
           const execute = async () => {
             const store = await openProfile();
             prune();
-            if (closing || !sessions.has(token) || res.destroyed || controller.signal.aborted)
+            if (closing || !sessions.has(token) || res.destroyed && !res.writableEnded || controller.signal.aborted)
               throw new Error('OPERATION_CANCELLED');
             const backend = requiresOperatingScope(command.action) ? await openBackend(store) : undefined;
             let bindings;
@@ -356,7 +356,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
               }
               bindings = await session.bindingOpening;
             }
-            if (closing || !sessions.has(token) || res.destroyed || controller.signal.aborted)
+            if (closing || !sessions.has(token) || res.destroyed && !res.writableEnded || controller.signal.aborted)
               throw new Error('OPERATION_CANCELLED');
             const result = await createPageOperations({ store, backend, bindings }).execute(command, controller.signal);
             return { operation: command.operation, action: command.action, outcome: 'completed', result };
@@ -377,6 +377,10 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             if (active?.size === 0) jobs.delete(token);
           });
         }
+        // Downloads outlive short HTTP connections on some native WebViews.
+        // Acknowledge once and keep the same owned receipt for read-only polls.
+        if (command.action === 'core.download' && operation.outcome === 'pending')
+          return send(202, { operation: command.operation, action: command.action, outcome: 'pending' });
         const response = await operation.promise;
         prune();
         if (closing) throw fail(503, 'service_closing');

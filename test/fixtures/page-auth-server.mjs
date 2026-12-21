@@ -34,8 +34,15 @@ if(!existsSync(stateFile))writeFileSync(stateFile,JSON.stringify({providers:[{id
 ]}}],saves:0}),{mode:0o600});
 const coreStateFile=join(root,'synthetic-core.json');
 const coreState=()=>existsSync(coreStateFile)?JSON.parse(readFileSync(coreStateFile,'utf8')):{generation:0,artifact:null,imported:false};
+const downloadFile=join(root,'synthetic-download.json');
 const backendFactory=pageBackend({
   attach:value=>value,
+  download:async()=>{
+    const state=existsSync(downloadFile)?JSON.parse(readFileSync(downloadFile,'utf8')):{attempts:0,fail:false};
+    writeFileSync(downloadFile,JSON.stringify({...state,attempts:state.attempts+1}),{mode:0o600});
+    if(state.fail)throw new Error('CORE_DOWNLOAD_FAILED');
+    return Buffer.from('test');
+  },
   releaseFor:()=>({version:'1.19.35',platform:process.platform,arch:process.arch,archive:{name:'synthetic.gz',size:4,sha256:'1'.repeat(64),url:'https://example.invalid/synthetic.gz'}}),
   registryFor:()=>({active:()=>{const {generation,artifact}=coreState();return {generation,artifact};},list:()=>coreState().imported?[{id:'synthetic-core',version:'1.19.35',platform:process.platform,arch:process.arch,active:Boolean(coreState().artifact)}]:[],
     importArchive(path){if(readFileSync(path,'utf8')!=='test')throw new Error('INVALID_CORE_ARCHIVE');writeFileSync(coreStateFile,JSON.stringify({...coreState(),imported:true}),{mode:0o600});return {id:'synthetic-core'};},

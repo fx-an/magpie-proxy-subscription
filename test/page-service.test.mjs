@@ -641,6 +641,7 @@ test('configuration management scope cannot launch cores or change schedules', t
     ['exit.enable', { exit: 'e', generation: 1, confirm: true }],
     ['schedule.start', { confirm: true }],
     ['core.import', { archive: 'dGVzdA==', confirm: true }],
+    ['core.download', { confirm: true }],
     ['runtime.reset', { confirm: true }],
   ]) {
     const response = await f.call('/api/operations', { method: 'POST', token,
@@ -678,4 +679,34 @@ test('operating scope uses one lazy optional backend and closes it before the pr
   assert.equal(opens, 1);
   await f.service.close();
   assert.deepEqual(calls, ['schedule.start', 'close-backend', 'close-profile']);
+});
+
+test('download acknowledges before completion, survives that response closing and polls the same receipt without replay',timeout,async t=>{
+  let release,entered,signalSeen,writes=0;
+  const started=new Promise(resolve=>{entered=resolve;});
+  const store={view:()=>({sources:[],nodes:[],groups:[],exits:[]}),close(){}};
+  t.after(()=>release?.());
+  const f=await fixture(t,{profileManager:{open:()=>store},backendFactory:()=>({
+    status:()=>[],view:()=>({safe:true}),close(){},
+    execute(action,_data,signal){
+      assert.equal(action,'core.download');writes++;signalSeen=signal;entered();
+      return new Promise(resolve=>{release=()=>resolve({id:'artifact'});});
+    },
+  })});
+  const token=(await f.pair((await f.issue('operate')).code)).json().token;
+  const command={operation:'d'.repeat(32),action:'core.download',data:{confirm:true}};
+  const submit=()=>f.call('/api/operations',{method:'POST',token,headers:{'Content-Type':'application/json'},body:JSON.stringify(command)});
+  const first=await submit();assert.equal(first.status,202);assert.equal(first.json().outcome,'pending');
+  await started;assert.equal(signalSeen.aborted,false);
+  const poll=()=>f.call('/api/operations/status',{method:'POST',token,headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({operation:command.operation})});
+  assert.equal((await poll()).json().outcome,'pending');
+  assert.equal((await submit()).status,202);assert.equal(writes,1);assert.equal(signalSeen.aborted,false);
+  release();
+  let result;
+  for(let count=0;count<20;count++){
+    result=(await poll()).json();if(result.outcome!=='pending')break;
+  }
+  assert.equal(result.outcome,'completed');assert.deepEqual(result.result,{id:'artifact'});
+  assert.equal(writes,1);assert.equal(signalSeen.aborted,false);
 });

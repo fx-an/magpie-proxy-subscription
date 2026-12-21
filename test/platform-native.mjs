@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { coreRelease } from '../plugin/src/core-check.mjs';
+import { downloadCoreArchive } from '../plugin/src/core-download.mjs';
 import { openCoreRegistry } from '../plugin/src/core-install.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 const release=coreRelease();
@@ -16,21 +17,9 @@ if ((process.env.EXPECTED_PLATFORM && process.env.EXPECTED_PLATFORM!==process.pl
 const root=temporaryPrivateDirectory(tmpdir(),'platform-native-');
 let registry;
 try {
- let url=new URL(release.archive.url),bytes;
- const signal=AbortSignal.timeout(90000);
- for(let hop=0;hop<6;hop++) {
-  if(url.protocol!=='https:' || !['github.com','release-assets.githubusercontent.com','objects.githubusercontent.com'].includes(url.hostname))throw new Error('ARTIFACT_DESTINATION_BLOCKED');
-  const response=await fetch(url,{redirect:'manual',signal});
-  if([301,302,303,307,308].includes(response.status)){
-   const location=response.headers.get('location');await response.body?.cancel();
-   if(!location)throw new Error('MISSING_LOCATION');url=new URL(location,url);continue;
-  }
-  if(response.status!==200)throw new Error('ARTIFACT_DOWNLOAD_FAILED');
-  const chunks=[];let size=0;
-  for await(const chunk of response.body){size+=chunk.length;if(size>release.archive.size)throw new Error('ARTIFACT_TOO_LARGE');chunks.push(chunk);}
-  bytes=Buffer.concat(chunks,size);break;
- }
+ const bytes=await downloadCoreArchive(release);
  if(!bytes || bytes.length!==release.archive.size || createHash('sha256').update(bytes).digest('hex')!==release.archive.sha256)throw new Error('ARTIFACT_HASH_MISMATCH');
+ process.stdout.write(`native product downloader ${release.platform}/${release.arch} official archive verified\n`);
  const archive=join(root,release.archive.name);
  writeFileSync(archive,bytes,{flag:'wx',mode:0o600});
  registry=openCoreRegistry(root);

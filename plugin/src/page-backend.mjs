@@ -6,6 +6,7 @@ import { openCoreRegistry } from './core-install.mjs';
 import { openExitRuntime } from './core-runtime.mjs';
 import { attachHostRuntime } from './host-lifecycle.mjs';
 import { createExitOperations } from './profile-operations.mjs';
+import { downloadCoreArchive } from './core-download.mjs';
 
 // Trusted dependencies only. Paths, releases, launchers and environment policy
 // cannot be supplied by a page, plugin options or an operation envelope.
@@ -14,6 +15,7 @@ export function pageBackend({
   runtimeFor = openExitRuntime,
   attach = attachHostRuntime,
   releaseFor = coreRelease,
+  download = downloadCoreArchive,
 } = {}) {
   return function createPageBackend({ root, store }) {
     assertPrivateDirectory(root);
@@ -31,7 +33,7 @@ export function pageBackend({
     try { runtime = attach(runtimeFor({ directory: directories.execution, store, registry })); }
     catch (error) { registry.close(); throw error; }
     let exits = createExitOperations({ store, runtime });
-    const queues = new Map(), jobs = new Set();
+    const queues = new Map(), jobs = new Set(), shutdown = new AbortController();
     let scheduler, closing, closed = false;
     function serialize(key, signal, work) {
       const previous = queues.get(key) ?? Promise.resolve();
@@ -51,6 +53,15 @@ export function pageBackend({
     function exitResult(result) {
       return { id: result.exit, outcome: result.outcome, consistency: result.consistency,
         error: result.error, generation: result.config?.generation ?? null };
+    }
+    function importBytes(bytes) {
+      if (!Buffer.isBuffer(bytes) || bytes.length !== release.archive.size) throw new Error('INVALID_CORE_ARCHIVE');
+      const stage = temporaryPrivateDirectory(directories.cores, 'page-upload-');
+      try {
+        const path = join(stage, 'archive');
+        writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+        return { id: registry.importArchive(path).id };
+      } finally { rmSync(stage, { recursive: true, force: true }); }
     }
     return Object.freeze({
       status: () => runtime.status(),
@@ -79,12 +90,21 @@ export function pageBackend({
               const bytes = Buffer.from(data.archive, 'base64');
               if (bytes.length !== release.archive.size || bytes.toString('base64') !== data.archive)
                 throw new Error('INVALID_CORE_ARCHIVE');
-              const stage = temporaryPrivateDirectory(directories.cores, 'page-upload-');
+              return importBytes(bytes);
+            }
+            case 'core.download': {
+              const controller = new AbortController(), abort = () => controller.abort();
+              signal?.addEventListener('abort', abort, { once: true });
+              shutdown.signal.addEventListener('abort', abort, { once: true });
+              if (signal?.aborted || shutdown.signal.aborted) abort();
               try {
-                const path = join(stage, 'archive');
-                writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
-                return { id: registry.importArchive(path).id };
-              } finally { rmSync(stage, { recursive: true, force: true }); }
+                const bytes = await download(release, { signal: controller.signal });
+                if (controller.signal.aborted || closed) throw new Error('CORE_DOWNLOAD_CANCELLED');
+                return importBytes(bytes);
+              } finally {
+                signal?.removeEventListener('abort', abort);
+                shutdown.signal.removeEventListener('abort', abort);
+              }
             }
             case 'runtime.reset':
               // Explicit graceful drain. Preserve desired configuration, close
@@ -115,6 +135,7 @@ export function pageBackend({
       close() {
         if (!closing) {
           closed = true;
+          shutdown.abort();
           closing = (async () => {
             await scheduler?.stop();
             await runtime.close();

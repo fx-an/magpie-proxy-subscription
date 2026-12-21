@@ -118,7 +118,8 @@
     choices('account-exit-select', data.exits, row => `${row.name} · ${row.enabled ? '期望启用' : '期望停用'}`);
     if (data.backend) {
       const core = data.backend.core;
-      element('core-summary').textContent = `固定内核 ${core.version} · ${core.platform}/${core.arch} · ${core.active.artifact ? '已选择' : '尚未选择'}`;
+      const platform = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[core.platform] ?? core.platform;
+      element('core-summary').textContent = `Mihomo ${core.version} · ${platform} ${core.arch === 'arm64' ? 'ARM64' : core.arch}`;
       element('core-archive').textContent = `${core.archive.name} · ${core.archive.size} 字节 · SHA-256 ${core.archive.sha256}`;
       element('schedule-summary').textContent = `当前宿主调度器${data.backend.scheduler.running ? '运行中' : '已停止'}`;
       choices('core-select', core.artifacts, row => `${row.version} · ${row.platform}/${row.arch}${row.active ? ' · 已选择' : ''}`);
@@ -147,9 +148,9 @@
     renderAccount();
     status.textContent = message;
   }
-  async function call(path, options = {}) {
+  async function call(path, options = {}, timeoutMs = path === 'api/operations' ? 60000 : 15000) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), path === 'api/operations' ? 60000 : 15000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const secured = authorization?.active ? await authorization.options(path, options) : options;
       const response = await fetch(path, {
@@ -372,7 +373,7 @@
   async function operate(action, supplied) {
     if (!token || !writes() || writing || unresolved || !snapshot) return;
     if (isAccountAction(action) ? !accounts() : !manages() && !operates()) return;
-    if (runtimeActionIds.includes(action.replace('.', '-')) && !operates()) return;
+    if ((runtimeActionIds.includes(action.replace('.', '-')) || action === 'core.download') && !operates()) return;
     let data;
     const current = token;
     writing = true;
@@ -391,10 +392,22 @@
     element('operation-status').textContent = '操作进行中，请勿重复提交。';
     updateControls();
     try {
-      const reply = await call('api/operations', {
+      let reply = await call('api/operations', {
         method: 'POST', headers: { Authorization: `Bearer ${current}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...receipt, data }),
-      });
+      }, action === 'core.download' ? 195000 : 60000);
+      if (action === 'core.download') {
+        const deadline = Date.now() + 195000;
+        while (reply.operation === receipt.operation && reply.outcome === 'pending') {
+          if (Date.now() >= deadline) throw new Error('DOWNLOAD_STATUS_TIMEOUT');
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          if (token !== current || unresolved !== receipt) return;
+          reply = await call('api/operations/status', {
+            method: 'POST', headers: { Authorization: `Bearer ${current}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ operation: receipt.operation }),
+          });
+        }
+      }
       if (token !== current) return;
       await finishOperation(reply);
       return reply;

@@ -231,3 +231,10 @@ test('two profile handles cannot submit concurrent whole-map saves for sibling a
   await first.close();
   await other.close();
 });
+
+test('account list joins only matching local bindings and returns no stored proxy credentials',async t=>{
+  const f=await fixture(t,externalProxy), list=await f.operations.list();
+  assert.equal(list.accounts.length,2);assert.equal(list.accounts.find(row=>row.target===target).bindingState.binding,f.draft.binding);
+  assert.equal(list.accounts.find(row=>row.target===sibling).bindingState,null);
+  for(const secret of ['private-password','private-test-admin-key','private-node'])assert(!JSON.stringify(list).includes(secret));
+});

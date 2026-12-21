@@ -306,6 +306,29 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
     return fetcher ? fetcher(url, { ...options, token: adminKey }) : request(url, { ...options, token: adminKey });
   }
   return Object.freeze({
+    async listAccounts(signal) {
+      const raw = await call('providers', { signal }), rows = [];
+      for (const provider of providerList(raw)) {
+        if (!providerID(provider.id)) continue;
+        const identities = provider.account?.logins ?? provider.keyList ?? [];
+        if (!Array.isArray(identities)) continue;
+        for (const identity of identities) {
+          if (rows.length >= 4096) throw error('ADMIN_BAD_RESPONSE');
+          const target = provider.account ? identity?.user : identity?.id;
+          if (typeof target !== 'string' || !target.trim() || target.length > 512 || /[\u0000-\u001f\u007f]/.test(target)) continue;
+          let located, reason;
+          try { located = locateProvider(raw, target, provider.id); }
+          catch (failure) { reason = ERROR_CODES.has(failure.code) ? failure.code : 'ADMIN_IDENTITY_UNKNOWN'; }
+          rows.push(Object.freeze({
+            provider: provider.id, providerName: typeof provider.name === 'string' && provider.name.length <= 120 && provider.name ? provider.name : provider.id,
+            target, identityKind: located?.identityKind ?? (provider.account ? 'account-user' : 'key-id'),
+            identityKey: located?.email ?? target, selectable: Boolean(located), reason: reason ?? null,
+            currentKind: located?.current.kind ?? 'unknown',
+          }));
+        }
+      }
+      return Object.freeze(rows);
+    },
     previewProxy(observation, proxy) {
       const { expectedScope, expectedValue } = proxyPlan(observation, proxy);
       return Object.freeze({ expectedScope, expectedValue: Object.freeze(expectedValue) });

@@ -118,9 +118,11 @@ const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function(event,...args) {
   if(event==='request') {
     const [req,res]=args;
+    let operationAction=null,operationBody='';
+    if(req.url==='/api/operations'&&req.method==='POST'){req.on('data',chunk=>{if(operationBody.length<4096)operationBody+=chunk;});req.on('end',()=>{try{operationAction=JSON.parse(operationBody).action;}catch{}});}
     res.once('finish',()=>appendFileSync(${JSON.stringify(join(work, 'audit.jsonl'))},JSON.stringify({
       path:req.url.split('?')[0],method:req.method,origin:req.headers.origin??null,
-      authenticated:Boolean(req.headers.authorization),status:res.statusCode
+      authenticated:Boolean(req.headers.authorization),status:res.statusCode,action:operationAction
     })+'\\n',{mode:0o600}));
     const url=new URL(req.url,'http://127.0.0.1');
     if(url.pathname.startsWith('/__mps/')) {
@@ -277,7 +279,7 @@ try {
   assert.deepEqual(final.currentValue, live ? initialLive.currentValue : { kind: 'inherit' });
   if (live) assert.equal(final.currentScope, initialLive.currentScope);
   const audit = readFileSync(join(work, 'audit.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  const writes = audit.filter(row => row.path === '/api/operations' && row.method === 'POST');
+  const writes = audit.filter(row => row.path === '/api/operations' && row.method === 'POST' && row.action !== 'account.list');
   assert.equal(writes.length, 8);
   assert(writes.every(row => row.authenticated && row.status === 200 && row.origin === 'null'));
   const verifications = audit.filter(row => row.path === '/__mps/verify' && row.method === 'GET');
@@ -288,6 +290,9 @@ try {
   proof.checks = result.checks;
   proof.optionsUnchanged = true;
   proof.authenticatedAccountCommands = writes.length;
+  const listings = audit.filter(row=>row.action==='account.list');
+  assert(listings.every(row=>row.authenticated&&row.status===200&&row.origin==='null'));
+  proof.authenticatedAccountLists = listings.length;
   proof.independentProviderVerifications = verifications.length;
   proof.restored = true;
   proof.completePublicScopeRestored = true;

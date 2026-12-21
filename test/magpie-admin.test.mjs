@@ -241,3 +241,20 @@ test('official 0.1.6991 reasoning replay and derived socket defaults survive pro
     assert.equal(bad.calls.some(row => row.url.endsWith('/provider/save')), false);
   }
 });
+
+test('account listing returns only public identities, preserves organization suffixes and disables unsafe rows', async t => {
+  const state=structuredClone(provider);state.account.logins[0].access_token='account-secret-canary';
+  state.accountProxies['team-user@example.invalid · team']='http://secret-user:proxy-secret-canary@127.0.0.1:29111';
+  state.account.logins[1].paused=true;
+  const f=fixture(t,state), rows=await f.admin.listAccounts();
+  assert.equal(rows.length,2);assert.equal(rows[0].target,'team-user@example.invalid · Team');
+  assert.equal(rows[0].selectable,true);assert.equal(rows[0].currentKind,'proxy');assert.equal(rows[1].selectable,false);
+  assert.equal(f.calls.length,1);assert(f.calls[0].url.endsWith('/providers'));
+  const text=JSON.stringify(rows);for(const canary of ['account-secret-canary','proxy-secret-canary','temporary-admin-key'])assert(!text.includes(canary));
+  assert.deepEqual(Object.keys(rows[0]).sort(),['provider','providerName','target','identityKind','identityKey','selectable','reason','currentKind'].sort());
+});
+test('duplicate account identities are listed as unavailable and never collapsed into a writable row', async t=>{
+  const state=structuredClone(provider);state.account.logins.push({...state.account.logins[0]});
+  const f=fixture(t,state), rows=await f.admin.listAccounts();
+  assert(rows.filter(row=>row.target.includes('team-user')).every(row=>!row.selectable&&row.reason==='ADMIN_IDENTITY_AMBIGUOUS'));
+});

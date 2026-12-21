@@ -55,6 +55,15 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
   }
   const api = {
     inspect(id) { return project(store.getBinding(id)); },
+    async list(signal) {
+      if (typeof admin.listAccounts !== 'function') fail('ACCOUNTS_UNAVAILABLE');
+      const rows = await admin.listAccounts(signal);
+      return { accounts: rows.map(row => {
+        const binding = row.selectable ? store.findBinding({ provider: row.provider,
+          identityKind: row.identityKind, identityKey: row.identityKey }) : null;
+        return { ...row, bindingState: binding ? project(binding) : null };
+      }) };
+    },
     async observe(target, signal, provider = 'codex') {
       const observed = await admin.observe(target, signal, provider);
       return Object.freeze({ provider: observed.provider, identityKind: observed.identityKind,

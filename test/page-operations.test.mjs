@@ -145,3 +145,17 @@ test('operating commands require exact confirmations and cannot choose paths, la
   assert.equal(validatePageOperation(command('core.activate', { artifact: '1.19.35-darwin-arm64-' + 'a'.repeat(64), generation: 0, confirm: true })).action,
     'core.activate');
 });
+
+test('node allocation reuses the same stopped proxy and keeps ports and credentials out of its result', async t=>{
+  const f=await fixture(t), source=f.store.addSource('S',url);f.store.publishSubscription(f.store.beginRefresh(source),catalog);
+  const node=f.store.view().nodes[0], selected={source,revision:node.revision,node:node.id};
+  const first=await f.execute('proxy.create',{selected}), second=await f.execute('proxy.create',{selected});
+  assert.equal(first.id,second.id);assert.deepEqual(Object.keys(first),['id']);assert.equal(f.store.view().exits.length,1);
+  const exit=f.store.view().exits[0];assert.equal(exit.enabled,false);assert.equal(exit.name,'Node');assert(exit.port>=20000&&exit.port<60000);
+  assert(!JSON.stringify(first).includes('node-canary'));
+});
+test('account listing remains an account-scoped command with an exact empty payload',async t=>{
+  const f=await fixture(t);assert.doesNotThrow(()=>validatePageOperation(command('account.list',{})));
+  assert.throws(()=>validatePageOperation(command('account.list',{token:'x'})),/INVALID_OPERATION/);
+  await assert.rejects(f.execute('account.list',{}),/ACCOUNTS_UNAVAILABLE/);
+});

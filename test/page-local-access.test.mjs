@@ -11,13 +11,13 @@ import { startPageService } from '../plugin/src/page-service.mjs';
 import { startMagpiePageHost } from '../plugin/src/page-host.mjs';
 const timeout = {timeout:120000};
 function fixture(t, extra = {}) {
-  const root = temporaryPrivateDirectory(tmpdir(), 'mps-local-access-'), keys = new Map(), handles = [];
+  const root = temporaryPrivateDirectory(tmpdir(), 'mps-local-access-'), keys = new Map(), handles = [], closers = [];
   let time = 1000000, creates = 0;
   const provider = {async read(id) { return keys.has(id) ? Buffer.from(keys.get(id)) : null; },
     async create(id, value) { creates++; assert(!keys.has(id)); keys.set(id, Buffer.from(value)); }};
   const open = (options = {}) => { const auth = createPageAuthorization({root, provider, localAccess:true, now:()=>time, ...extra, ...options}); handles.push(auth); return auth; };
-  t.after(async () => {for (const auth of handles) await auth.close(); rmSync(root, {recursive:true, force:true});});
-  return {root, provider, open, advance(ms) {time += ms;}, get creates() {return creates;}};
+  t.after(async () => {for (const close of closers.reverse()) await close(); for (const auth of handles) await auth.close(); rmSync(root, {recursive:true, force:true});});
+  return {root, provider, open, own(close) {closers.push(close);}, advance(ms) {time += ms;}, get creates() {return creates;}};
 }
 const openPage = (auth, transport = 'embedded') => auth.openPage(auth.issuePage(transport).code, transport);
 function request(base, path, {method='GET', headers={}, json}={}) {
@@ -31,7 +31,7 @@ function request(base, path, {method='GET', headers={}, json}={}) {
 }
 async function serverFixture(t, extra = {}) {
   const f=fixture(t, extra), auth=f.open(), service=await startPageService({authorization:auth});
-  t.after(()=>service.close());
+  f.own(()=>service.close());
   const call=(path, options)=>request(service.url,path,options);
   async function navigate(browser=false) {
     const prefix=browser ? '/browser' : '', document=await call(`${prefix}/`);
@@ -136,7 +136,7 @@ test('account authorization and global disconnect still require an active sessio
 });
 test('product host grants only capabilities corresponding to enabled backend features', timeout, async t=>{
   const f=fixture(t); const host=await startMagpiePageHost({configDirectory:f.root,port:0,authorizationProvider:f.provider});
-  t.after(()=>host.close());
+  f.own(()=>host.close());
   const document=await request(host.url,'/'), ticket=document.text.match(/name="mps-page-ticket" content="([A-Za-z0-9_-]{43})"/)[1];
   const response=await request(host.url,'/api/auth/open',{method:'POST',headers:{Origin:'null'},json:{ticket}});
   assert.equal(response.status,200,response.text); assert.deepEqual(response.json().capabilities,['profile.read']);
@@ -147,7 +147,7 @@ test('retired page sessions cannot receive a profile that was still opening duri
   const gate=new Promise(resolve=>{release=resolve;}), started=new Promise(resolve=>{entered=resolve;});
   const store={view:()=>({sources:[],nodes:[],groups:[],exits:[]}),close(){}};
   const service=await startPageService({authorization:auth,profileManager:{async open(){entered();await gate;return store;}}});
-  t.after(()=>{release();return service.close();});
+  f.own(()=>{release();return service.close();});
   const first=await openPage(auth);
   const pending=request(service.url,'/api/profile',{headers:{Origin:'null',Authorization:`Bearer ${first.token}`}});
   await started;
@@ -168,7 +168,7 @@ test('a cookie left by an older installation does not prevent first automatic co
 test('a retained password-era browser cookie is rejected so navigation can migrate without a password prompt', timeout, async t=>{
   const f=fixture(t), old=f.open({localAccess:false});
   await old.initialize(old.issueSetup().code,'1'); const previous=await old.login('1','browser',true); await old.close();
-  const auth=f.open(), service=await startPageService({authorization:auth}); t.after(()=>service.close());
+  const auth=f.open(), service=await startPageService({authorization:auth}); f.own(()=>service.close());
   const cookie=`mps_browser_${new URL(service.url).port}=${previous.renewal}`;
   assert.equal((await request(service.url,'/browser/api/auth/session',{headers:{Cookie:cookie}})).status,401);
   const document=await request(service.url,'/browser/'), ticket=document.text.match(/name="mps-page-ticket" content="([A-Za-z0-9_-]{43})"/)[1];

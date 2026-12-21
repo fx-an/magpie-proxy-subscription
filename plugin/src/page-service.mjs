@@ -21,6 +21,7 @@ const files = new Map([
   ['/auth-client.js', ['text/javascript; charset=utf-8', new URL('../service/auth-client.js', import.meta.url)]],
   ['/help.js', ['text/javascript; charset=utf-8', new URL('../service/help.js', import.meta.url)]],
   ['/app.js', ['text/javascript; charset=utf-8', new URL('../service/app.js', import.meta.url)]],
+  ['/dashboard.js', ['text/javascript; charset=utf-8', new URL('../service/dashboard.js', import.meta.url)]],
   ['/style.css', ['text/css; charset=utf-8', new URL('../service/style.css', import.meta.url)]],
 ]);
 

@@ -4,6 +4,8 @@
   const get = id => document.getElementById(id);
   const browser = document.body.dataset.transport === 'browser';
   const listeners = new Set();
+  const statusListeners = new Set();
+  const accountListeners = new Set();
   let session, renewal, accessToken, accessExpires = 0, renewing, localMode = false, authGeneration = 0;
   let shown = true;
   let dirtyPreference = false, bridgeReady = false, bridgeRemote = true, bridgeId = 90000;
@@ -15,7 +17,7 @@
   const errorMessage = error => error.status === 429 ? '操作过于频繁，请稍后重试。'
     : error.status === 401 ? '页面连接已失效，请重新连接。'
     : '连接未完成，请确认后台可用后重试。';
-  const report = text => { get('auth-status').textContent = text; };
+  const report = text => { get('auth-status').textContent = text; for (const listener of statusListeners) listener(text); };
   const emit = () => { for (const listener of listeners) listener(session); };
   async function raw(path, options = {}) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), path.startsWith('api/auth/accounts/') ? 60000 : 15000);
@@ -151,6 +153,7 @@
     const messages = { connected: '账号管理已连接。', disconnected: '尚未连接账号管理。', pending: '上次连接结果尚未确认，请先核对或清理，不会重复创建。',
       revoked: '专用管理密钥已失效，请先断开并核对，再决定重新连接。', unavailable: '连接凭据已保存，当前无法验证，请稍后刷新状态。' };
     get('account-auth-status').textContent = messages[accountState?.state] ?? '账号授权状态暂不可用。';
+    for (const listener of accountListeners) listener(accountState);
   }
   async function refreshAccounts() {
     if (!session) return;
@@ -200,6 +203,7 @@
   });
   globalThis.mpsAuthorization = Object.freeze({
     get active() { return Boolean(session); },
+    get accountsAvailable() { return Boolean(accountState?.available); },
     get browser() { return browser; },
     get visible() { return shown && !document.hidden; },
     options, logout,
@@ -225,6 +229,8 @@
       }
     },
     onChange(listener) { listeners.add(listener); if (session) listener(session); },
+    onStatus(listener) { statusListeners.add(listener); listener(get('auth-status').textContent); },
+    onAccountsChange(listener) { accountListeners.add(listener); listener(accountState); },
   });
   (async () => {
     const attempt = authGeneration;

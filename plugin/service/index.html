@@ -1,24 +1,62 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="mps-page-ticket" content="__MPS_PAGE_TICKET__">
-  <title>代理订阅</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="mps-page-ticket" content="__MPS_PAGE_TICKET__">
+  <title>代理管理</title><link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <header class="page-header">
-      <h1>代理订阅</h1>
-      <button class="help-button" id="open-help" data-open-help type="button" aria-label="查看使用帮助" aria-haspopup="dialog" aria-controls="help-dialog">?</button>
-    </header>
-    <section id="authorization-panel" hidden aria-label="连接与打开方式">
-      <label><input id="open-in-browser" type="checkbox">在浏览器中打开管理页面</label>
-      <p id="opening-help" class="muted" hidden></p>
-      <button id="open-management" type="button">打开管理页面</button>
-      <div id="browser-fallback" hidden><p>请手动打开本机管理地址。</p><code id="browser-address"></code></div>
+<main>
+  <header class="page-header">
+    <div><h1>代理管理</h1><p class="muted">管理代理，为 Magpie 账号选择节点。</p></div>
+    <div class="actions"><button id="open-settings" type="button" data-open-dialog="settings-dialog">设置</button><button class="help-button" id="open-help" data-open-help type="button" aria-label="查看使用帮助" aria-haspopup="dialog" aria-controls="help-dialog">?</button></div>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="代理管理">
+    <button type="button" id="tab-proxies" role="tab" aria-selected="true" aria-controls="panel-proxies" tabindex="0">代理</button>
+    <button type="button" id="tab-accounts" role="tab" aria-selected="false" aria-controls="panel-accounts" tabindex="-1">账号配置</button>
+  </nav>
+  <p id="dashboard-notice" role="status" aria-live="polite" hidden></p>
+  <section id="panel-proxies" role="tabpanel" aria-labelledby="tab-proxies">
+    <div class="core-bar"><div><span class="state-dot" id="core-dot"></span><span id="core-state">正在连接</span></div><button type="button" data-open-dialog="core-dialog" id="open-core">内核详情</button></div>
+    <div class="toolbar"><input id="proxy-search" type="search" placeholder="搜索代理或节点" aria-label="搜索代理或节点"><button id="add-proxy" class="primary" type="button">＋ 添加代理</button></div>
+    <p class="list-meta" id="proxy-count"></p>
+    <div id="proxy-list" class="proxy-list"></div>
+  </section>
+  <section id="panel-accounts" role="tabpanel" aria-labelledby="tab-accounts" hidden>
+    <div id="account-gate" class="empty-state"><h2>为账号选择代理</h2><p>连接 Magpie 后，账号会自动显示在这里。</p><button type="button" class="primary" data-open-dialog="permission-dialog" id="connect-accounts">连接账号管理</button></div>
+    <div id="accounts-workspace" hidden>
+      <div class="toolbar"><input id="account-search" type="search" placeholder="搜索账号" aria-label="搜索账号"><select id="provider-filter" aria-label="筛选供应商"><option value="">全部供应商</option></select><button id="reload-accounts" type="button">刷新</button></div>
+      <p class="list-meta" id="account-count"></p>
+      <div class="account-table" role="table" aria-label="账号代理配置"><div class="account-row table-head" role="row"><span role="columnheader">账号</span><span role="columnheader">当前代理</span><span role="columnheader">操作</span></div><div id="account-list" role="rowgroup"></div></div>
+    </div>
+  </section>
+  <dialog id="source-dialog" aria-labelledby="source-dialog-title">
+    <header class="dialog-header"><h2 id="source-dialog-title">添加代理</h2><button type="button" data-close-dialog aria-label="关闭添加代理">×</button></header>
+    <form id="source-form" class="form-stack">
+      <label for="new-source-url">订阅地址</label><input id="new-source-url" type="password" autocomplete="off" placeholder="https://" maxlength="8192" required>
+      <label for="new-source-name">名称 <span class="muted">可选</span></label><input id="new-source-name" maxlength="120" autocomplete="off" placeholder="例如 我的订阅">
+      <p id="source-form-status" role="status" class="muted"></p><div class="dialog-actions"><button type="button" data-close-dialog>取消</button><button class="primary" id="save-source" type="submit">添加并更新</button></div>
+    </form>
+  </dialog>
+  <dialog id="assignment-dialog" aria-labelledby="assignment-title">
+    <header class="dialog-header"><h2 id="assignment-title">更改账号代理</h2><button type="button" data-close-dialog aria-label="关闭代理选择">×</button></header>
+    <div class="form-stack"><label for="assign-account">账号</label><select id="assign-account"></select><label for="assign-proxy">代理节点</label><select id="assign-proxy"></select><p id="assignment-summary" class="muted"></p><button type="button" id="assign-import-core" data-open-dialog="core-dialog" hidden>导入代理内核</button><p id="assignment-status" role="status"></p><div class="dialog-actions"><button type="button" data-close-dialog>取消</button><button type="button" id="save-assignment" class="primary">保存</button></div></div>
+  </dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title"><header class="dialog-header"><h2 id="confirm-title">确认操作</h2><button type="button" data-close-dialog aria-label="关闭确认">×</button></header><p id="confirm-description"></p><div class="dialog-actions"><button type="button" data-close-dialog>取消</button><button type="button" id="confirm-action" class="primary">确认</button></div></dialog>
+  <dialog id="core-dialog" aria-labelledby="core-title"><header class="dialog-header"><h2 id="core-title">代理内核</h2><button type="button" data-close-dialog aria-label="关闭内核详情">×</button></header>
+  <p class="muted">首次使用时导入一次 Mihomo 官方归档。</p>
+      <p id="core-summary"></p>
+      <details><summary>文件与校验信息</summary><p id="core-archive" class="muted"></p></details>
+      <div class="editor" role="group" aria-label="内核导入">
+        <label for="core-file">选择固定版本的官方归档</label><input id="core-file" type="file" accept=".gz,.zip">
+        <label><input id="core-confirm" type="checkbox">确认导入或选择此内核。Mihomo 使用 GPLv3，来源及许可见项目说明。</label>
+        <button hidden id="core-import" type="button">校验并导入内核</button>
+        <label hidden for="core-select">已导入内核</label><select hidden id="core-select"></select>
+        <button hidden id="core-activate" type="button">设为后续启动的内核</button>
+      </div>
+
+  <button type="button" class="primary" id="install-core">导入并使用</button><p id="core-install-status" role="status"></p></dialog>
+  <dialog id="permission-dialog" aria-label="账号管理授权"><header class="dialog-header"><h2>账号管理授权</h2><button type="button" data-close-dialog aria-label="关闭账号授权">×</button></header>
       <section id="accounts-connection" hidden aria-label="账号管理授权">
         <h2>连接 Magpie 账号管理</h2>
         <p>连接将创建并安全保存专用管理密钥。权限包含供应商、账号和网关密钥管理，请确认后继续。</p>
@@ -31,7 +69,14 @@
           <button id="account-auth-disconnect" type="button" hidden>断开账号管理</button>
           <button id="account-auth-refresh" type="button">刷新授权状态</button>
         </div>
-      </section>
+      </section></dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title"><header class="dialog-header"><h2 id="settings-title">设置</h2><button type="button" data-close-dialog aria-label="关闭设置">×</button></header>
+    <section id="authorization-panel" hidden aria-label="连接与打开方式">
+      <label><input id="open-in-browser" type="checkbox">在浏览器中打开管理页面</label>
+      <p id="opening-help" class="muted" hidden></p>
+      <button id="open-management" type="button">打开管理页面</button>
+      <div id="browser-fallback" hidden><p>请手动打开本机管理地址。</p><code id="browser-address"></code></div>
+
       <p id="auth-status" role="status" aria-live="polite"></p>
       <button id="auth-reconnect" type="button" hidden>重新连接</button>
       <button id="auth-logout-all" type="button" hidden>断开全部页面</button>
@@ -40,6 +85,8 @@
         <button id="auth-revoke-all" type="button">确认断开全部页面</button>
       </div>
     </section>
+<div class="form-stack"><button type="button" data-open-dialog="permission-dialog">账号授权设置</button><button type="button" data-open-dialog="advanced-dialog">高级与诊断</button><button id="refresh" type="button" hidden>读取状态</button><button id="disconnect" type="button" hidden>断开当前页面</button></div></dialog>
+  <dialog id="advanced-dialog" class="wide-dialog" aria-labelledby="advanced-title"><header class="dialog-header"><h2 id="advanced-title">高级与诊断</h2><button type="button" data-close-dialog aria-label="关闭高级诊断">×</button></header>
     <details id="legacy-pairing" hidden><summary>使用一次性配对码</summary>
     <div id="pair-form" class="pairing" role="group" aria-label="配对">
       <label for="code">配对码</label>
@@ -47,9 +94,6 @@
       <button id="connect" type="button" disabled>连接</button>
     </div>
     </details>
-    <p id="status" role="status" aria-live="polite"></p>
-    <button id="refresh" hidden type="button">读取状态</button>
-    <button id="disconnect" hidden type="button">断开连接</button>
     <section id="profile" hidden aria-label="配置视图">
       <h2>配置视图</h2>
       <p id="profile-summary"></p>
@@ -99,15 +143,6 @@
     <section id="runtime-management" hidden aria-label="内核与运行管理">
       <h2>内核与运行管理</h2>
       <p>当前页面须具有运行权限。启用出口会启动独立内核，只绑定本机回环端口，不修改系统代理或 TUN。</p>
-      <p id="core-summary"></p>
-      <p id="core-archive" class="muted"></p>
-      <div class="editor" role="group" aria-label="内核导入">
-        <label for="core-file">选择固定版本的官方归档</label><input id="core-file" type="file" accept=".gz,.zip">
-        <label><input id="core-confirm" type="checkbox">确认导入或选择此内核。Mihomo 使用 GPLv3，来源及许可见项目说明。</label>
-        <button id="core-import" type="button">校验并导入内核</button>
-        <label for="core-select">已导入内核</label><select id="core-select"></select>
-        <button id="core-activate" type="button">设为后续启动的内核</button>
-      </div>
       <div class="editor" role="group" aria-label="出口运行">
         <label for="runtime-exit-select">出口</label><select id="runtime-exit-select"></select>
         <label for="runtime-node-select">运行中切换的目标节点</label><select id="runtime-node-select"></select>
@@ -165,7 +200,8 @@
         </div>
       </div>
     </section>
-    <section id="operation-recovery" hidden aria-label="操作结果核对">
+</dialog>
+  <dialog id="recovery-dialog" aria-label="核对上次操作"><header class="dialog-header"><h2>核对上次操作</h2><button type="button" data-close-dialog aria-label="关闭操作核对">×</button></header>    <section id="operation-recovery" hidden aria-label="操作结果核对">
       <h2>核对上次操作</h2>
       <p id="operation-status" role="status"></p>
       <button id="operation-check" type="button">查询操作结果</button>
@@ -175,6 +211,7 @@
         <button id="operation-dismiss" type="button">结束本次核对</button>
       </div>
     </section>
+</dialog>
     <dialog id="help-dialog" aria-labelledby="help-title">
       <div class="dialog-header"><h2 id="help-title">使用帮助</h2><button id="close-help" type="button" aria-label="关闭帮助" autofocus>关闭</button></div>
       <section>
@@ -198,9 +235,8 @@
         <p>断开账号管理前，先恢复账号原代理并解除本地引用。插件仅撤销归属明确的专用密钥。</p>
       </section>
     </dialog>
-  </main>
-  <script src="help.js"></script>
-  <script src="auth-client.js"></script>
-  <script src="app.js"></script>
-</body>
-</html>
+
+  <p id="status" role="status" aria-live="polite" class="sr-only"></p>
+</main>
+<script src="help.js"></script><script src="auth-client.js"></script><script src="app.js"></script><script src="dashboard.js"></script>
+</body></html>

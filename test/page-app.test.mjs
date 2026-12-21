@@ -31,14 +31,15 @@ function fixture(fetch, authorization) {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
-  runInNewContext(app, {
+  const context = {
     AbortController, Error, fetch, crypto: webcrypto, Uint8Array, mpsAuthorization: authorization,
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     document: { getElementById: get, createElement: element },
-  });
+  };
+  runInNewContext(app, context);
   return {
-    get, timers,
+    get, timers, api: context.mpsPage,
     async connect() { get('code').value = 'c'.repeat(43); return get('connect').trigger('click'); },
     refresh() { return get('refresh').trigger('click'); },
   };
@@ -455,4 +456,27 @@ test('unified temporary read failure preserves the session and schedules only a 
   assert.equal(f.get('management').hidden, true);
   assert.equal(reads, 1);
   assert.equal(f.timers.size, 1);
+});
+
+
+test('product workflow API uses the same command receipts and rejects partial runtime outcomes',async()=>{
+  let requests=0;
+  const f=fixture(async(path,options)=>{
+    if(path==='api/pair')return json({token,scope:'operate'});
+    if(path==='api/state')return json({status:'paired',profileConnected:true});
+    if(path==='api/profile')return json({...view('S'),backend:{core:{version:'test',platform:'test',arch:'test',active:{artifact:null},archive:{},artifacts:[]},scheduler:{running:false}}});
+    requests++;const command=JSON.parse(options.body);return json({...command,outcome:'completed',result:{id:'exit',outcome:'partial'}});
+  });
+  await f.connect();await assert.rejects(f.api.run('exit.enable',{exit:'exit',generation:1,confirm:true}),/OPERATION_UNKNOWN/);assert.equal(requests,1);
+});
+test('workflow API preserves an unknown write receipt and prevents later steps from being sent',async()=>{
+  let requests=0;
+  const f=fixture(async(path)=>{if(path==='api/pair')return json({token,scope:'manage'});if(path==='api/state')return json({status:'paired',profileConnected:true});if(path==='api/profile')return json(view('S'));requests++;throw new Error('lost');});
+  await f.connect();await assert.rejects(f.api.run('source.add',{name:'A',url:'https://example.invalid'}),/OPERATION_UNKNOWN/);
+  assert.equal(f.api.blocked,true);await assert.rejects(f.api.run('source.add',{name:'B',url:'https://example.invalid'}),/OPERATION_UNKNOWN/);assert.equal(requests,1);
+});
+test('a lost read-only account list does not require write recovery or retry itself automatically',async()=>{
+  let requests=0;
+  const f=fixture(async(path)=>{if(path==='api/pair')return json({token,scope:'accounts'});if(path==='api/state')return json({status:'paired',profileConnected:true});if(path==='api/profile')return json(accountView());requests++;throw new Error('lost');});
+  await f.connect();await assert.rejects(f.api.run('account.list',{}),/OPERATION_UNAVAILABLE/);assert.equal(f.api.blocked,false);assert.equal(requests,1);
 });

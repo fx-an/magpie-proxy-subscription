@@ -1,5 +1,7 @@
 // Fixed page commands. No arbitrary store method, filesystem path, API path,
 // credential provider or network policy can be selected by page input.
+import { randomInt } from 'node:crypto';
+import { createServer } from 'node:net';
 const shapes = {
   'source.add': ['name', 'url'],
   'source.rename': ['generation', 'name', 'source'],
@@ -8,6 +10,7 @@ const shapes = {
   'source.import': ['generation', 'input', 'source'],
   'source.refresh': ['generation', 'source'],
   'exit.create': ['name', 'port', 'selected'],
+  'proxy.create': ['selected'],
   'exit.replace': ['confirm', 'exit', 'generation', 'selected'],
   'exit.delete': ['confirm', 'exit', 'generation'],
   'core.import': ['archive', 'confirm'],
@@ -20,6 +23,7 @@ const shapes = {
   'schedule.stop': ['confirm'],
   'runtime.reset': ['confirm'],
   'account.observe': ['target'],
+  'account.list': [],
   'binding.create': ['exit', 'exitGeneration', 'reviewedScope', 'target'],
   'binding.previewChange': ['binding', 'exit', 'exitGeneration', 'generation'],
   'binding.previewRestore': ['binding', 'generation'],
@@ -30,12 +34,12 @@ const shapes = {
 const operating = new Set(['core.import', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
   'source.schedule', 'schedule.start', 'schedule.stop', 'runtime.reset']);
 export const requiresOperatingScope = action => operating.has(action);
-export const requiresAccountScope = action => action === 'account.observe' || action.startsWith('binding.');
+export const requiresAccountScope = action => action.startsWith('account.') || action.startsWith('binding.');
 const knownErrors = new Set([
   'INVALID_NAME', 'INVALID_SOURCE', 'UNKNOWN_SOURCE', 'STALE_SOURCE', 'SOURCE_IN_USE',
   'INVALID_CATALOG', 'DUPLICATE_NODE', 'INVALID_NODE', 'STALE_REFRESH', 'STORAGE_FAILED',
   'INVALID_PORT', 'PORT_RESERVED', 'STALE_CATALOG', 'UNKNOWN_NODE', 'STALE_EXIT',
-  'STOP_REQUIRED', 'EXIT_BOUND', 'PROFILE_CLOSED', 'PROTECTED_DATA_UNAVAILABLE',
+  'STOP_REQUIRED', 'EXIT_LIMIT', 'EXIT_BOUND', 'PROFILE_CLOSED', 'PROTECTED_DATA_UNAVAILABLE',
   'FETCH_FAILED', 'FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED',
   'REDIRECT_BLOCKED', 'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED',
   'INVALID_OPERATION', 'OPERATION_CANCELLED',
@@ -120,6 +124,7 @@ export function createPageOperations({ store, fetcher, backend, bindings } = {})
         if (!bindings) throw new Error('ACCOUNTS_UNAVAILABLE');
         let result;
         switch (action) {
+          case 'account.list': result = await bindings.list(signal); break;
           case 'account.observe': result = await bindings.observe(data.target, signal, data.provider); break;
           case 'binding.create': result = await bindings.createDraft({ target: data.target,
             exitId: data.exit, exitGeneration: data.exitGeneration, reviewedScope: data.reviewedScope,
@@ -161,6 +166,27 @@ export function createPageOperations({ store, fetcher, backend, bindings } = {})
         }
         case 'exit.create':
           return { id: store.createExit(data.name, data.selected, data.port) };
+        case 'proxy.create': {
+          const existing = store.view().exits.find(row => row.source === data.selected.source &&
+            row.revision === data.selected.revision && row.node === data.selected.node && !row.needsReview);
+          if (existing) return { id: existing.id };
+          const node = store.view().nodes.find(row => row.source === data.selected.source &&
+            row.revision === data.selected.revision && row.id === data.selected.node);
+          if (!node) throw new Error('STALE_CATALOG');
+          for (let attempt = 0; attempt < 128; attempt++) {
+            if (signal?.aborted) throw new Error('OPERATION_CANCELLED');
+            const port = randomInt(20000, 60000), server = createServer(socket => socket.destroy());
+            const available = await new Promise((resolve, reject) => {
+              server.once('error', error => error.code === 'EADDRINUSE' ? resolve(false) : reject(error));
+              server.listen(port, '127.0.0.1', () => server.close(error => error ? reject(error) : resolve(true)));
+            });
+            if (!available) continue;
+            if (signal?.aborted) throw new Error('OPERATION_CANCELLED');
+            try { return { id: store.createExit(node.name.slice(0, 120), data.selected, port) }; }
+            catch (error) { if (error.message !== 'PORT_RESERVED') throw error; }
+          }
+          throw new Error('PORT_RESERVED');
+        }
         case 'exit.replace':
           store.replaceSnapshot(data.exit, data.generation, data.selected);
           return { id: data.exit };

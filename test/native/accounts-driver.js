@@ -20,6 +20,7 @@
   });
   const click = async (id, expected = '账号操作已完成。') => {
     stage = id;
+    await wait(() => !element(id).disabled);
     element(id).click();
     await wait(() => element('status').textContent.includes(expected));
   };
@@ -30,6 +31,7 @@
     if (!response.ok) throw new Error('pairing unavailable');
     if (authorizationMode) {
       stage = 'automatic local connection';
+      if(document.querySelectorAll('[role=tab]').length!==2)throw new Error('two-tab navigation missing');
       await wait(() => !element('authorization-panel').hidden);
       if (document.getElementById('auth-password') || document.getElementById('auth-setup-code')) throw new Error('password form retained');
       await wait(() => !element('profile').hidden && !element('accounts-connection').hidden);

@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { createMagpieProfileManager } from '../../plugin/src/magpie-profile.mjs';
 import { startMagpiePageHost } from '../../plugin/src/page-host.mjs';
 import { createBindingOperations } from '../../plugin/src/binding-operations.mjs';
+import { pageBackend } from '../../plugin/src/page-backend.mjs';
 import { createMagpieAdmin } from '../../plugin/src/magpie-admin.mjs';
 const [root, port = '0'] = process.argv.slice(2);
 const keyFile = join(root, 'synthetic-keys.json');
@@ -26,13 +27,39 @@ const accountConnector = process.env.MPS_AUTH_TEST_ACCOUNTS === '1' ? {
   async verify(intent) { if (readAccount()?.adminKey !== intent.adminKey) throw new Error('ADMIN_UNAUTHORIZED'); return { baseUrl: intent.baseUrl }; },
   async remove(intent) { if (readAccount()?.id !== intent.id) throw new Error('TEST_KEY_MISMATCH'); writeFileSync(accountFile, 'null', { mode: 0o600 }); },
 } : undefined;
-const host = await startMagpiePageHost({ configDirectory: root, port: Number(port), authorizationProvider: provider,
+const stateFile=join(root,'synthetic-providers.json');
+if(!existsSync(stateFile))writeFileSync(stateFile,JSON.stringify({providers:[{id:'codex',name:'Codex',chosen:[],accountProxies:{},account:{agent:'codex',logins:[
+  {user:'browser-test@example.invalid · Team',agent:'codex',on:true,active:true},
+  {user:'paused@example.invalid',agent:'codex',on:true,paused:true},
+]}}],saves:0}),{mode:0o600});
+const coreStateFile=join(root,'synthetic-core.json');
+const coreState=()=>existsSync(coreStateFile)?JSON.parse(readFileSync(coreStateFile,'utf8')):{generation:0,artifact:null,imported:false};
+const backendFactory=pageBackend({
+  attach:value=>value,
+  releaseFor:()=>({version:'1.19.35',platform:process.platform,arch:process.arch,archive:{name:'synthetic.gz',size:4,sha256:'1'.repeat(64),url:'https://example.invalid/synthetic.gz'}}),
+  registryFor:()=>({active:()=>{const {generation,artifact}=coreState();return {generation,artifact};},list:()=>coreState().imported?[{id:'synthetic-core',version:'1.19.35',platform:process.platform,arch:process.arch,active:Boolean(coreState().artifact)}]:[],
+    importArchive(path){if(readFileSync(path,'utf8')!=='test')throw new Error('INVALID_CORE_ARCHIVE');writeFileSync(coreStateFile,JSON.stringify({...coreState(),imported:true}),{mode:0o600});return {id:'synthetic-core'};},
+    activate(id,generation){if(id!=='synthetic-core'||generation!==coreState().generation)throw new Error('STALE_CORE_SELECTION');writeFileSync(coreStateFile,JSON.stringify({...coreState(),generation:generation+1,artifact:id}),{mode:0o600});return generation+1;},close(){}}),
+  runtimeFor:({store})=>{const states=new Map();return {async start(exit,generation){states.set(exit,{exit,generation,state:'running',ingress:'forwarding'});},async stop(exit,generation){states.set(exit,{exit,generation,state:'stopped',ingress:'rejecting'});},async switchSnapshot(exit,generation,selected){const next=store.switchSnapshot(exit,generation,selected);states.set(exit,{exit,generation:next,state:'running',ingress:'forwarding'});},status:()=>[...states.values()],async close(){}};},
+});
+const manager=createMagpieProfileManager({configDirectory:root,provider});
+const host = await startMagpiePageHost({ configDirectory: root, port: Number(port), authorizationProvider: provider,backendFactory:store=>backendFactory({root:manager.root,store}),
   accountConnector, bindingFactory: accountConnector ? ({ store, baseUrl, adminKey }) => createBindingOperations({ store,
-    admin: createMagpieAdmin({ baseUrl, adminKey, request: async url => {
-      if (!url.endsWith('/providers')) throw new Error('UNEXPECTED_TEST_WRITE');
-      return { providers: [{ id: 'codex', name: 'ChatGPT', chosen: [], account: { agent: 'codex',
-        logins: [{ user: 'browser-test@example.invalid', agent: 'codex', on: true, active: true }] } }] };
+    admin: createMagpieAdmin({ baseUrl, adminKey, request: async (url,options) => {
+      const state=JSON.parse(readFileSync(stateFile,'utf8'));
+      if(url.endsWith('/providers'))return {providers:state.providers};
+      if(!url.endsWith('/provider/save'))throw new Error('UNEXPECTED_TEST_WRITE');
+      const index=state.providers.findIndex(row=>row.id===options.body.id);if(index<0)throw new Error('TEST_PROVIDER_UNKNOWN');
+      state.saves++;
+      if(state.rejectSaves){writeFileSync(stateFile,JSON.stringify(state),{mode:0o600});throw Object.assign(new Error('synthetic rejected save'),{code:'ADMIN_SAVE_REJECTED'});}
+      state.providers[index]={...state.providers[index],...options.body};
+      writeFileSync(stateFile,JSON.stringify(state),{mode:0o600});return {ok:true};
     } }) }) : undefined,
-  profileManager: createMagpieProfileManager({ configDirectory: root, provider }) });
+  profileManager: {async open(){const store=await manager.open();return {...store,async refreshSource(source,options){
+    return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({proxies:[
+      {name:'West Coast 02',type:'socks5',server:'proxy.invalid',port:1080,username:'user',password:'node-private-canary'},
+      {name:'Tokyo 01',type:'http',server:'tokyo.invalid',port:8080},
+    ]}));
+  }};}} });
 writeFileSync(join(root, 'server.json'), JSON.stringify({ url: host.url, handoff: host.handoffPath }), { mode: 0o600 });
 process.on('SIGTERM', () => host.close().then(() => process.exit(0)));

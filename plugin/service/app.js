@@ -2,6 +2,7 @@
   let token;
   let scope = 'read';
   let capabilities = [];
+  const viewListeners = new Set();
   const authorization = globalThis.mpsAuthorization;
   const manages = () => scope === 'unified' ? capabilities.includes('profile.manage') : ['manage', 'operate'].includes(scope);
   const operates = () => scope === 'unified' ? capabilities.includes('runtime.operate') : scope === 'operate';
@@ -15,7 +16,7 @@
     ['binding-preview-change', 'binding.previewChange'], ['binding-preview-restore', 'binding.previewRestore'],
     ['binding-apply', 'binding.apply'], ['binding-reconcile', 'binding.reconcile'], ['binding-release', 'binding.release'],
   ]);
-  const isAccountAction = action => action === 'account.observe' || action.startsWith('binding.');
+  const isAccountAction = action => action.startsWith('account.') || action.startsWith('binding.');
   const selectionValues = new Map();
   const choiceKey = (id, row) => ['node-select', 'runtime-node-select'].includes(id) ? `${row.source}/${row.revision}/${row.id}` : row.id;
   // Memory-only receipt. A lost response must never cause an automatic replay.
@@ -51,6 +52,7 @@
     element('operation-check').disabled = !token || !writes() || writing || !unresolved;
     element('operation-dismiss').disabled = !snapshot || !unresolved?.unknown;
     refresh.disabled = writing;
+    for (const listener of viewListeners) listener();
   }
   function clearInputs() {
     for (const id of ['source-url', 'source-input', 'source-name', 'exit-name', 'exit-port', 'core-file']) element(id).value = '';
@@ -353,7 +355,7 @@
       throw new Error('INVALID_RECEIPT');
     const partial = ['partial', 'not_applied', 'unknown', 'conflict'].includes(reply.result?.outcome);
     const accountAction = isAccountAction(reply.action);
-    if (accountAction && reply.outcome === 'completed') acceptAccountResult(reply.action, reply.result);
+    if (accountAction && reply.action !== 'account.list' && reply.outcome === 'completed') acceptAccountResult(reply.action, reply.result);
     if (accountAction && reply.outcome === 'failed') accountPreview = undefined;
     const message = reply.outcome === 'failed' ? `操作未完成（${reply.error}）。`
       : partial ? accountAction ? '配置结果未知或存在冲突，请只读核对，不会自动重试。'
@@ -367,7 +369,7 @@
     if (await readState()) status.textContent = message;
     updateControls();
   }
-  async function operate(action) {
+  async function operate(action, supplied) {
     if (!token || !writes() || writing || unresolved || !snapshot) return;
     if (isAccountAction(action) ? !accounts() : !manages() && !operates()) return;
     if (runtimeActionIds.includes(action.replace('.', '-')) && !operates()) return;
@@ -376,7 +378,7 @@
     writing = true;
     status.textContent = '正在准备操作。';
     updateControls();
-    try { data = await commandData(action); }
+    try { data = supplied === undefined ? await commandData(action) : supplied; }
     catch (error) { status.textContent = error.message; writing = false; updateControls(); return; }
     if (token !== current) { writing = false; updateControls(); return; }
     generation++;
@@ -395,11 +397,17 @@
       });
       if (token !== current) return;
       await finishOperation(reply);
+      return reply;
     } catch {
       // An HTTP error, timeout or lost response is not proof that a write failed.
       if (unresolved === receipt) {
-        element('operation-status').textContent = '上次操作结果尚未确认。请查询结果，暂不能提交新操作。';
-        status.textContent = '操作结果未知，不会自动重试。';
+        if (action === 'account.list') {
+          unresolved = undefined;
+          status.textContent = '账号读取失败，请点击刷新重试。';
+        } else {
+          element('operation-status').textContent = '上次操作结果尚未确认。请查询结果，暂不能提交新操作。';
+          status.textContent = '操作结果未知，不会自动重试。';
+        }
       }
     } finally { writing = false; updateControls(); }
   }
@@ -476,6 +484,32 @@
     form.hidden = true;
     refresh.hidden = disconnect.hidden = false;
     readState();
+  });
+  globalThis.mpsPage = Object.freeze({
+    get snapshot() { return snapshot; },
+    get connected() { return Boolean(token); },
+    get busy() { return writing; },
+    get blocked() { return Boolean(unresolved); },
+    get manages() { return manages(); },
+    get operates() { return operates(); },
+    get accounts() { return accounts(); },
+    onChange(listener) { viewListeners.add(listener); listener(); return () => viewListeners.delete(listener); },
+    refresh: readState,
+    selectAccount(provider, target) {
+      if (writing || unresolved) throw new Error('OPERATION_PENDING');
+      element('account-provider').value = provider;
+      element('account-target').value = target;
+      accountObservation = accountBinding = accountPreview = undefined;
+      renderAccount(); updateControls();
+    },
+    async run(action, data) {
+      const reply = await operate(action, data);
+      if (!reply) throw new Error(unresolved ? 'OPERATION_UNKNOWN' : 'OPERATION_UNAVAILABLE');
+      if (reply.outcome !== 'completed') throw new Error(reply.error ?? 'OPERATION_FAILED');
+      if (['partial', 'not_applied', 'unknown', 'conflict'].includes(reply.result?.outcome)) throw new Error('OPERATION_UNKNOWN');
+      return reply.result;
+    },
+    importCore: coreFileData,
   });
   updateControls();
   document.getElementById('connect').disabled = false;

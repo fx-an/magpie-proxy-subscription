@@ -1123,3 +1123,11 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 已安装的官方内核完成 **8/8** 合成离线配置检查，覆盖原有四项及 VLESS 明文、TLS、Reality、Hysteria2，日志 `runtime/modern-subscription-core-offline.log`。六平台原生脚本同步加入这八项，新增测试加入两个平台测试集合。
 - 正常退出并重开本机测试 Magpie 后，通过真实插件页面更新原订阅，实际显示「订阅已更新」和 **19 个节点**，全部保持未启用。随后只读核对已发布当前目录，状态 `ready`、目录版本 4、错误为空，并从加密存储逐个读取该版 19 个节点生成配置，全部通过官方内核 `-t` 校验，私有临时配置已清理。证据 `runtime/modern-subscription-installed-proof.json` 及 `runtime/modern-subscription-installed-validation.log`。没有以另一次抓取的临时结果代替已发布目录验证。
 - 本批未启动真实节点、修改账号绑定或系统代理/TUN，未验证真实节点连通性，不将离线校验写成连接测试。订阅 URL、节点服务器、UUID、密码及私钥不进入提交或诊断输出。仍不改版本、不覆盖旧候选归档、不创建正式发行版，完成后推送并核对六平台 CI。
+
+#### 真实订阅兼容修复六平台最终结果
+
+- 修复已推送为 `1673f2ee828dc49b13731d936cdc62710f2aaf36`。对应运行 `50827247059` 整体和六个平台全部成功，已核对精确提交并下载完整日志。
+- macOS/Linux 的 x64、ARM64 各 **413/413** 项，Windows x64、ARM64 各 **317/317** 项，均零失败，与本机完整 **416/416** 项分别记录。最终本地复跑日志 `runtime/modern-subscription-delivery-suite.log`，浏览器 **27/27** 的原有证据保持不变。
+- 六个平台均通过产品下载器、真实官方归档及可执行文件校验、**8/8** 离线配置检查。新增四项实际覆盖 VLESS 明文、TLS、Reality 及 Hysteria2，保留原有真实 HTTP/SOCKS5 合成本机转发、切换和端口释放验证。没有将合成配置或原有 HTTP/SOCKS5 流量验证说成真实 VLESS/Hysteria2 节点连通性测试。
+- 六个平台的固定官方 Magpie `0.1.6758` 原生旧配对和免密码账号流程、两组各八次已认证命令审计、系统授权凭据清理及插件安装升级移除均通过。本机实际显示 19 个节点的宿主另经 CLI 确认是 Magpie `0.1.7032`，实际 Bun 为 `1.5.0`。
+- 最终元数据、完整日志及逐平台核对结果保留为 `runtime/modern-subscription-ci-metadata.json`、`runtime/modern-subscription-ci-full.log` 和 `runtime/modern-subscription-ci-verification.json`。本机当前已保存目录的 **19/19** 离线检查、状态 `ready`、错误为空、启用出口数 0 的证据见 `runtime/modern-subscription-installed-proof.json`。已完成修复和验证，未创建正式发行版。

@@ -91,6 +91,9 @@
       element('account-auth-confirm').checked = true;
       element('account-auth-disconnect').click();
       await wait(() => element('auth-status').textContent.includes('连接已清理'));
+      // Capability refresh emits a profile read before the auth action reports
+      // success. Wait for that read to finish before checking the final view.
+      await wait(() => element('account-management').hidden && !element('management').hidden);
       if (!element('account-management').hidden || element('management').hidden)
         throw new Error('incorrect disconnect capabilities');
       checks.push('native wizard revokes its dedicated key after restoring and releasing bindings while configuration login remains active');
@@ -115,6 +118,7 @@
     await report({ ok: true, checks });
   } catch {
     await report({ ok: false, checks, stage, error: 'NATIVE_ACCOUNT_EXPECTATION_FAILED',
-      status: element('status')?.textContent });
+      status: element('status')?.textContent, authStatus: element('auth-status')?.textContent,
+      accountHidden: element('account-management')?.hidden, managementHidden: element('management')?.hidden });
   }
 })();

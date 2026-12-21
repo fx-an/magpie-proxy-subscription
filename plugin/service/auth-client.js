@@ -142,15 +142,17 @@
   });
   get('open-in-browser').addEventListener('change', async () => {
     dirtyPreference = true;
+    get('browser-fallback').hidden = true;
+    get('browser-address').textContent = '';
     if (session) {
       try { await savePreference(); report('打开方式已保存，下次打开时生效。'); }
       catch { report('打开方式尚未保存，请恢复连接后重试。'); }
-    }
+    } else report('');
   });
   get('open-management').addEventListener('click', () => {
     if (!get('open-in-browser').checked) {
-      get('auth-password').focus();
-      report('请在下方登录并继续使用 Magpie 内嵌管理页面。'); return;
+      get(initialized ? 'auth-password' : 'auth-setup-code').focus();
+      report(initialized ? '请在下方登录。' : '请先设置管理密码。'); return;
     }
     if (!bridgeReady || bridgeRemote) { report('当前宿主不支持此打开方式，请继续在 Magpie 内使用。'); return; }
     const here = new URL(location.href);
@@ -158,7 +160,11 @@
       report('无法确认同机服务地址，请继续在 Magpie 内使用。'); return;
     }
     // Send on the actual click, before awaiting any persistence or network work.
-    bridge('url.open', { url: `${here.origin}/browser/#prefer-browser` }).then(() => report('已请求在系统浏览器打开。'), () => {
+    bridge('url.open', { url: `${here.origin}/browser/#prefer-browser` }).then(() => {
+      get('browser-fallback').hidden = true;
+      get('browser-address').textContent = '';
+      report('已请求在系统浏览器打开。');
+    }, () => {
       get('browser-address').textContent = `${here.origin}/browser/`;
       get('browser-fallback').hidden = false;
       report('宿主暂不支持直接打开，可手动打开下方本机地址，或继续内嵌使用。');

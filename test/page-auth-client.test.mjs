@@ -93,12 +93,27 @@ test('opening mode is temporary before login, then persists through an authentic
 
 test('browser opening sends official bridge request on click with a fixed loopback target and no credentials', async () => {
   const f = await fixture(async () => { throw new Error('unexpected'); });
+  f.get('browser-fallback').hidden = false;
+  f.get('browser-address').textContent = 'old fallback';
   f.get('open-in-browser').checked = true;
   f.get('open-management').trigger('click');
   const sent = f.sent.at(-1);
   assert.equal(sent.method, 'url.open');
   assert.equal(sent.params.url, 'http://127.0.0.1:3477/browser/#prefer-browser');
   assert.equal(JSON.stringify(sent).includes(access), false);
+  await flush();
+  assert.equal(f.get('browser-fallback').hidden, true);
+  assert.equal(f.get('browser-address').textContent, '');
+});
+
+test('changing the opening preference clears obsolete browser fallback details', async () => {
+  const f = await fixture(async () => { throw new Error('unexpected'); });
+  f.get('browser-fallback').hidden = false;
+  f.get('browser-address').textContent = 'old fallback';
+  await f.get('open-in-browser').trigger('change');
+  assert.equal(f.get('browser-fallback').hidden, true);
+  assert.equal(f.get('browser-address').textContent, '');
+  assert.equal(f.get('auth-status').textContent, '');
 });
 
 test('remote Magpie Web cannot open the viewers loopback service', async () => {

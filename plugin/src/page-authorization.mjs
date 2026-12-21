@@ -108,6 +108,7 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
     sessionActive(id) {
       if (closed || !store) return false;
       const record = store.read();
+      if (localAccess && !record.localAccess) return false;
       return record.sessions.some(session => session.id === id && session.epoch === record.epoch && session.expires > now());
     },
     status() { return { initialized: Boolean(store?.read().password) || authorizationExists(root),
@@ -177,8 +178,10 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       });
     }); },
     authenticate(token, transport, csrf) { return tracked(async () => {
-      if (!['embedded', 'browser'].includes(transport) || transport === 'embedded' && !access.has(token)) throw fail('unauthorized', 401);
+      if (!validAuthorizationSecret(token) || !['embedded', 'browser'].includes(transport) ||
+          transport === 'embedded' && !access.has(token) || localAccess && !authorizationExists(root)) throw fail('unauthorized', 401);
       const db = await open(), record = db.read();
+      if (localAccess && !record.localAccess) throw fail('unauthorized', 401);
       let session;
       if (transport === 'embedded') {
         if (!validAuthorizationSecret(token)) throw fail('unauthorized', 401);
@@ -193,7 +196,9 @@ export function createPageAuthorization({ root, provider, now = Date.now, passwo
       return { ...identity(record, session), ...(transport === 'browser' ? { csrf: session.csrf } : {}) };
     }); },
     renew(renewal) { return tracked(async () => {
-      const db = await open(), record = db.read(), session = find(record, renewal, 'embedded');
+      const db = await open(), record = db.read();
+      if (localAccess && !record.localAccess) throw fail('unauthorized', 401);
+      const session = find(record, renewal, 'embedded');
       return issueAccess(record, session);
     }); },
     logout(id) { return tracked(async () => {

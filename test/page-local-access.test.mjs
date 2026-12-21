@@ -48,6 +48,7 @@ test('passwordless status and navigation issuance do not create credentials or a
   assert.equal(auth.status().passwordless,true); auth.issuePage('embedded');
   assert.equal(f.creates,0); assert.equal(existsSync(join(f.root,'authorization')),false);
   await assert.rejects(auth.openPage('x'.repeat(43),'embedded'),{code:'invalid_page_ticket'});
+  await assert.rejects(auth.authenticate('x'.repeat(43),'browser'),{code:'unauthorized'});
   assert.equal(f.creates,0);
   assert.throws(()=>auth.issueSetup(),{code:'password_removed'});
   await assert.rejects(auth.login('1','embedded'),{code:'password_removed'});
@@ -72,11 +73,15 @@ test('outstanding navigation tickets are bounded and expired tickets free the al
 });
 test('password migration retires old sessions and retains account state, preferences and installation identity', timeout, async t=>{
   const f=fixture(t), old=f.open({localAccess:false});
-  await old.initialize(old.issueSetup().code,'1'); const previous=await old.login('1','browser',true); await old.preferences(previous.id,true); await old.close();
+  await old.initialize(old.issueSetup().code,'1'); const previous=await old.login('1','browser',true), oldEmbedded=await old.login('1','embedded'); await old.preferences(previous.id,true); await old.close();
   const db=await openAuthorizationStore({root:f.root,provider:f.provider});
   const admin={name:'synthetic-existing',adminKey:'synthetic-private',baseUrl:'http://127.0.0.1:3425'}, pending={name:'synthetic-pending'};
   db.mutate(record=>{record.admin=admin;record.provisioning=pending;}); const before=db.read();db.close();
-  const auth=f.open({accountConnector:{}}), session=await openPage(auth);
+  const auth=f.open({accountConnector:{}});
+  await assert.rejects(auth.authenticate(previous.renewal,'browser'),{code:'unauthorized'});
+  await assert.rejects(auth.renew(oldEmbedded.renewal),{code:'unauthorized'});
+  assert.equal(auth.sessionActive(previous.id),false);
+  const session=await openPage(auth);
   assert.equal(session.openInBrowser,true); assert.equal(session.installation,previous.installation); assert(session.capabilities.includes('accounts.bind'));
   await assert.rejects(auth.authenticate(previous.renewal,'browser'),{code:'unauthorized'}); await auth.close();
   const migrated=await openAuthorizationStore({root:f.root,provider:f.provider}); const after=migrated.read(); migrated.close();
@@ -151,4 +156,23 @@ test('retired page sessions cannot receive a profile that was still opening duri
     assert.equal(result.status,200,result.text);
   }
   release(); assert.equal((await pending).status,401); assert.equal(auth.sessionActive(first.id),false);
+});
+
+test('a cookie left by an older installation does not prevent first automatic connection', timeout, async t=>{
+  const f=await serverFixture(t), port=new URL(f.service.url).port;
+  const cookie=`mps_browser_${port}=${'x'.repeat(43)}`;
+  assert.equal((await f.call('/browser/api/auth/session',{headers:{Cookie:cookie}})).status,401);
+  assert.equal(existsSync(join(f.root,'authorization')),false);
+  const session=await f.navigate(true); assert.equal(session.transport,'browser'); assert.notEqual(session.cookie,cookie);
+});
+test('a retained password-era browser cookie is rejected so navigation can migrate without a password prompt', timeout, async t=>{
+  const f=fixture(t), old=f.open({localAccess:false});
+  await old.initialize(old.issueSetup().code,'1'); const previous=await old.login('1','browser',true); await old.close();
+  const auth=f.open(), service=await startPageService({authorization:auth}); t.after(()=>service.close());
+  const cookie=`mps_browser_${new URL(service.url).port}=${previous.renewal}`;
+  assert.equal((await request(service.url,'/browser/api/auth/session',{headers:{Cookie:cookie}})).status,401);
+  const document=await request(service.url,'/browser/'), ticket=document.text.match(/name="mps-page-ticket" content="([A-Za-z0-9_-]{43})"/)[1];
+  const response=await request(service.url,'/browser/api/auth/open',{method:'POST',headers:{Origin:service.url,Cookie:cookie},json:{ticket}});
+  assert.equal(response.status,200,response.text); assert.notEqual(response.json().id,previous.id);
+  assert.equal((await request(service.url,'/browser/api/auth/session',{headers:{Cookie:response.headers['set-cookie'][0].split(';')[0]}})).status,200);
 });

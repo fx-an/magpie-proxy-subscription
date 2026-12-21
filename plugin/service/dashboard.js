@@ -1,7 +1,7 @@
 // Normal product workflow. Fixed commands and durable receipts stay in app.js.
 (() => {
   const get = id => document.getElementById(id), page = globalThis.mpsPage;
-  const openedSources = new Set();
+  let selectedSource, editingSource;
   let view, rows = [], loadingAccounts = false, flowBusy = false, hadAccountAccess = false, pendingNode, confirmAction, returnToAssignment=false;
   const nodeKey = row => `${row.source}/${row.revision}/${row.id}`;
   const accountKey = row => JSON.stringify([row.provider, row.target]);
@@ -20,6 +20,7 @@
       FETCH_FAILED: '订阅更新失败，请检查订阅地址和网络。', DESTINATION_BLOCKED: '此订阅地址不可访问，请使用可公开访问的 HTTPS 订阅。',
       EXIT_LIMIT: '最多同时启用 5 个节点，请先停用暂不使用的代理。',
       PORT_RESERVED: '未能分配可用代理端口，请稍后重试。',
+      SOURCE_IN_USE: '此订阅仍有代理使用，请先恢复相关账号的原代理，并在高级诊断中移除出口。',
     };
     return messages[error.message] ?? '未能完成操作，请刷新状态后重试。';
   }
@@ -49,46 +50,65 @@
   function coreReady() { return Boolean(view?.backend?.core?.active.artifact); }
   function matchingExit(node) { return view?.exits.find(exit => exit.source === node.source && exit.revision === node.revision && exit.node === node.id && !exit.needsReview); }
   function running(exit) { return exit && view?.runtime.some(item => item.exit === exit.id && item.generation === exit.generation && item.state === 'running' && item.ingress === 'forwarding'); }
+  function stopExit(exit) {
+    confirm('停用代理', `停用“${exit.name}”会关闭相关连接，已分配账号的配置保持不变。`, async () => {
+      await page.run('exit.disable',{exit:exit.id,generation:exit.generation,confirm:true}); notice('代理已停用。');
+    });
+  }
+  function renderRunning() {
+    const exits = view?.exits.filter(exit => exit.enabled || running(exit)) ?? [];
+    get('running-section').hidden = !exits.length;
+    get('running-count').textContent = `${exits.length} 项`;
+    get('running-list').replaceChildren(...exits.map(exit => {
+      const row=el('div','running-row'), info=el('div','running-info'), active=running(exit);
+      const dot=el('span',`state-dot${active?' ready':''}`); dot.setAttribute('aria-hidden','true');
+      info.append(dot,el('strong','',exit.name),el('span','muted',active?'运行中':'运行状态待核对'));
+      row.append(info,actionButton('停用',()=>stopExit(exit),'quiet'));return row;
+    }));
+  }
   function renderProxies() {
     const query = get('proxy-search').value.toLocaleLowerCase().trim();
     const sources = view?.sources ?? [], nodes = view?.nodes ?? [];
-    get('proxy-count').textContent = `${sources.length} 项代理 · ${nodes.length} 个节点`;
-    const cards = [];
-    for (const source of sources) {
-      const sourceMatches = source.name.toLocaleLowerCase().includes(query);
-      const sourceNodes = nodes.filter(node => node.source === source.id && (sourceMatches || node.name.toLocaleLowerCase().includes(query)));
-      if (query && !sourceMatches && !sourceNodes.length) continue;
-      const card = el('article', 'source-card'), heading = el('div', 'source-heading'), name = el('button', 'source-name'); name.type = 'button';
-      const expanded = openedSources.has(source.id) || Boolean(query); name.setAttribute('aria-expanded', String(expanded));
-      name.append(el('strong', '', `${expanded ? '⌄' : '›'}  ${source.name}`));
-      const descriptions = {ready:'已更新',empty:'等待更新',failed:'更新失败',error:'更新失败'};
-      name.append(el('small', '', `${sourceNodes.length} 个节点 · ${descriptions[source.status] ?? '等待更新'}${source.succeeded ? ` · ${new Date(source.succeeded).toLocaleString()}` : ''}`));
-      name.addEventListener('click', () => { if (openedSources.has(source.id)) openedSources.delete(source.id); else openedSources.add(source.id); renderProxies(); });
-      const actions = el('div', 'source-actions');
-      actions.append(actionButton('更新', () => task(async () => { await page.run('source.refresh', {source:source.id,generation:source.generation}); notice('订阅已更新。'); })));
-      actions.append(actionButton('删除', () => confirm('删除订阅', `删除“${source.name}”及其目录。仍被代理使用的订阅会保留。`, async () => { await page.run('source.delete', {source:source.id,generation:source.generation,confirm:true}); notice('订阅已删除。'); })));
-      heading.append(name, actions); card.append(heading);
-      if (expanded) {
-        const list = el('div', 'source-nodes');
-        for (const node of sourceNodes) {
-          const row = el('div', 'node-row'), info = el('div', 'node-info'), exit = matchingExit(node), active = running(exit);
-          info.append(el('span','',node.name),el('small','',`${node.protocol.toUpperCase()}${active ? ' · 运行中' : exit?.enabled ? ' · 运行状态待核对' : ''}`));
-          const buttons = el('div','actions');
-          if (active) buttons.append(actionButton('停用', () => confirm('停用代理', `停用“${node.name}”会关闭相关连接，已分配账号的配置保持不变。`, async () => { await page.run('exit.disable',{exit:exit.id,generation:exit.generation,confirm:true}); notice('代理已停用。'); })));
-          buttons.append(actionButton('分配', () => openAssignment(undefined,node), 'primary'));
-          row.append(info, buttons); list.append(row);
-        }
-        if (!sourceNodes.length) list.append(el('p','muted',source.last_error ? '更新未完成，请检查地址后重试。' : '暂无节点，点击“更新”读取订阅。'));
-        card.append(list);
-      }
-      cards.push(card);
+    const nodesFor = source => nodes.filter(node => node.source === source.id &&
+      (!query || source.name.toLocaleLowerCase().includes(query) || node.name.toLocaleLowerCase().includes(query)));
+    const visible = sources.filter(source => !query || source.name.toLocaleLowerCase().includes(query) || nodesFor(source).length);
+    get('proxy-count').textContent = String(sources.length);
+    if (!sources.some(source=>source.id===selectedSource)) selectedSource=sources[0]?.id;
+    const current=visible.find(source=>source.id===selectedSource)??visible[0];
+    const descriptions = {ready:'已更新',empty:'等待更新',failed:'更新失败',error:'更新失败'};
+    get('subscription-list').replaceChildren(...visible.map(source=>{
+      const choice=actionButton('',()=>{
+        selectedSource=source.id;notice('');renderProxies();get(`subscription-${source.id}`).focus();
+      },'subscription-choice');
+      choice.id=`subscription-${source.id}`;
+      choice.setAttribute('aria-pressed',String(source.id===current?.id));
+      choice.append(el('strong','',source.name),el('small','',`${nodesFor(source).length} 个节点`));
+      return choice;
+    }));
+    if(!visible.length)get('subscription-list').append(el('p','muted',sources.length?'无匹配订阅':'尚未添加'));
+    if (!current) {
+      const empty = el('div','empty-state');
+      empty.append(el('span','empty-symbol','⇄'),el('h3','',sources.length?'没有匹配的节点':'从一条订阅开始'),el('p','',sources.length?'换个关键词，或选择其他订阅。':'添加订阅后，在这里选择节点并分配给账号。'));
+      get('proxy-list').replaceChildren(empty);renderRunning();return;
     }
-    if (!cards.length) {
-      const empty = el('div','empty-state'); empty.append(el('h2','',sources.length ? '没有匹配的代理' : '添加你的第一个代理'),el('p','',sources.length ? '换个关键词试试。' : '添加订阅后，展开节点即可分配给账号。'));
-      if (!sources.length) empty.append(actionButton('＋ 添加代理', openSource, 'primary'));
-      cards.push(empty);
+    const card=el('article','source-card'),heading=el('div','source-heading'),info=el('div','source-info');
+    const sourceNodes=nodesFor(current);
+    info.append(el('h3','',current.name),el('p','muted',`${descriptions[current.status]??'等待更新'}${current.succeeded?` · ${new Date(current.succeeded).toLocaleString()}`:''}`));
+    const actions=el('div','source-actions');
+    actions.append(actionButton('更新',()=>task(async()=>{await page.run('source.refresh',{source:current.id,generation:current.generation});notice('订阅已更新。');})),
+      actionButton('编辑',()=>openSource(current),'quiet'),
+      actionButton('删除',()=>confirm('删除订阅',`删除“${current.name}”及其目录。仍被代理使用的订阅会保留。`,async()=>{await page.run('source.delete',{source:current.id,generation:current.generation,confirm:true});notice('订阅已删除。');}),'quiet danger'));
+    heading.append(info,actions);card.append(heading);
+    const nodeHeader=el('div','node-header');nodeHeader.append(el('span','',`节点 ${sourceNodes.length}`),el('span','','选择后分配给账号'));card.append(nodeHeader);
+    const list=el('div','source-nodes');
+    for(const node of sourceNodes){
+      const row=el('div','node-row'), info=el('div','node-info'), exit=matchingExit(node), active=running(exit);
+      const protocol=el('span','protocol-badge',node.protocol.toUpperCase());
+      info.append(el('strong','',node.name),el('small','',active?'运行中':exit?.enabled?'运行状态待核对':'未启用'));
+      row.append(protocol,info,actionButton('分配',()=>openAssignment(undefined,node),'assign-button'));list.append(row);
     }
-    get('proxy-list').replaceChildren(...cards);
+    if(!sourceNodes.length)list.append(el('p','inline-empty',current.last_error?'更新未完成，请编辑地址或重试更新。':'暂无节点，点击“更新”读取订阅。'));
+    card.append(list);get('proxy-list').replaceChildren(card);renderRunning();
   }
   function proxyLabel(row) {
     const binding = row.bindingState;
@@ -109,12 +129,16 @@
     get('account-count').textContent = loadingAccounts ? '正在读取账号…' : `${shown.length} / ${rows.length} 个账号`;
     const list = shown.map(row => {
       const line = el('div','account-row'); line.setAttribute('role','row');
-      const identity = el('div'), current = el('div','',proxyLabel(row)); identity.setAttribute('role','cell'); current.setAttribute('role','cell');
+      const identity = el('div'), current = el('div','account-proxy'); identity.setAttribute('role','cell'); current.setAttribute('role','cell');
+      const label=el('span','',proxyLabel(row)),binding=row.bindingState,exit=view?.exits.find(exit=>exit.id===binding?.exit);
+      current.append(label);
+      if(binding&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview)current.append(el('small',running(exit)?'runtime-ready':'',running(exit)?'运行中':'代理未运行'));
       identity.append(el('strong','',row.target),el('small','',`${row.providerName}${row.identityKind === 'key-id' ? ' · API Key' : ''}`));
       if (!row.selectable) current.append(el('small','','此账号状态暂不支持安全修改'));
       const needsReview = row.bindingState?.pending || row.bindingState?.needsReview;
-      const change = actionButton(needsReview ? '核对' : '更改', () => needsReview ? reconcile(row) : openAssignment(row));
-      change.disabled ||= !row.selectable; line.append(identity,current,change); return line;
+      const change = actionButton(needsReview ? '核对' : '更改', () => needsReview ? reconcile(row) : openAssignment(row),'quiet');
+      const action=el('div');action.setAttribute('role','cell');action.append(change);
+      change.disabled ||= !row.selectable; line.append(identity,current,action); return line;
     });
     if (!list.length) {const empty=el('div','empty-state');empty.append(el('p','',loadingAccounts ? '正在读取 Magpie 账号…' : rows.length ? '没有匹配的账号。' : '暂无账号，请先在 Magpie 中添加。'));list.push(empty);}
     get('account-list').replaceChildren(...list);
@@ -159,20 +183,37 @@
   }
   get('reload-accounts').addEventListener('click', loadAccounts);
   get('proxy-search').addEventListener('input', renderProxies); get('account-search').addEventListener('input',renderAccounts);get('provider-filter').addEventListener('change',renderAccounts);
-  function openSource() {get('source-form-status').textContent='';globalThis.mpsDialogs.open('source-dialog');get('new-source-url').focus();}
-  get('add-proxy').addEventListener('click',openSource);
+  function openSource(source) {
+    editingSource=source;get('source-form-status').textContent='';
+    get('source-dialog-title').textContent=source?'编辑订阅':'添加订阅';
+    get('source-url-label').textContent=source?'替换订阅地址，可留空保留原地址':'订阅地址';
+    get('new-source-url').value='';get('new-source-url').required=!source;
+    get('new-source-name').value=source?.name??'';
+    get('save-source').textContent=source?'保存修改':'添加并更新';
+    globalThis.mpsDialogs.open('source-dialog');get(source?'new-source-name':'new-source-url').focus();
+  }
+  get('add-proxy').addEventListener('click',()=>openSource());
   get('source-form').addEventListener('submit', event => {
     event.preventDefault();
-    const raw=get('new-source-url').value, name=get('new-source-name').value.trim();
-    let url;try {url=new URL(raw);}catch {get('source-form-status').textContent='请输入有效的 HTTPS 订阅地址。';return;}
-    if (url.protocol!=='https:' || url.username || url.password) {get('source-form-status').textContent='请输入有效的 HTTPS 订阅地址。';return;}
+    const raw=get('new-source-url').value, name=get('new-source-name').value.trim(), editing=editingSource;
+    let url;
+    if(raw||!editing){
+      try {url=new URL(raw);}catch {get('source-form-status').textContent='请输入有效的 HTTPS 订阅地址。';return;}
+      if (url.protocol!=='https:' || url.username || url.password) {get('source-form-status').textContent='请输入有效的 HTTPS 订阅地址。';return;}
+    }
     task(async()=>{
-      get('new-source-url').value=''; get('source-form-status').textContent='正在添加并更新…';
+      get('new-source-url').value='';
+      if(editing){
+        get('source-form-status').textContent='正在保存…';
+        await page.run(raw?'source.update':'source.rename',{source:editing.id,generation:editing.generation,name:name||editing.name,...(raw?{url:raw}:{})});
+        get('source-dialog').close();notice(raw?'订阅已保存，点击“更新”读取新地址的节点。':'订阅已保存。');return;
+      }
+      get('source-form-status').textContent='正在添加并更新…';
       const created=await page.run('source.add',{name:name||url.hostname,url:raw});
-      openedSources.add(created.id);
+      selectedSource=created.id;
       try {await page.run('source.refresh',{source:created.id,generation:view.sources.find(row=>row.id===created.id).generation});}
       catch(error) {get('source-dialog').close();notice(`订阅已添加，${errorText(error)}`);return;}
-      get('new-source-name').value='';get('source-dialog').close();notice('代理已添加。展开节点即可分配账号。');
+      get('new-source-name').value='';get('source-dialog').close();notice('订阅已添加，选择节点即可分配账号。');
     },'source-form-status');
   });
   function confirm(title, description, work) {confirmAction=work;get('confirm-title').textContent=title;get('confirm-description').textContent=description;globalThis.mpsDialogs.open('confirm-dialog');}

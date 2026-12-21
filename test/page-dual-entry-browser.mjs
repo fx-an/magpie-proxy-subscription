@@ -35,7 +35,7 @@ async function stop() {
 }
 async function launch() {
   context = await chromium.launchPersistentContext(join(work, 'browser-profile'), { executablePath: browserExecutable, headless: true,
-    viewport: { width: 1250, height: 900 }, colorScheme: 'dark' });
+    viewport: { width: 1250, height: 900 }, colorScheme: 'dark', reducedMotion:'reduce' });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (['http:', 'https:'].includes(url.protocol) && url.hostname !== '127.0.0.1') await route.abort(); else await route.continue();
@@ -43,6 +43,10 @@ async function launch() {
   context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
 }
 function record(value) { checks.push(value); console.log(`PASS ${value}`); }
+async function screenshot(page,name) {
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  await page.screenshot({path:join(work,name),fullPage:true,animations:'disabled'});
+}
 try {
   await start(); await launch();
   let page = context.pages()[0] ?? await context.newPage();
@@ -54,6 +58,7 @@ try {
   assert.equal(await page.getByRole('tab',{name:'代理',exact:true}).getAttribute('aria-selected'),'true');
   assert.equal(await page.locator('#authorization-panel:visible, #management:visible, #runtime-management:visible, #account-management:visible').count(),0);
   assert.equal(await page.locator('#auth-password,#auth-setup-code').count(),0);
+  assert.equal(await page.getByRole('button',{name:/添加订阅/}).count(),1);
   record('normal entry automatically connects and shows exactly the proxy and account tabs with no technical forms');
   await page.locator('#open-help').click();await page.locator('#help-dialog').waitFor({state:'visible'});
   await page.locator('#close-help').press('Tab');assert.equal(await page.locator('#help-dialog').evaluate(dialog=>dialog.contains(document.activeElement)),true);
@@ -70,7 +75,39 @@ try {
   assert.equal(await page.locator('#new-source-url').inputValue(),'');
   record('adding one subscription automatically updates its node list and clears the address without exposing intermediate forms');
   await page.locator('#proxy-search').fill('Tokyo');assert.equal(await page.locator('.node-row').count(),1);await page.locator('#proxy-search').fill('');
-  await page.screenshot({path:join(work,'two-tabs-proxies.png'),fullPage:true});record('proxy search filters nodes within subscription cards');
+  await page.screenshot({path:join(work,'two-tabs-proxies.png'),fullPage:true});record('proxy search filters nodes within the selected subscription');
+  await page.locator('#add-proxy').click();await page.locator('#new-source-url').fill('https://backup.invalid/private-subscription');
+  await page.locator('#new-source-name').fill('备用订阅');await page.locator('#save-source').click();await page.locator('#source-dialog').waitFor({state:'hidden'});
+  assert.equal(await page.locator('.subscription-choice').count(),2);
+  await page.locator('.subscription-choice').filter({hasText:'Shared subscription'}).click();
+  assert.equal(await page.locator('.source-info h3').innerText(),'Shared subscription');
+  await page.locator('#proxy-search').fill('备用');
+  assert.equal(await page.locator('.subscription-choice').count(),1);
+  assert.equal(await page.locator('.source-info h3').innerText(),'备用订阅');
+  await page.locator('#proxy-search').fill('');
+  assert.equal(await page.locator('.source-info h3').innerText(),'Shared subscription');
+  await page.locator('.subscription-choice').filter({hasText:'备用订阅'}).click();
+  await page.locator('.source-actions').getByRole('button',{name:'编辑'}).click();
+  assert.equal(await page.locator('#new-source-url').inputValue(),'');
+  assert.equal(await page.locator('#new-source-url').getAttribute('required'),null);
+  await page.locator('#new-source-name').fill('备用线路');await page.locator('#save-source').click();await page.locator('#source-dialog').waitFor({state:'hidden'});
+  assert.equal(await page.locator('.source-info h3').innerText(),'备用线路');
+  await page.locator('.source-actions').getByRole('button',{name:'编辑'}).click();
+  await page.locator('#new-source-url').fill('https://backup.invalid/replacement');await page.locator('#save-source').click();await page.locator('#source-dialog').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#new-source-url').inputValue(),'');
+  record('subscription selection, global search and editing keep source context while never displaying a saved address');
+  await page.locator('.subscription-choice').filter({hasText:'Shared subscription'}).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('.subscription-choice[aria-pressed="true"]').evaluate(button=>button===document.activeElement),true);
+  await page.setViewportSize({width:375,height:812});
+  assert.equal(await page.locator('html').evaluate(root=>root.scrollWidth<=innerWidth),true);
+  await screenshot(page,'magpie-subscriptions-mobile.png');await page.setViewportSize({width:1250,height:900});
+  await page.emulateMedia({colorScheme:'light'});await screenshot(page,'magpie-subscriptions-light.png');
+  assert.equal(await page.locator('html').evaluate(root=>getComputedStyle(root).colorScheme),'light dark');
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.locator('.subscription-choice').filter({hasText:'Shared subscription'}).click();
+  await screenshot(page,'magpie-subscriptions-dark.png');
+  record('subscription selection retains keyboard focus and populated node panes fit mobile and both colour schemes');
   await page.locator('#tab-proxies').press('ArrowRight');await page.locator('#account-gate').waitFor({state:'visible'});
   assert.equal(await page.locator('#tab-accounts').getAttribute('aria-selected'),'true');
   await page.locator('#connect-accounts').click();await page.locator('#permission-dialog').waitFor({state:'visible'});
@@ -102,6 +139,13 @@ try {
   let providerState=JSON.parse(readFileSync(join(config,'synthetic-providers.json'),'utf8'));
   assert.equal(providerState.saves,1);assert.match(providerState.providers[0].accountProxies['browser-test@example.invalid · team'],/^http:\/\/magpie:[A-Za-z0-9_-]+@127\.0\.0\.1:/);
   record('choosing an account and node then saving allocates a port, starts the synthetic exit and confirms one account save');
+  await page.locator('#running-section').waitFor({state:'visible'});
+  assert.equal(await page.locator('#running-list .running-row').count(),1);
+  await page.locator('#running-list').getByRole('button',{name:'停用'}).click();
+  await page.locator('#confirm-dialog [data-close-dialog]').first().click();
+  assert.equal(await page.locator('#running-list .running-row').count(),1);
+  await screenshot(page,'magpie-running-proxy.png');
+  record('running proxy controls are shown above subscriptions and cancelling stop leaves the active proxy unchanged');
   await page.locator('#tab-accounts').click();await page.locator('#account-list .account-row').filter({hasText:'West Coast 02'}).waitFor();
   await page.screenshot({path:join(work,'two-tabs-accounts.png'),fullPage:true});
   await page.setViewportSize({width:375,height:812});assert.equal(await page.locator('html').evaluate(root=>root.scrollWidth<=innerWidth),true);
@@ -139,7 +183,15 @@ try {
   assert.equal(await outside.frameLocator('iframe').locator('body').evaluate(async(_,url)=>{try{await fetch(url);return false;}catch{return true;}},`${info.url}/`),true);await outside.close();
   record('an outside opaque-origin page cannot read navigation credentials');
   const embedded=await context.newPage();await embedded.goto(`http://127.0.0.1:${parentServer.address().port}/fixture-parent`);const frame=embedded.frameLocator('iframe');
-  await frame.locator('#proxy-list .source-card').filter({hasText:'Shared subscription'}).waitFor();await frame.locator('#tab-accounts').click();
+  await frame.locator('.subscription-choice').filter({hasText:'Shared subscription'}).waitFor();
+  const hostTheme={magpie:1,event:'theme',data:{dark:false,tokens:{bg:'#f4f4f6',card:'#fff',fg:'#1c1c21','fg-2':'#60606b',line:'#d8d8e0',accent:'#4f46e5','accent-fg':'#fff'}}};
+  await embedded.locator('iframe').evaluate((element,message)=>element.contentWindow.postMessage(message,'*'),hostTheme);
+  assert.equal(await frame.locator('html').evaluate(root=>root.style.colorScheme),'light');
+  assert.equal(await frame.locator('html').evaluate(root=>root.style.getPropertyValue('--accent')),'#4f46e5');
+  await embedded.locator('iframe').evaluate((element,message)=>element.contentWindow.postMessage({...message,data:{dark:true,tokens:{bg:'#1a1a1e',card:'#232327',accent:'#a5b4fc'}}},'*'),hostTheme);
+  await frame.locator('html').evaluate(root=>{if(root.style.colorScheme!=='dark')throw Error('theme did not update');});
+  record('embedded page applies parent theme tokens and live light-to-dark changes');
+  await frame.locator('#tab-accounts').click();
   await frame.locator('#account-list .account-row').filter({hasText:'browser-test@example.invalid · Team'}).waitFor();
   assert.equal(await frame.getByRole('tab').count(),2);record('opaque embedded entry automatically shares sources and authorized account lists through the same two-tab interface');
   await page.locator('#open-settings').click();await page.locator('#auth-logout-all').click();await page.locator('#auth-revoke-confirm').check();await page.locator('#auth-revoke-all').click();

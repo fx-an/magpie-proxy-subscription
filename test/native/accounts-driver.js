@@ -47,7 +47,10 @@
     } else {
       element('code').value = (await response.json()).code;
       element('connect').click();
-      await wait(() => element('status').textContent.includes('配对成功'));
+      // The dashboard immediately lists accounts after pairing. Its completion
+      // can replace the pairing notice before this polling loop sees it.
+      // Wait for the actual granted capability and completed profile read.
+      await wait(() => !element('profile').hidden && globalThis.mpsPage?.accounts && !globalThis.mpsPage.busy);
       if (element('account-management').hidden || !element('management').hidden ||
           !element('runtime-management').hidden)
         throw new Error('incorrect account permission');

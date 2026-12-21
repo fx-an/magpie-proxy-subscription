@@ -8,7 +8,7 @@
 <body>
 <main>
   <header class="page-header">
-    <div><h1>代理管理</h1><p class="muted">管理代理，为 Magpie 账号选择节点。</p></div>
+    <h1>代理管理</h1>
     <div class="actions"><button id="open-settings" type="button" data-open-dialog="settings-dialog">设置</button><button class="help-button" id="open-help" data-open-help type="button" aria-label="查看使用帮助" aria-haspopup="dialog" aria-controls="help-dialog">?</button></div>
   </header>
   <nav class="tabs" role="tablist" aria-label="代理管理">
@@ -17,23 +17,26 @@
   </nav>
   <p id="dashboard-notice" role="status" aria-live="polite" hidden></p>
   <section id="panel-proxies" role="tabpanel" aria-labelledby="tab-proxies">
-    <div class="core-bar"><div><span class="state-dot" id="core-dot"></span><span id="core-state">正在连接</span></div><button type="button" data-open-dialog="core-dialog" id="open-core">内核详情</button></div>
-    <div class="toolbar"><input id="proxy-search" type="search" placeholder="搜索代理或节点" aria-label="搜索代理或节点"><button id="add-proxy" class="primary" type="button">＋ 添加代理</button></div>
-    <p class="list-meta" id="proxy-count"></p>
-    <div id="proxy-list" class="proxy-list"></div>
+    <section id="running-section" class="running-section" aria-labelledby="running-title" hidden><div class="section-heading"><h2 id="running-title">代理运行</h2><span id="running-count" class="muted"></span></div><div id="running-list"></div></section>
+    <div class="toolbar proxy-toolbar"><h2>订阅与节点</h2><input id="proxy-search" type="search" placeholder="搜索订阅或节点" aria-label="搜索代理或节点"><button id="add-proxy" class="primary" type="button">＋ 添加订阅</button></div>
+    <div class="proxy-workspace">
+      <aside class="subscription-pane" aria-label="订阅列表"><p class="pane-label">订阅 <span id="proxy-count"></span></p><div id="subscription-list"></div></aside>
+      <section id="proxy-list" class="proxy-list" aria-label="所选订阅的节点"></section>
+    </div>
+    <footer class="core-bar"><div><span class="state-dot" id="core-dot"></span><span id="core-state">正在连接</span></div><button type="button" data-open-dialog="core-dialog" id="open-core">内核详情</button></footer>
   </section>
   <section id="panel-accounts" role="tabpanel" aria-labelledby="tab-accounts" hidden>
-    <div id="account-gate" class="empty-state"><h2>为账号选择代理</h2><p>连接 Magpie 后，账号会自动显示在这里。</p><button type="button" class="primary" data-open-dialog="permission-dialog" id="connect-accounts">连接账号管理</button></div>
+    <div id="account-gate" class="account-gate"><div class="gate-symbol" aria-hidden="true">⇄</div><div><h2>为 Magpie 账号分配代理</h2><p class="muted">连接一次即可读取账号，之后选择节点并保存。</p><button type="button" class="primary" data-open-dialog="permission-dialog" id="connect-accounts">连接账号管理</button></div></div>
     <div id="accounts-workspace" hidden>
       <div class="toolbar"><input id="account-search" type="search" placeholder="搜索账号" aria-label="搜索账号"><select id="provider-filter" aria-label="筛选供应商"><option value="">全部供应商</option></select><button id="reload-accounts" type="button">刷新</button></div>
-      <p class="list-meta" id="account-count"></p>
+      <div class="section-heading"><h2>账号代理</h2><p class="list-meta" id="account-count"></p></div>
       <div class="account-table" role="table" aria-label="账号代理配置"><div class="account-row table-head" role="row"><span role="columnheader">账号</span><span role="columnheader">当前代理</span><span role="columnheader">操作</span></div><div id="account-list" role="rowgroup"></div></div>
     </div>
   </section>
   <dialog id="source-dialog" aria-labelledby="source-dialog-title">
-    <header class="dialog-header"><h2 id="source-dialog-title">添加代理</h2><button type="button" data-close-dialog aria-label="关闭添加代理">×</button></header>
+    <header class="dialog-header"><h2 id="source-dialog-title">添加订阅</h2><button type="button" data-close-dialog aria-label="关闭添加订阅">×</button></header>
     <form id="source-form" class="form-stack">
-      <label for="new-source-url">订阅地址</label><input id="new-source-url" type="password" autocomplete="off" placeholder="https://" maxlength="8192" required>
+      <label for="new-source-url" id="source-url-label">订阅地址</label><input id="new-source-url" type="password" autocomplete="off" placeholder="https://" maxlength="8192" required>
       <label for="new-source-name">名称 <span class="muted">可选</span></label><input id="new-source-name" maxlength="120" autocomplete="off" placeholder="例如 我的订阅">
       <p id="source-form-status" role="status" class="muted"></p><div class="dialog-actions"><button type="button" data-close-dialog>取消</button><button class="primary" id="save-source" type="submit">添加并更新</button></div>
     </form>

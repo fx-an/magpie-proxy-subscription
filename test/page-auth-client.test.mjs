@@ -10,7 +10,10 @@ async function flush() { for (let i = 0; i < 40; i++) await Promise.resolve(); }
 async function fixture(fetch, { browser = false, passwordless = true, hello = { service: '' }, accounts, statusFailure = false } = {}) {
   const elements = new Map(), handlers = new Map(), sent = [], timers = new Map();
   let timer = 0, context, removedTicket = false, reloads = 0;
-  const calls = []; const ticket = 't'.repeat(43);
+  const calls = []; const ticket = 't'.repeat(43), themeProperties = new Map(), style = {
+    setProperty(name,value) { themeProperties.set(name,value); },
+    removeProperty(name) { themeProperties.delete(name); },
+  };
   function element() { return { hidden: false, disabled: false, checked: false, value: '', textContent: '', handlers: new Map(),
     focus() {}, addEventListener(type, fn) { this.handlers.set(type, fn); }, trigger(type, event) { return this.handlers.get(type)?.(event); } }; }
   const get = name => { if (!elements.has(name)) elements.set(name, element()); return elements.get(name); };
@@ -19,9 +22,9 @@ async function fixture(fetch, { browser = false, passwordless = true, hello = { 
     queueMicrotask(() => handlers.get('message')?.({ source: parent,
       data: { magpie: 1, id: message.id, result: message.method === 'hello' ? hello : { ok: true } } }));
   } };
-  context = { document: { body: { dataset: browser ? { transport: 'browser' } : {} }, getElementById: get,
+  context = { document: { documentElement: { style }, body: { dataset: browser ? { transport: 'browser' } : {} }, getElementById: get,
       querySelector(selector) { assert.equal(selector, 'meta[name="mps-page-ticket"]'); return { content: ticket, remove() { removedTicket = true; } }; } },
-    parent, URL, Object, Error, AbortController, Date, queueMicrotask,
+    parent, URL, Object, Error, AbortController, Date, queueMicrotask, CSS: { supports: (kind,value) => kind === 'color' && /^(#[\da-f]{3,8}|(?:rgb|var|url)\(.+\))$/i.test(value) },
     addEventListener(type, fn) { handlers.set(type, fn); },
     location: { href: `http://127.0.0.1:3477/${browser ? 'browser/' : ''}`, hash: '', pathname: browser ? '/browser/' : '/', reload() { reloads++; } },
     history: { replaceState() {} },
@@ -35,7 +38,8 @@ async function fixture(fetch, { browser = false, passwordless = true, hello = { 
     } };
   runInNewContext(source, context);
   await flush();
-  return { get, sent, api: context.mpsAuthorization, timers, context, calls,
+  return { get, sent, api: context.mpsAuthorization, timers, context, calls, style, themeProperties,
+    message(data, source=parent) { handlers.get('message')?.({ source, data }); },
     get removedTicket() { return removedTicket; }, get reloads() { return reloads; }, async login() { await flush(); } };
 }
 const embedded = () => ({ id, transport: 'embedded', token: access, renewal, accessExpires: Date.now() + 300000,
@@ -57,6 +61,26 @@ test('embedded document consumes its ticket once, removes it from the DOM and us
   assert.equal(f.get('auth-reconnect').hidden, true);
   assert.equal(f.calls.filter(call => call.path === 'api/auth/open').length, 1);
   assert(!f.calls.some(call => /login|setup/.test(call.path)));
+});
+
+test('embedded page follows the host initial theme and subsequent theme changes through colour tokens only', async () => {
+  const f = await fixture(async () => json(embedded()), { hello: { service:'',dark:true,
+    tokens:{bg:'#19191d',card:'#222226',fg:'#eee',accent:'#a5b4fc','accent-fg':'#14142a',font:'url(https://outside.invalid)'} } });
+  assert.equal(f.style.colorScheme,'dark');assert.equal(f.themeProperties.get('--page'),'#19191d');
+  assert.equal(f.themeProperties.get('--accent'),'#a5b4fc');assert.equal(f.themeProperties.has('--font'),false);
+  f.message({magpie:1,event:'theme',data:{dark:false,tokens:{bg:'#f4f4f6',accent:'#4f46e5'}}});
+  assert.equal(f.style.colorScheme,'light');assert.equal(f.themeProperties.get('--page'),'#f4f4f6');
+  assert.equal(f.themeProperties.has('--surface'),false);
+  f.message({magpie:1,event:'theme',data:{dark:true,tokens:{bg:'#000'}}},{});
+  assert.equal(f.style.colorScheme,'light');assert.equal(f.themeProperties.get('--page'),'#f4f4f6');
+  f.message({magpie:1,event:'theme',data:{dark:true,tokens:{bg:'url(https://outside.invalid)',card:'var(--foreign)'}}});
+  assert.equal(f.themeProperties.has('--page'),false);assert.equal(f.themeProperties.has('--surface'),false);
+});
+
+test('standalone browser ignores host theme messages and keeps system appearance', async () => {
+  const f = await fixture(async () => json(browserSession()), {browser:true});
+  f.message({magpie:1,event:'theme',data:{dark:true,tokens:{bg:'#000'}}});
+  assert.equal(f.style.colorScheme,undefined);assert.equal(f.themeProperties.size,0);
 });
 
 test('browser restores cookie session and uses CSRF without exposing renewal credentials', async () => {

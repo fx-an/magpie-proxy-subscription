@@ -102,8 +102,23 @@
       parent.postMessage({ magpie: 1, id, method, params }, '*');
     });
   }
+  function applyTheme(theme) {
+    if (browser || typeof theme?.dark !== 'boolean') return;
+    const root = document.documentElement;
+    root.style.colorScheme = theme.dark ? 'dark' : 'light';
+    // Only host-provided colour tokens are accepted. Layout and CSS rules stay local.
+    const colors = { bg:'page', card:'surface', fg:'text', 'fg-2':'muted', line:'line',
+      accent:'accent', 'accent-fg':'accent-text', 'accent-soft':'accent-soft', green:'good' };
+    for (const [token, name] of Object.entries(colors)) {
+      const value = theme.tokens?.[token];
+      if (typeof value === 'string' && value.length <= 160 && CSS.supports('color', value) &&
+          !/var\(|url\(|env\(/i.test(value)) root.style.setProperty(`--${name}`, value);
+      else root.style.removeProperty(`--${name}`);
+    }
+  }
   addEventListener('message', event => {
     if (event.source !== parent || event.data?.magpie !== 1) return;
+    if (event.data.event === 'theme') { applyTheme(event.data.data); return; }
     if (event.data.event === 'visibility') { shown = Boolean(event.data.data?.visible); return; }
     const reply = event.data, pending = pendingBridge.get(reply.id);
     if (!pending || !Object.hasOwn(reply, 'result') && !Object.hasOwn(reply, 'error')) return;
@@ -253,6 +268,7 @@
       renderConnection();
       if (!browser && parent !== globalThis) {
         bridge('hello').then(hello => {
+          applyTheme(hello);
           bridgeReady = true; bridgeRemote = Boolean(hello?.service);
           if (bridgeRemote) {
             get('open-in-browser').disabled = true;

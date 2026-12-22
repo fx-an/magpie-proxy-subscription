@@ -74,6 +74,10 @@ const host = await startMagpiePageHost({ configDirectory: root, port: Number(por
   profileManager: {async open(){const store=await manager.open();return {...store,async refreshSource(source,options){
     const modeFile=join(root,'synthetic-subscription-mode.json');
     const mode=existsSync(modeFile)?JSON.parse(readFileSync(modeFile,'utf8')).mode:'legacy';
+    if(mode==='anytls')return store.publishSubscription(store.beginRefresh(source,options.generation),Buffer.from(
+      Array.from({length:83},(_,i)=>`anytls://synthetic-anytls-canary@node${i}.invalid:443?type=tcp&insecure=0&fp=chrome#AnyTLS%20${i}`).join('\n')).toString('base64'));
+    if(mode==='uri-unsupported')return store.publishSubscription(store.beginRefresh(source,options.generation),
+      Buffer.from('trojan://synthetic-uri-canary@node.invalid:443#Unsupported').toString('base64'));
     if(mode==='large'){
       const proxies=Array.from({length:120},(_,index)=>({name:`Node ${String(index).padStart(3,'0')} 长名称测试`,type:'socks5',server:'large.invalid',port:10000+index}));
       return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({proxies,

@@ -11,7 +11,7 @@ import { openStore } from '../plugin/src/store.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 import { pageOperationError } from '../plugin/src/page-operations.mjs';
 import { createManagedProfile, openManagedProfile, backupProfile, restoreProfile } from '../plugin/src/managed.mjs';
-import { vlessNode, hysteria2Node, modernSubscription } from './fixtures/modern-subscription.mjs';
+import { vlessNode, hysteria2Node, anytlsNode, modernSubscription } from './fixtures/modern-subscription.mjs';
 
 const options = { port: 31111, auth: randomBytes(32).toString('base64url') };
 test('full Clash profiles import VLESS Reality and Hysteria2 without inheriting host-wide settings', () => {
@@ -119,4 +119,98 @@ test('managed backup and restore preserve modern nodes and inert builtin group m
     for (const key of keys.values()) key.fill(0);
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('AnyTLS raw and Base64 links preserve password, explicit port, labels and TLS options', () => {
+  const password='synthetic:anytls@password/#?+%中';
+  const uri=`anytls://${encodeURIComponent(password)}@EDGE.invalid:443/?type=tcp&insecure=0&fp=chrome&sni=sni.invalid&alpn=h2%2Chttp%2F1.1#%E8%8A%82%E7%82%B9%20A`;
+  const expected=parseSubscription(JSON.stringify({proxies:[{name:'节点 A',type:'anytls',server:'edge.invalid',port:443,
+    password,sni:'sni.invalid',alpn:['h2','http/1.1'],'skip-cert-verify':false,'client-fingerprint':'chrome'}]}));
+  const encoded=Buffer.from(uri).toString('base64');
+  for(const input of [uri,encoded,encoded.replace(/=+$/,''),encoded.slice(0,48)+'\r\n'+encoded.slice(48)])
+    assert.deepEqual(parseSubscription(input),expected);
+  assert.equal(JSON.parse(parseSubscription('anytls://secret@node.invalid').nodes[0].connection).port,443);
+  assert.equal(JSON.parse(parseSubscription('anytls://user:secret@[2001:db8::1]:8443/#IPv6').nodes[0].connection).password,'secret');
+  assert.equal(parseSubscription('anytls://secret@node.invalid').nodes[0].name,'Node 1');
+});
+
+test('an 83-node AnyTLS subscription imports with fixed TLS verification and no discarded nodes', () => {
+  const lines=Array.from({length:83},(_,i)=>`anytls://synthetic-secret@node${i}.invalid:443?type=tcp&insecure=0&fp=chrome#Node%20${i}`);
+  const result=parseSubscription(Buffer.from(lines.join('\r\n')).toString('base64'));
+  assert.equal(result.nodes.length,83);assert.deepEqual(result.groups,[]);
+  for(const node of result.nodes){
+    assert.equal(node.protocol,'anytls');
+    const connection=JSON.parse(node.connection),config=JSON.parse(buildCoreConfig(node.protocol,node.connection,options).text);
+    assert.equal(connection['skip-cert-verify'],false);assert.equal(connection['client-fingerprint'],'chrome');
+    assert.equal(config.proxies[0].type,'anytls');assert.equal(config.proxies[0].password,'synthetic-secret');
+    assert.equal(config.proxies[0].udp,false);assert.deepEqual(config.rules,['MATCH,selected']);
+    assert.equal(config['external-controller'],'');assert.equal(config.tun.enable,false);
+  }
+});
+
+test('AnyTLS rejects malformed credentials, ambiguous query values, unknown options and unsafe TLS', () => {
+  for(const [input,code] of [
+    ['anytls://secret@node.invalid:0','INVALID_PORT'],
+    ['anytls://secret@node.invalid:65536','INVALID_PORT'],
+    ['anytls://@node.invalid:443','INVALID_URI'],
+    ['anytls://secret@127.1:443','INVALID_SERVER'],
+    ['anytls://secret@[192.0.2.1]:443','INVALID_SERVER'],
+    ['anytls://secret@node.invalid/path','INVALID_URI'],
+    ['anytls://secret%XX@node.invalid','INVALID_URI'],
+    ['anytls://secret@node.invalid#%FF','INVALID_URI'],
+    ['anytls://secret@node.invalid?insecure=1','UNSUPPORTED_TLS_POLICY'],
+    ['anytls://secret@node.invalid?insecure=true','INVALID_NODE_OPTION'],
+    ['anytls://secret@node.invalid?insecure=0&insecure=1','INVALID_NODE_OPTION'],
+    ['anytls://secret@node.invalid?type=ws','UNSUPPORTED_TRANSPORT'],
+    ['anytls://secret@node.invalid?fp=chrome%0Ainjected','INVALID_NODE_OPTION'],
+    ['anytls://secret@node.invalid?certificate=%2Fprivate%2Fcanary','UNSUPPORTED_FIELD'],
+    ['anytls://secret@node.invalid?dialer-proxy=DIRECT','UNSUPPORTED_FIELD'],
+    ['anytls://secret@node.invalid?fp=%FF','INVALID_URI'],
+    ['anytls://secret@node.invalid?insecure','INVALID_URI'],
+  ])assert.throws(()=>parseSubscription(input),new RegExp(`^Error: ${code}$`));
+  for(const edit of [{password:''},{'skip-cert-verify':true},{tls:false},{network:'tcp'},
+    {certificate:'/private/canary'},{'dialer-proxy':'DIRECT'},{'idle-session-timeout':0}]){
+    assert.throws(()=>parseSubscription(modernSubscription([{...anytlsNode,...edit}])));
+  }
+});
+
+test('unsupported URI protocols have their own safe error instead of a malformed-link error', () => {
+  for(const protocol of ['trojan','ss','vmess','vless','hysteria2'])
+    assert.throws(()=>parseSubscription(`${protocol}://private-canary@node.invalid:443`),/UNSUPPORTED_URI_PROTOCOL/);
+  assert.equal(pageOperationError(Error('UNSUPPORTED_URI_PROTOCOL')),'UNSUPPORTED_URI_PROTOCOL');
+});
+
+test('URI subscriptions merge repeated connections after validation and still enforce input limits', () => {
+  const first='anytls://synthetic-secret@NODE.invalid:443?type=tcp&insecure=0&fp=chrome#First';
+  const alias=first.replace('NODE','node').replace('#First','#Other');
+  const second=first.replace('NODE','other').replace('#First','#Second');
+  const result=parseSubscription(Buffer.from([first,alias,second,alias].join('\n')).toString('base64'));
+  assert.equal(result.nodes.length,2);assert.deepEqual(result.nodes.map(n=>n.name),['First','Second']);
+  assert.throws(()=>parseSubscription(first+'\n'+alias.replace('insecure=0','insecure=1')),/UNSUPPORTED_TLS_POLICY/);
+  assert.throws(()=>parseSubscription(Array(5001).fill(first).join('\n')),/INVALID_NODE_COUNT/);
+  const legacy='http://user:secret@node.invalid:80#First';
+  assert.equal(parseSubscription(legacy+'\n'+legacy.replace('#First','#Alias')).nodes.length,1);
+});
+
+test('AnyTLS storage and read-only test preparation retain credentials only in protected material', async () => {
+  const root=temporaryPrivateDirectory(tmpdir(),'anytls-profile-'),keys=new Map(),stores=[];
+  const provider={async read(id){return Buffer.from(keys.get(id));},async create(id,key){keys.set(id,Buffer.from(key));}};
+  try{
+    const store=await createManagedProfile(root,'main',provider);stores.push(store);
+    const source=store.addSource('AnyTLS','https://source.invalid/anytls');
+    const uri='anytls://synthetic-anytls-secret@node.invalid:443?type=tcp&insecure=0&fp=chrome#Synthetic';
+    const revision=store.publishSubscription(store.beginRefresh(source),Buffer.from(uri).toString('base64'));
+    const node=store.view().nodes[0],selected={source,revision,node:node.id};
+    const before=store.view(),plan=store.prepareNodeTestConfig(selected,options);
+    assert.equal(JSON.parse(plan.text).proxies[0].password,'synthetic-anytls-secret');
+    assert.deepEqual(store.view(),before);assert.equal(before.exits.length,0);
+    const exit=store.createExit('Exit',selected,21112),prepared=store.prepareCoreConfig(exit,1,options);
+    assert.equal(prepared.plan.text,plan.text);
+    const backup=await backupProfile(root,'main',provider,root);
+    await restoreProfile(root,'copy',provider,backup);
+    const copy=await openManagedProfile(root,'copy',provider);stores.push(copy);
+    assert.deepEqual(copy.view(),store.view());assert.equal(copy.prepareCoreConfig(exit,1,options).plan.text,plan.text);
+    for(const data of [JSON.stringify(store.view()),readFileSync(join(root,'main','profile.sqlite')).toString('latin1'),readFileSync(backup).toString('latin1')])
+      assert.equal(data.includes('synthetic-anytls-secret'),false);
+  }finally{for(const store of stores)store.close();for(const key of keys.values())key.fill(0);rmSync(root,{recursive:true,force:true});}
 });

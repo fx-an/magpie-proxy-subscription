@@ -14,7 +14,7 @@ export const subscriptionErrorCodes = Object.freeze([
   'INVALID_SEQUENCE', 'INVALID_NODE_COUNT', 'INVALID_GROUP_COUNT', 'INVALID_MEMBERS',
   'INVALID_NAME', 'INVALID_URI', 'INVALID_BASE64', 'INVALID_PORT', 'INVALID_SERVER',
   'INVALID_CONNECTION', 'INVALID_CREDENTIALS', 'INVALID_NODE_OPTION', 'UNSUPPORTED_FIELD',
-  'UNSUPPORTED_PROTOCOL', 'UNSUPPORTED_TRANSPORT', 'UNSUPPORTED_TLS_POLICY', 'UNSUPPORTED_GROUP',
+  'UNSUPPORTED_PROTOCOL', 'UNSUPPORTED_URI_PROTOCOL', 'UNSUPPORTED_TRANSPORT', 'UNSUPPORTED_TLS_POLICY', 'UNSUPPORTED_GROUP',
   'RESERVED_MEMBER', 'UNKNOWN_MEMBER', 'AMBIGUOUS_MEMBER', 'DUPLICATE_MEMBER', 'GROUP_CYCLE',
 ]);
 
@@ -46,21 +46,69 @@ function normalize(record) {
 // normalize paths, and interpret some non-decimal host spellings as IPv4.
 function uri(line, index) {
   check(!/[\s\\\u0000-\u001f\u007f]/.test(line), 'INVALID_URI');
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(line)?.[1]?.toLowerCase();
+  if (scheme === 'anytls') return anytlsURI(line, index);
+  check(!scheme || ['http', 'socks5'].includes(scheme), 'UNSUPPORTED_URI_PROTOCOL');
   const match = /^(http|socks5):\/\/(?:([^:@/?#]+):([^@/?#]+)@)?(\[[^\]]+\]|[^:@/?#]+):([0-9]{1,5})\/?(?:#([^#]+))?$/i.exec(line);
   check(match, 'INVALID_URI');
-  const [, scheme, user, pass, host, port, label] = match;
+  const [, protocol, user, pass, host, port, label] = match;
   const bracketed = host.startsWith('[');
   if (bracketed) check(isIP(host.slice(1, -1)) === 6, 'INVALID_SERVER');
   return normalize({ name: label ? decodeURIComponent(label) : `Node ${index + 1}`,
-    type: scheme.toLowerCase(), server: bracketed ? host.slice(1, -1) : host, port: Number(port),
+    type: protocol.toLowerCase(), server: bracketed ? host.slice(1, -1) : host, port: Number(port),
     username: user && decodeURIComponent(user), password: pass && decodeURIComponent(pass) });
 }
+function unescapeURI(value) {
+  try { return decodeURIComponent(value); }
+  catch { throw new Invalid('INVALID_URI'); }
+}
+function anytlsURI(line, index) {
+  check(line.length <= 65536 && !/%(?![a-f0-9]{2})/i.test(line), 'INVALID_URI');
+  const match = /^anytls:\/\/([^@/?#]+)@(\[[^\]]+\]|[^:@/?#]+)(?::([0-9]{1,5}))?\/?(?:\?([^#]*))?(?:#([^#]*))?$/i.exec(line);
+  check(match, 'INVALID_URI');
+  const [, userinfo, host, port, query, label] = match;
+  const bracketed = host.startsWith('[');
+  if (bracketed) check(isIP(host.slice(1, -1)) === 6, 'INVALID_SERVER');
+  // The standard uses username as auth. Match Mihomo's compatibility behavior
+  // for explicit username:password userinfo without decoding separators first.
+  const separator = userinfo.indexOf(':');
+  const record = { name: label ? unescapeURI(label) : `Node ${index + 1}`, type: 'anytls',
+    server: bracketed ? host.slice(1, -1) : host, port: port === undefined ? 443 : Number(port),
+    password: unescapeURI(separator < 0 ? userinfo : userinfo.slice(separator + 1)) };
+  if (separator >= 0) unescapeURI(userinfo.slice(0, separator));
+  const params = new Map();
+  for (const pair of query ? query.split('&') : []) {
+    const equals = pair.indexOf('=');
+    check(equals > 0, 'INVALID_URI');
+    const key = unescapeURI(pair.slice(0, equals).replace(/\+/g, ' '));
+    const value = unescapeURI(pair.slice(equals + 1).replace(/\+/g, ' '));
+    check(['sni', 'insecure', 'fp', 'alpn', 'type'].includes(key), 'UNSUPPORTED_FIELD');
+    check(!params.has(key), 'INVALID_NODE_OPTION');
+    params.set(key, value);
+  }
+  if (params.has('type')) check(params.get('type') === 'tcp', 'UNSUPPORTED_TRANSPORT');
+  if (params.has('insecure')) {
+    check(['0', '1'].includes(params.get('insecure')), 'INVALID_NODE_OPTION');
+    record['skip-cert-verify'] = params.get('insecure') === '1';
+  }
+  if (params.has('sni')) record.sni = params.get('sni');
+  if (params.has('fp')) record['client-fingerprint'] = params.get('fp');
+  if (params.has('alpn')) record.alpn = params.get('alpn').split(',');
+  return normalize(record);
+}
 function uriList(text) {
-  const nodes = [];
+  const nodes = [], seen = new Set();
+  let count = 0;
   for (const [line] of text.matchAll(/[^\n]+/g)) {
     if (!line.trim()) continue;
-    check(nodes.length < maxNodes, 'INVALID_NODE_COUNT');
-    nodes.push(uri(line.trim(), nodes.length));
+    check(count < maxNodes, 'INVALID_NODE_COUNT');
+    const node = uri(line.trim(), count++);
+    // URI subscriptions have no group references. Keep the first label when
+    // providers repeat the exact same normalized connection under more names.
+    const identity = JSON.stringify([node.protocol, node.connection]);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    nodes.push(node);
   }
   check(nodes.length, 'INVALID_NODE_COUNT');
   return { nodes, groups: [] };

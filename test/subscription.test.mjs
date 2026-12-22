@@ -139,7 +139,7 @@ test('bad records, duplicate identities and malformed documents never replace th
     [json(nodes, [group('Broken', 'Broken')]), 'GROUP_CYCLE'],
     [json([north, { ...north, name: 'Renamed' }], []), 'INVALID_CATALOG'],
     [yaml + 'rules: [synthetic-canary', 'INVALID_DOCUMENT'],
-    [uris + '\nhttps://synthetic-canary.invalid:80', 'INVALID_URI'],
+    [uris + '\nhttps://synthetic-canary.invalid:80', 'UNSUPPORTED_URI_PROTOCOL'],
     [json([], []), 'INVALID_NODE_COUNT'],
   ]) {
     assert.throws(() => publish(text), error => /^[A-Z_]+$/.test(error.message) && !error.stack.includes('synthetic-canary'));

@@ -11,6 +11,11 @@ export const hysteria2Node = {
   password: 'synthetic-hysteria-password', sni: 'sni.invalid', 'client-fingerprint': 'chrome', alpn: ['h3'],
   obfs: 'salamander', 'obfs-password': 'synthetic-obfs-password', udp: true,
 };
+export const anytlsNode = {
+  name: 'Synthetic AnyTLS', type: 'anytls', server: 'anytls.invalid', port: 443,
+  password: 'synthetic-anytls-password', sni: 'sni.invalid', 'client-fingerprint': 'chrome',
+  alpn: ['h2', 'http/1.1'], 'skip-cert-verify': false, udp: true,
+};
 export const modernSubscription = (proxies = [vlessNode, hysteria2Node]) => JSON.stringify({
   'mixed-port': 7890, 'allow-lan': true, 'external-controller': '0.0.0.0:9090',
   dns: { enable: true, nameserver: ['https://resolver.invalid/dns-query'] },

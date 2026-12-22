@@ -1,13 +1,14 @@
 import { isIP } from 'node:net';
 const controls = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ud800-\udfff]/u;
 function check(ok, code) { if (!ok) throw new Error(code); }
-export const supportedProtocols = Object.freeze(['http', 'socks5', 'vless', 'hysteria2']);
+export const supportedProtocols = Object.freeze(['http', 'socks5', 'vless', 'hysteria2', 'anytls']);
 const transportFields = ['tls', 'servername', 'client-fingerprint', 'alpn', 'udp', 'skip-cert-verify'];
 const protocolFields = {
   http: ['server', 'port', 'username', 'password'],
   socks5: ['server', 'port', 'username', 'password'],
   vless: ['server', 'port', 'uuid', 'network', 'flow', 'reality-opts', ...transportFields],
   hysteria2: ['server', 'port', 'password', 'sni', 'client-fingerprint', 'alpn', 'obfs', 'obfs-password', 'udp', 'skip-cert-verify'],
+  anytls: ['server', 'port', 'password', 'sni', 'client-fingerprint', 'alpn', 'udp', 'skip-cert-verify'],
 };
 function object(value, allowed, code = 'INVALID_CONNECTION') {
   check(value && typeof value === 'object' && !Array.isArray(value) &&
@@ -55,8 +56,8 @@ export function canonicalConnection(protocol, record) {
       connection.flow = record.flow;
     }
   }
-  if (protocol === 'hysteria2') connection.password = text(password);
-  if (protocol === 'vless' || protocol === 'hysteria2') {
+  if (protocol === 'hysteria2' || protocol === 'anytls') connection.password = text(password);
+  if (protocol === 'vless' || protocol === 'hysteria2' || protocol === 'anytls') {
     for (const field of ['tls', 'udp', 'skip-cert-verify']) if (record[field] !== undefined) {
       check(typeof record[field] === 'boolean', 'INVALID_NODE_OPTION');
       check(field !== 'skip-cert-verify' || record[field] === false, 'UNSUPPORTED_TLS_POLICY');

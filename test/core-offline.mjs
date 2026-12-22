@@ -10,7 +10,7 @@ import { checkCoreConfig, coreConfigChecker, inspectCoreExecutable } from '../pl
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 import { spawn } from 'node:child_process';
 import { canonicalConnection } from '../plugin/src/connection.mjs';
-import { vlessNode, hysteria2Node } from './fixtures/modern-subscription.mjs';
+import { vlessNode, hysteria2Node, anytlsNode } from './fixtures/modern-subscription.mjs';
 const [executable, mode] = process.argv.slice(2);
 if (!executable || mode && mode !== '--rosetta') throw new Error('EXPECTED_PINNED_EXECUTABLE_PATH');
 const root = temporaryPrivateDirectory(tmpdir(), 'magpie-core-offline-');
@@ -29,7 +29,7 @@ const examples = [
 for (const node of [
   { ...vlessNode, name: 'Plain VLESS', tls: false, 'reality-opts': undefined },
   { ...vlessNode, name: 'TLS VLESS', 'reality-opts': undefined },
-  vlessNode, hysteria2Node,
+  vlessNode, hysteria2Node, anytlsNode,
 ]) {
   const { name, type, ...record } = node;
   for (const key of Object.keys(record)) if (record[key] === undefined) delete record[key];

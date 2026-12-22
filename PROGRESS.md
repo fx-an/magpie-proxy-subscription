@@ -1182,3 +1182,13 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 隔离 Chrome 最终验收 **35/35**，证据 `runtime/dual-entry-browser-kKG6sD/proof.json`，日志 `runtime/partial-import-browser-delivery.log`。实际核对了部分导入及移动端截图，两订阅和运行代理并存时仅测所选来源、忽略列表筛选、切换进度不串订阅，以及账号验证不额外写配置。合成后端的可控延迟与真实转发验证分开记录。
 - 已按用户明确授权平滑停止测试应用的代理、退出并核实旧插件宿主和内核全部退出，完整保留原执行目录，再打开本机 Magpie。通过正式操作恢复同一「美西2」，出口 ID、端口、代数、保存配置和账号绑定不变。维护证据 `runtime/partial-import-graceful-reset.json`、`runtime/partial-import-runtime-recovery.json` 和 `runtime/partial-import-restored.json`。未实现异常退出自动恢复，未删除未知锁或恢复材料。
 - 从真实窗口点击第一条订阅的「测试连接」，实际 **19/19** 节点通过 HTTPS 检测。切换到第二条订阅时仍显示独立的未测试状态，更新该订阅后显示原始 **83** 条、导入 **81** 个及合并 **2** 个重复连接。第二条订阅已从真实页面启动完整批量检测，最终结果另行追加。本批无账号写入、模型请求或系统代理/TUN 修改，不改候选版本、不覆盖旧归档、不创建正式发行版。
+
+#### 部分导入与订阅测试最终验证
+
+- 实现提交 `77169366288417ca070ad0c558eb42d5afd91d2e` 已推送，六平台运行 `50965716450` 最终整体成功。macOS、Linux 的 x64、ARM64 主回归各 **428/428**，Windows x64、ARM64 各 **332/332**，另有每个平台的独立节点测试 **6/6**，均零失败。
+- 首轮 Windows x64 已通过主回归、官方内核下载校验、**9/9** 离线配置及转发测试，随后固定官方 Magpie 在创建 WebView2 控制器时超时退出，原生页面未产生结果。保留首轮完整日志及独立 Windows 日志，未将该轮原生验收计为通过。其他五个平台首轮完成后，只重跑 Windows x64，在新运行器上原源码和原断言全部通过，未调整等待时间或削弱测试。
+- 最终逐平台核对部分导入、重复别名、分组修剪、报告备份恢复、官方归档和可执行文件校验、**9/9** 离线配置、独立测速真实合成本机转发、失败不绕行、两组原生账号命令审计、配置恢复、专用凭据清理和包安装升级移除均实际完成。最终元数据、完整日志及断言结果分别为 `runtime/partial-import-ci-metadata.json`、`runtime/partial-import-ci-full.log`、`runtime/partial-import-ci-verification.json`。首轮证据另存 `runtime/partial-import-ci-first-metadata.json`、`runtime/partial-import-ci-first-full.log` 和 `runtime/partial-import-ci-windows-x64-first.log`。
+- 本机第二条订阅完整 **81/81** 节点均已检测，首轮 **60 通过、21 未通过**，21 项均返回 `TEST_TLS_FAILED`。没有将这些结果写成全部可用，也没有用重新导入或离线配置通过代替连通性结果。原生窗口已显示对应的完成数量及独立导入详情，证据 `runtime/partial-import-installed-proof.json`。第一条订阅的 **19/19** 结果独立保留。
+- 对第二条订阅前三个失败节点另做固定 Google 与 Cloudflare HTTPS 对照。一个节点复测两站均通过，另外两个两站均在 TLS 阶段收到 `ECONNRESET`，证书校验保持开启。此项独立复测未覆盖页面首轮结果，不据此推断其余失败节点原因，证据 `runtime/partial-import-target-comparison.json`。
+- 只读核实 Clash Verge 实际内核同为 `v1.19.35`。它当前加载的节点中没有与这批失败节点同名的条目，因此没有进行同节点的 Clash Verge 数值对照，也未改动其订阅或当前策略组选择，证据 `runtime/partial-import-clash-comparison.json`。关于两工具测速口径的说明以已核对的对应官方源码及本机统一延迟设置为依据。
+- 最终原「美西2」仍在转发，保存的出口 ID、端口、代数及账号绑定不变，账号写入与模型请求均为 0。保留真实订阅页面和首轮测试结果供用户查看。本批未补齐所有协议或自动策略能力，未创建正式发行版。

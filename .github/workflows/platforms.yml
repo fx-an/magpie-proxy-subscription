@@ -47,6 +47,8 @@ jobs:
         if: matrix.platform == 'win32'
       - name: Verify native import, configuration and runtime lifecycle
         run: bun test/platform-native.mjs
+      - name: Verify node test isolation and fixed HTTPS probe
+        run: bun test --timeout 120000 ./test/node-test.test.mjs
       - name: Verify real macOS or Windows credential lifecycle
         if: matrix.platform != 'linux'
         timeout-minutes: 3

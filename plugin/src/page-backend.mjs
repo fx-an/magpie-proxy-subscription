@@ -7,6 +7,7 @@ import { openExitRuntime } from './core-runtime.mjs';
 import { attachHostRuntime } from './host-lifecycle.mjs';
 import { createExitOperations } from './profile-operations.mjs';
 import { downloadCoreArchive } from './core-download.mjs';
+import { testNode, probeProxy } from './node-test.mjs';
 
 // Trusted dependencies only. Paths, releases, launchers and environment policy
 // cannot be supplied by a page, plugin options or an operation envelope.
@@ -16,6 +17,8 @@ export function pageBackend({
   attach = attachHostRuntime,
   releaseFor = coreRelease,
   download = downloadCoreArchive,
+  nodeTest = testNode,
+  exitProbe = probeProxy,
 } = {}) {
   return function createPageBackend({ root, store }) {
     assertPrivateDirectory(root);
@@ -33,7 +36,7 @@ export function pageBackend({
     try { runtime = attach(runtimeFor({ directory: directories.execution, store, registry })); }
     catch (error) { registry.close(); throw error; }
     let exits = createExitOperations({ store, runtime });
-    const queues = new Map(), jobs = new Set(), shutdown = new AbortController();
+    const queues = new Map(), jobs = new Set(), shutdown = new AbortController(), tests = new Map();
     let scheduler, closing, closed = false;
     function serialize(key, signal, work) {
       const previous = queues.get(key) ?? Promise.resolve();
@@ -77,6 +80,7 @@ export function pageBackend({
             })),
           },
           scheduler: scheduler?.status ?? { running: false, busy: false, last_error: null },
+          tests: [...tests.values()],
         };
       },
       execute(action, data, signal) {
@@ -84,6 +88,51 @@ export function pageBackend({
           : action.startsWith('source.') ? `source/${data.source}` : action.split('.')[0];
         return serialize(key, signal, async () => {
           switch (action) {
+            case 'node.test':
+            case 'exit.test': {
+              const controller = new AbortController(), abort = () => controller.abort();
+              signal?.addEventListener('abort', abort, { once: true });
+              shutdown.signal.addEventListener('abort', abort, { once: true });
+              const timer = setTimeout(abort, 35000);
+              if (signal?.aborted || shutdown.signal.aborted) abort();
+              const selected = action === 'node.test' ? data.selected : undefined;
+              const id = selected ? `node/${selected.source}/${selected.revision}/${selected.node}` : `exit/${data.exit}/${data.generation}`;
+              // Bound session-only measurements. Revision/generation keys keep
+              // old results separate from a changed subscription or exit.
+              if (tests.size >= 2048 && !tests.has(id)) tests.delete(tests.keys().next().value);
+              const result = { id, status: 'failed', latencyMs: null, checkedAt: null, error: null };
+              try {
+                if (controller.signal.aborted) throw new Error('TEST_CANCELLED');
+                if (selected) {
+                  result.latencyMs = await nodeTest({ directory: directories.execution, store, registry, selected, signal: controller.signal });
+                } else {
+                  const row = store.view().exits.find(row => row.id === data.exit && row.generation === data.generation);
+                  if (!row) throw new Error('STALE_EXIT');
+                  if (!runtime.status().some(item => item.exit === row.id && item.generation === row.generation &&
+                    item.state === 'running' && item.ingress === 'forwarding')) throw new Error('RUNTIME_NOT_RUNNING');
+                  const { auth } = store.material(row.id, row.generation);
+                  result.latencyMs = await exitProbe({ port: row.port, auth, signal: controller.signal });
+                  if (!runtime.status().some(item => item.exit === row.id && item.generation === row.generation &&
+                    item.state === 'running')) throw new Error('STALE_EXIT');
+                }
+                if (controller.signal.aborted) throw new Error('TEST_CANCELLED');
+                result.status = 'passed';
+              } catch (error) {
+                const code = error?.message;
+                if (['STALE_CATALOG', 'UNKNOWN_NODE', 'STALE_EXIT', 'RUNTIME_NOT_RUNNING', 'NO_ACTIVE_CORE',
+                  'RUNTIME_CLEANUP_FAILED'].includes(code)) throw error;
+                result.latencyMs = null;
+                result.error = controller.signal.aborted ? 'TEST_CANCELLED' :
+                  ['TEST_TIMEOUT', 'TEST_TLS_FAILED', 'TEST_RESPONSE_INVALID'].includes(code) ? code : 'TEST_CONNECTION_FAILED';
+              } finally {
+                clearTimeout(timer);
+                signal?.removeEventListener('abort', abort);
+                shutdown.signal.removeEventListener('abort', abort);
+              }
+              result.checkedAt = Date.now();
+              tests.set(id, Object.freeze(result));
+              return result;
+            }
             case 'core.import': {
               // Base64 transports one already selected file. It never names a
               // filesystem path. The registry verifies both pinned hashes.

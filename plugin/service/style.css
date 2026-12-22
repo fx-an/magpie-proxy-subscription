@@ -50,7 +50,7 @@ button.danger:hover:enabled { color: light-dark(#ae2938, #ff9ca9); }
 .proxy-workspace { display: grid; grid-template-columns: 200px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); min-height: 260px; }
 .subscription-pane { padding: 14px 8px; background: color-mix(in srgb, var(--page) 65%, var(--surface)); border-right: 1px solid var(--line); min-width: 0; }
 .pane-label { padding: 0 10px; margin: 0 0 10px; color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
-#subscription-list { display: grid; gap: 4px; }
+#subscription-list { display: grid; gap: 4px; max-height: min(520px, 62dvh); overflow-y: auto; overscroll-behavior: contain; }
 #subscription-list > p { padding: 0 10px; }
 .subscription-choice { text-align: left; white-space: normal; background: transparent; border: 1px solid transparent; padding: 10px; width: 100%; }
 .subscription-choice strong { display: block; font-weight: 550; overflow-wrap: anywhere; }
@@ -63,15 +63,27 @@ button.danger:hover:enabled { color: light-dark(#ae2938, #ff9ca9); }
 .source-info p { margin: 4px 0 0; font-size: 11px; }
 .source-actions { display: flex; align-items: center; gap: 3px; }
 .source-actions button { font-size: 12px; padding: 4px 8px; }
-.node-header { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px; border-block: 1px solid var(--line); padding: 8px 18px; }
-.source-nodes { padding: 0 18px; }
-.node-row { padding: 13px 0; }
+.node-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 11px; border-block: 1px solid var(--line); padding: 8px 12px; }
+.node-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.node-tools select { max-width: 145px; }
+.node-tools select, .node-tools button { font-size: 11px; padding: 4px 6px; }
+.node-count, .test-progress { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.source-nodes { padding: 0 12px; max-height: min(480px, 54dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.node-row { padding: 5px 0; gap: 8px; min-height: 39px; }
 .node-row + .node-row { border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent); }
-.node-info { min-width: 0; overflow-wrap: anywhere; flex: 1; }
-.node-info strong { font-weight: 500; }
-.node-info small { display: block; color: var(--muted); margin-top: 2px; font-size: 11px; }
-.protocol-badge { flex: 0 0 50px; font-size: 10px; letter-spacing: .2px; border: 1px solid var(--line); border-radius: 5px; padding: 4px 3px; text-align: center; color: var(--muted); }
-.assign-button { color: var(--accent); background: var(--accent-soft); border-color: transparent; padding: 5px 13px; font-size: 12px; }
+.node-info { min-width: 0; flex: 1; display: flex; gap: 6px; align-items: center; }
+.node-info strong { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.node-info small { flex-shrink: 0; color: var(--muted); font-size: 10px; }
+.node-info small.runtime-ready { color: var(--good); }
+.protocol-badge { flex: 0 0 59px; font-size: 9px; border: 1px solid var(--line); border-radius: 4px; padding: 2px; text-align: center; color: var(--muted); }
+.assign-button { color: var(--accent); background: var(--accent-soft); border-color: transparent; padding: 3px 8px; font-size: 11px; }
+.node-test { flex: 0 0 78px; background: transparent; border-color: transparent; color: var(--muted); padding: 3px 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.test-result { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.passed { color: var(--good); }
+.failed { color: light-dark(#ad3847, #ffa5ad); }
+.account-connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.account-connection small { margin: 0; }
+.account-connection button { padding: 0 3px; font-size: 11px; }
 .empty-state { padding: 45px 24px; display: grid; justify-items: center; align-content: center; text-align: center; height: 100%; }
 .empty-symbol { font-size: 28px; color: var(--muted); margin-bottom: 8px; }
 .empty-state p { color: var(--muted); max-width: 280px; font-size: 12px; margin-bottom: 0; }

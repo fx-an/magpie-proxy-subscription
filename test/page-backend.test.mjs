@@ -177,3 +177,41 @@ test('closing during an explicit drain cannot attach a replacement runtime after
   await rejected;
   assert.equal(attaches, 1);
 });
+
+test('node measurements use an isolated dependency, stay session-only and never change saved configuration', async t => {
+  let received;
+  const f = await fixture(t,{nodeTest:async options=>{received=options;return 93;}});
+  const before=f.store.view(),selected={source:f.source,revision:f.node.revision,node:f.node.id};
+  const result=await f.backend.execute('node.test',{selected});
+  assert.equal(result.status,'passed');assert.equal(result.latencyMs,93);
+  assert.equal(received.store,f.store);assert.deepEqual(received.selected,selected);
+  assert.deepEqual(f.store.view(),before);assert.deepEqual(f.calls,[]);
+  assert.deepEqual(f.backend.view().tests,[result]);
+  assert.equal(JSON.stringify(result).includes('source-canary'),false);
+});
+
+test('connection test uses the running exit entry and does not confuse running with a successful measurement', async t => {
+  let received;
+  const f=await fixture(t,{exitProbe:async options=>{received=options;throw Error('TEST_TIMEOUT');}});
+  await assert.rejects(f.backend.execute('exit.test',{exit:f.exit,generation:1}),/RUNTIME_NOT_RUNNING/);
+  await f.backend.execute('exit.enable',{exit:f.exit,generation:1,confirm:true});
+  const before=f.store.view();
+  const result=await f.backend.execute('exit.test',{exit:f.exit,generation:2});
+  assert.equal(result.status,'failed');assert.equal(result.error,'TEST_TIMEOUT');assert.equal(result.latencyMs,null);
+  assert.equal(received.port,31871);assert.equal(received.auth,f.store.material(f.exit,2).auth);
+  assert.equal(JSON.stringify(result).includes(received.auth),false);
+  assert.deepEqual(f.store.view(),before);assert.deepEqual(f.calls,['start']);
+});
+
+test('backend shutdown cancels node tests and waits for their cleanup before closing registry', async t => {
+  let entered,cleaned=false;
+  const started=new Promise(resolve=>{entered=resolve;});
+  const f=await fixture(t,{nodeTest:async({signal})=>{
+    entered();await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+    await new Promise(resolve=>setImmediate(resolve));cleaned=true;throw Error('TEST_CANCELLED');
+  }});
+  const job=f.backend.execute('node.test',{selected:{source:f.source,revision:f.node.revision,node:f.node.id}});
+  await started;await f.backend.close();const result=await job;
+  assert.equal(result.error,'TEST_CANCELLED');assert.equal(cleaned,true);
+  assert.deepEqual(f.calls,['close-runtime','close-registry']);
+});

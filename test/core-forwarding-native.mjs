@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openProfile, coreBackend } from '../plugin/index.mjs';
 import { temporaryPrivateDirectory, createPrivateDirectory } from '../plugin/src/filesystem.mjs';
+import { nodeTester } from '../plugin/src/node-test.mjs';
 
 const [registryDirectory] = process.argv.slice(2);
 assert(registryDirectory && process.argv.length === 3);
@@ -197,9 +198,19 @@ try {
   assert.deepEqual(hits, { http: 3, socks5: 3 });
   assert.equal(delivered, 6);
   console.log('PASS real official core forwards both ingress protocols through authenticated HTTP and SOCKS5 nodes');
+  const before = store.view(), statuses = runtime.status();
+  const isolatedTest = nodeTester({probe:async({port,auth})=>{
+    assert.equal((await transfer({port,auth},'http','isolated-node-test')).failed,false);
+    return 41;
+  }});
+  for(const node of store.view().nodes){
+    assert.equal(await isolatedTest({directory,store,registry,selected:{source,revision:node.revision,node:node.id}}),41);
+    assert.deepEqual(store.view(),before);assert.deepEqual(runtime.status(),statuses);
+  }
+  console.log('PASS isolated node tests transfer through real official cores and preserve both active exits and saved configuration');
   await close(httpProxy);
   assert.equal((await transfer(exits.http, 'http', 'must-not-bypass')).failed, true);
-  assert.equal(delivered, 6, 'unavailable node must never become a direct origin request');
+  assert.equal(delivered, 8, 'unavailable node must never become a direct origin request');
   assert.equal((await transfer(exits.socks5, 'http', 'independent-exit')).failed, false);
   console.log('PASS unavailable HTTP node fails closed while the separate SOCKS5 exit keeps transferring');
   const next = store.view().nodes.find(row => row.name === 'socks5');
@@ -219,8 +230,8 @@ try {
     await close(reservation);
   }
   console.log('PASS real-core live snapshot switch retains the public port and credentials, then owned ports release');
-  assert.equal(delivered, 8);
-  assert.deepEqual(hits, { http: 3, socks5: 5 });
+  assert.equal(delivered, 10);
+  assert.deepEqual(hits, { http: 4, socks5: 6 });
 } catch (error) {
   console.error(JSON.stringify({ hits, delivered, fixtureErrors: errors, runtime: runtime?.status() }));
   throw error;

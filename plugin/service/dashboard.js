@@ -4,6 +4,8 @@
   let selectedSource, editingSource;
   let view, rows = [], loadingAccounts = false, flowBusy = false, hadAccountAccess = false, pendingNode, confirmAction, returnToAssignment=false;
   const nodeKey = row => `${row.source}/${row.revision}/${row.id}`;
+  let testRun, testSort = 'original', testFilter = '', groupFilter = '', displayedSource, expiryTimer;
+  const scrollPositions = new Map();
   const accountKey = row => JSON.stringify([row.provider, row.target]);
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
   const busy = () => flowBusy || loadingAccounts || page.busy || page.blocked;
@@ -14,6 +16,9 @@
       OPERATION_UNAVAILABLE: '当前操作不可用，请确认页面已连接且相关功能已开启。',
       ACCOUNT_NEEDS_REVIEW: '这个账号有待核对的配置，请先点击“核对”或在高级诊断中处理。',
       CORE_REQUIRED: '请先安装代理内核。', STALE_CATALOG: '节点已更新，请重新选择。', STALE_EXIT: '代理配置已变化，请刷新后重新选择。',
+      NO_ACTIVE_CORE: '请先安装代理内核，再测试连接。', RUNTIME_NOT_RUNNING: '代理尚未运行，请先为账号启用代理。',
+      TEST_CANCELLED: '测试已停止。', TEST_TIMEOUT: '连接超时', TEST_TLS_FAILED: '安全连接失败',
+      TEST_CONNECTION_FAILED: '连接失败', TEST_RESPONSE_INVALID: '测试站点响应异常',
       CORE_DOWNLOAD_FAILED: '内核下载失败，请检查能否访问 GitHub 后重试，也可使用离线导入。',
       CORE_DOWNLOAD_TIMEOUT: '内核下载超时，请稍后重试，或使用离线导入。',
       CORE_DOWNLOAD_CANCELLED: '内核下载已取消，尚未启用代理。',
@@ -89,6 +94,39 @@
   function coreReady() { return Boolean(view?.backend?.core?.active.artifact); }
   function matchingExit(node) { return view?.exits.find(exit => exit.source === node.source && exit.revision === node.revision && exit.node === node.id && !exit.needsReview); }
   function running(exit) { return exit && view?.runtime.some(item => item.exit === exit.id && item.generation === exit.generation && item.state === 'running' && item.ingress === 'forwarding'); }
+  function measurement(node, exit) {
+    const id = exit ? `exit/${exit.id}/${exit.generation}` : `node/${nodeKey(node)}`;
+    return view?.backend?.tests?.find(result => result.id === id);
+  }
+  function testLabel(result) {
+    if (!result) return '未测试';
+    const expired = Date.now() - result.checkedAt > 10 * 60000;
+    return `${expired ? '上次 ' : ''}${result.status === 'passed' ? `${result.latencyMs} ms` : errorText({message:result.error})}`;
+  }
+  function testStatus(result) {
+    const label = el('span', `test-result${result?.status === 'passed' ? ' passed' : result ? ' failed' : ''}`, testLabel(result));
+    label.title = result ? `${result.status === 'passed' ? 'HTTPS 连接测试通过' : '本次连接测试未通过'} · ${new Date(result.checkedAt).toLocaleString()}。目标为 Google 连通性检测站点，结果仅代表测试时的连接情况。` : '尚未验证实际网络连接';
+    return label;
+  }
+  async function runTests(nodes, exit) {
+    if (!page.operates || !coreReady()) { notice('请先安装代理内核，再测试连接。'); return; }
+    await task(async () => {
+      testRun = { cancelled: false, done: 0, total: exit ? 1 : nodes.length, key: '' };
+      let passed = 0;
+      try {
+        for (const node of exit ? [null] : nodes) {
+          if (testRun.cancelled || !page.connected) break;
+          testRun.key = exit ? `exit/${exit.id}/${exit.generation}` : `node/${nodeKey(node)}`;
+          render();
+          const result = await page.run(exit ? 'exit.test' : 'node.test', exit
+            ? {exit:exit.id,generation:exit.generation}
+            : {selected:{source:node.source,revision:node.revision,node:node.id}});
+          passed += Number(result.status === 'passed'); testRun.done++; render();
+        }
+        notice(`${testRun.cancelled ? '已停止后续测速。' : '连接测试完成。'}已测 ${testRun.done} 项，通过 ${passed} 项。`);
+      } finally { testRun = undefined; }
+    });
+  }
   function stopExit(exit) {
     confirm('停用代理', `停用“${exit.name}”会关闭相关连接，已分配账号的配置保持不变。`, async () => {
       await page.run('exit.disable',{exit:exit.id,generation:exit.generation,confirm:true}); notice('代理已停用。');
@@ -101,11 +139,15 @@
     get('running-list').replaceChildren(...exits.map(exit => {
       const row=el('div','running-row'), info=el('div','running-info'), active=running(exit);
       const dot=el('span',`state-dot${active?' ready':''}`); dot.setAttribute('aria-hidden','true');
-      info.append(dot,el('strong','',exit.name),el('span','muted',active?'运行中':'运行状态待核对'));
-      row.append(info,actionButton('停用',()=>stopExit(exit),'quiet'));return row;
+      info.append(dot,el('strong','',exit.name),el('span','muted',active?'运行中':'运行状态待核对'),testStatus(measurement(undefined,exit)));
+      const actions=el('div','source-actions'), test=actionButton(testRun?.key===`exit/${exit.id}/${exit.generation}`?'测试中…':'测试连接',()=>runTests([],exit),'quiet');
+      test.disabled ||= !active || !page.operates;
+      actions.append(test,actionButton('停用',()=>stopExit(exit),'quiet'));row.append(info,actions);return row;
     }));
   }
   function renderProxies() {
+    const previousList = get('proxy-list').querySelector('.source-nodes');
+    if (previousList && displayedSource) scrollPositions.set(displayedSource, previousList.scrollTop);
     const query = get('proxy-search').value.toLocaleLowerCase().trim();
     const sources = view?.sources ?? [], nodes = view?.nodes ?? [];
     const nodesFor = source => nodes.filter(node => node.source === source.id &&
@@ -131,24 +173,74 @@
       get('proxy-list').replaceChildren(empty);renderRunning();return;
     }
     const card=el('article','source-card'),heading=el('div','source-heading'),info=el('div','source-info');
-    const sourceNodes=nodesFor(current);
+    let sourceNodes=nodesFor(current);
+    if (displayedSource && displayedSource !== current.id) groupFilter='';
+    displayedSource=current.id;
+    const groups=(view?.groups??[]).filter(group=>group.source===current.id&&group.revision===current.revision);
+    if(groupFilter&&!groups.some(group=>String(group.index)===groupFilter))groupFilter='';
+    if(groupFilter){
+      const members=new Set(),visited=new Set();
+      const collect=index=>{
+        if(visited.has(index))return;visited.add(index);
+        for(const member of groups.find(group=>group.index===index)?.members??[]){
+          if(member.node)members.add(member.node);else if(Number.isInteger(member.group))collect(member.group);
+        }
+      };
+      collect(Number(groupFilter));sourceNodes=sourceNodes.filter(node=>members.has(node.id));
+    }
+    const totalNodes=nodes.filter(node=>node.source===current.id).length;
+    if(testFilter==='passed')sourceNodes=sourceNodes.filter(node=>measurement(node)?.status==='passed');
+    if(testFilter==='untested')sourceNodes=sourceNodes.filter(node=>!measurement(node));
+    if(testSort==='latency')sourceNodes.sort((a,b)=>{
+      const score=node=>{const result=measurement(node);return result?.status==='passed'?result.latencyMs:Infinity;};
+      return score(a)-score(b);
+    });
+    if(testSort==='name')sourceNodes.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
     info.append(el('h3','',current.name),el('p','muted',`${descriptions[current.status]??'等待更新'}${current.succeeded?` · ${new Date(current.succeeded).toLocaleString()}`:''}`));
     const actions=el('div','source-actions');
     actions.append(actionButton('更新',()=>task(async()=>{await page.run('source.refresh',{source:current.id,generation:current.generation});notice('订阅已更新。');})),
       actionButton('编辑',()=>openSource(current),'quiet'),
       actionButton('删除',()=>confirm('删除订阅',`删除“${current.name}”及其目录。仍被代理使用的订阅会保留。`,async()=>{await page.run('source.delete',{source:current.id,generation:current.generation,confirm:true});notice('订阅已删除。');}),'quiet danger'));
     heading.append(info,actions);card.append(heading);
-    const nodeHeader=el('div','node-header');nodeHeader.append(el('span','',`节点 ${sourceNodes.length}`),el('span','','选择后分配给账号'));card.append(nodeHeader);
-    const list=el('div','source-nodes');
+    const nodeHeader=el('div','node-header'),tools=el('div','node-tools');
+    const selector=(label,options,value,change)=>{
+      const select=el('select');select.setAttribute('aria-label',label);
+      select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));select.value=value;
+      select.addEventListener('change',()=>{
+        change(select.value);
+        const list=get('proxy-list').querySelector('.source-nodes');if(list)list.scrollTop=0;
+        scrollPositions.set(current.id,0);renderProxies();
+        [...get('proxy-list').querySelectorAll('select')].find(control=>control.getAttribute('aria-label')===label)?.focus();
+      });
+      return select;
+    };
+    tools.append(selector('节点排序',[['original','订阅顺序'],['latency','延迟从低到高'],['name','按名称排序']],testSort,value=>{testSort=value;}),
+      selector('测试结果筛选',[['','全部状态'],['passed','测试通过'],['untested','未测试']],testFilter,value=>{testFilter=value;}));
+    if(groups.length)tools.prepend(selector('订阅分组',[['','全部分组'],...groups.map(group=>[String(group.index),group.name])],groupFilter,value=>{groupFilter=value;}));
+    const batch=actionButton('测速',()=>runTests([...sourceNodes]),'quiet');
+    batch.setAttribute('aria-label','测速当前筛选节点');batch.disabled ||= !sourceNodes.length||!coreReady()||!page.operates;tools.append(batch);
+    if(testRun){
+      const cancel=el('button','quiet',testRun.cancelled?'正在结束…':'停止后续测速');cancel.type='button';cancel.disabled=testRun.cancelled;
+      cancel.addEventListener('click',()=>{testRun.cancelled=true;renderProxies();});
+      tools.append(el('span','test-progress',`${testRun.done} / ${testRun.total}`),cancel);
+    }
+    nodeHeader.append(el('span','node-count',`${sourceNodes.length} / ${totalNodes} 节点`),tools);card.append(nodeHeader);
+    const list=el('div','source-nodes');list.tabIndex=0;list.setAttribute('role','region');list.setAttribute('aria-label','可滚动节点列表');
     for(const node of sourceNodes){
       const row=el('div','node-row'), info=el('div','node-info'), exit=matchingExit(node), active=running(exit);
       const protocol=el('span','protocol-badge',node.protocol.toUpperCase());
-      info.append(el('strong','',node.name),el('small','',active?'运行中':exit?.enabled?'运行状态待核对':'未启用'));
-      row.append(protocol,info,actionButton('分配',()=>openAssignment(undefined,node),'assign-button'));list.append(row);
+      const name=el('strong','',node.name);name.title=node.name;
+      info.append(name);
+      if(active||exit?.enabled)info.append(el('small',active?'runtime-ready':'',active?'运行中':'待核对'));
+      const result=measurement(node),testing=testRun?.key===`node/${nodeKey(node)}`;
+      const test=actionButton(testing?'测试中…':testLabel(result),()=>runTests([node]),`node-test${result?.status==='passed'?' passed':result?' failed':''}`);
+      test.setAttribute('aria-label',`测速 ${node.name}`);test.title=testing?'正在验证 HTTPS 连接':`${testStatus(result).title.replace(/。$/,'')}。点击重新测速`;
+      test.disabled ||= !coreReady()||!page.operates;
+      row.append(protocol,info,test,actionButton('分配',()=>openAssignment(undefined,node),'assign-button'));list.append(row);
     }
     if(current.last_error)list.append(el('p','inline-empty',errorText({message:current.last_error})));
-    else if(!sourceNodes.length)list.append(el('p','inline-empty','暂无节点，点击“更新”读取订阅。'));
-    card.append(list);get('proxy-list').replaceChildren(card);renderRunning();
+    else if(!sourceNodes.length)list.append(el('p','inline-empty',totalNodes?'没有符合筛选条件的节点。':'暂无节点，点击“更新”读取订阅。'));
+    card.append(list);get('proxy-list').replaceChildren(card);list.scrollTop=scrollPositions.get(current.id)??0;renderRunning();
   }
   function proxyLabel(row) {
     const binding = row.bindingState;
@@ -172,7 +264,12 @@
       const identity = el('div'), current = el('div','account-proxy'); identity.setAttribute('role','cell'); current.setAttribute('role','cell');
       const label=el('span','',proxyLabel(row)),binding=row.bindingState,exit=view?.exits.find(exit=>exit.id===binding?.exit);
       current.append(label);
-      if(binding&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview)current.append(el('small',running(exit)?'runtime-ready':'',running(exit)?'运行中':'代理未运行'));
+      if(binding&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview){
+        const status=el('div','account-connection');
+        status.append(el('small',running(exit)?'runtime-ready':'',running(exit)?'运行中':'代理未运行'));
+        if(running(exit)){status.append(testStatus(measurement(undefined,exit)));const test=actionButton('测试连接',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
+        current.append(status);
+      }
       identity.append(el('strong','',row.target),el('small','',`${row.providerName}${row.identityKind === 'key-id' ? ' · API Key' : ''}`));
       if (!row.selectable) current.append(el('small','','此账号状态暂不支持安全修改'));
       const needsReview = row.bindingState?.pending || row.bindingState?.needsReview;
@@ -184,8 +281,11 @@
     get('account-list').replaceChildren(...list);
   }
   function render() {
+    clearTimeout(expiryTimer);
     if (page.snapshot) view = page.snapshot;
     if (!page.connected) { view = undefined; rows = []; }
+    const expirations=(view?.backend?.tests??[]).map(result=>result.checkedAt+10*60000-Date.now()).filter(delay=>delay>0);
+    if(expirations.length)expiryTimer=setTimeout(render,Math.min(...expirations)+25);
     const core = view?.backend?.core;
     get('core-state').textContent = core?.active.artifact ? `已安装 · Mihomo ${core.version}` : core ? '尚未安装代理内核' : page.connected ? '已连接' : '正在连接';
     get('core-dot').classList.toggle('ready', Boolean(core?.active.artifact));

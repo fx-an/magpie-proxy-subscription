@@ -164,13 +164,16 @@ export function openStore(directory, key, existing = false) {
     requireState(row && row.generation === generation, 'STALE_EXIT');
     return row;
   }
-  function material(row) {
+  function nodeMaterial(row) {
     const { source, revision, node } = row;
     const data = one('SELECT payload,protocol FROM nodes WHERE source=? AND revision=? AND id=?', source, revision, node);
     requireState(data, 'SNAPSHOT_UNAVAILABLE');
     const connection = secrets.open(`node/${source}/${revision}/${node}`, data.payload);
     requireState(secrets.digest(JSON.stringify([source, data.protocol, connection])) === node, 'SNAPSHOT_UNAVAILABLE');
-    return { connection, protocol: data.protocol, auth: secrets.open(`exit/${row.id}`, row.auth) };
+    return { connection, protocol: data.protocol };
+  }
+  function material(row) {
+    return { ...nodeMaterial(row), auth: secrets.open(`exit/${row.id}`, row.auth) };
   }
   function exitBindingValue(row) {
     requireState(row && !row.retired, 'UNKNOWN_EXIT');
@@ -795,6 +798,15 @@ export function openStore(directory, key, existing = false) {
           secrets.seal('control/identity/v1', token));
         return token;
       });
+    },
+    // A read-only test never creates an exit or changes account configuration.
+    prepareNodeTestConfig(selected, { port, auth } = {}) {
+      return db.transaction(() => {
+        selection(selected);
+        requireState(!one('SELECT 1 FROM exits WHERE port=? UNION ALL SELECT 1 FROM retired_ports WHERE port=?', port, port), 'PORT_RESERVED');
+        const { protocol, connection } = nodeMaterial(selected);
+        return buildCoreConfig(protocol, connection, { port, auth });
+      })();
     },
     prepareCoreConfig(id, generation, { port, auth } = {}) {
       return db.transaction(() => {

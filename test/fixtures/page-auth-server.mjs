@@ -38,6 +38,14 @@ const coreState=()=>existsSync(coreStateFile)?JSON.parse(readFileSync(coreStateF
 const downloadFile=join(root,'synthetic-download.json');
 const backendFactory=pageBackend({
   attach:value=>value,
+  nodeTest:async({store,selected,signal})=>{
+    await new Promise(resolve=>setTimeout(resolve,180));
+    if(signal.aborted)throw Error('TEST_CANCELLED');
+    const node=store.view().nodes.find(row=>row.id===selected.node);
+    if(node?.name.includes('Tokyo'))throw Error('TEST_TIMEOUT');
+    return node?.name.includes('Node 119')?31:127;
+  },
+  exitProbe:async()=>82,
   download:async()=>{
     const state=existsSync(downloadFile)?JSON.parse(readFileSync(downloadFile,'utf8')):{attempts:0,fail:false};
     writeFileSync(downloadFile,JSON.stringify({...state,attempts:state.attempts+1}),{mode:0o600});
@@ -66,6 +74,11 @@ const host = await startMagpiePageHost({ configDirectory: root, port: Number(por
   profileManager: {async open(){const store=await manager.open();return {...store,async refreshSource(source,options){
     const modeFile=join(root,'synthetic-subscription-mode.json');
     const mode=existsSync(modeFile)?JSON.parse(readFileSync(modeFile,'utf8')).mode:'legacy';
+    if(mode==='large'){
+      const proxies=Array.from({length:120},(_,index)=>({name:`Node ${String(index).padStart(3,'0')} 长名称测试`,type:'socks5',server:'large.invalid',port:10000+index}));
+      return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({proxies,
+        'proxy-groups':[{name:'分区 A',type:'select',proxies:proxies.slice(0,60).map(row=>row.name)},{name:'分区 B',type:'select',proxies:proxies.slice(60).map(row=>row.name)}]}));
+    }
     if(mode==='modern'||mode==='unsupported')return store.publishSubscription(store.beginRefresh(source,options.generation),
       mode==='modern'?modernSubscription():modernSubscription([{...vlessNode,type:'trojan'}]));
     return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({proxies:[

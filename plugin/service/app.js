@@ -373,7 +373,7 @@
   async function operate(action, supplied) {
     if (!token || !writes() || writing || unresolved || !snapshot) return;
     if (isAccountAction(action) ? !accounts() : !manages() && !operates()) return;
-    if ((runtimeActionIds.includes(action.replace('.', '-')) || action === 'core.download') && !operates()) return;
+    if ((runtimeActionIds.includes(action.replace('.', '-')) || ['core.download','node.test','exit.test'].includes(action)) && !operates()) return;
     let data;
     const current = token;
     writing = true;

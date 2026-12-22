@@ -24,6 +24,8 @@ const shapes = {
   'schedule.start': ['confirm'],
   'schedule.stop': ['confirm'],
   'runtime.reset': ['confirm'],
+  'node.test': ['selected'],
+  'exit.test': ['exit', 'generation'],
   'account.observe': ['target'],
   'account.list': [],
   'binding.create': ['exit', 'exitGeneration', 'reviewedScope', 'target'],
@@ -33,7 +35,7 @@ const shapes = {
   'binding.reconcile': ['binding', 'generation'],
   'binding.release': ['binding', 'confirm', 'generation'],
 };
-const operating = new Set(['core.import', 'core.download', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
+const operating = new Set(['node.test', 'exit.test', 'core.import', 'core.download', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
   'source.schedule', 'schedule.start', 'schedule.stop', 'runtime.reset']);
 export const requiresOperatingScope = action => operating.has(action);
 export const requiresAccountScope = action => action.startsWith('account.') || action.startsWith('binding.');
@@ -46,6 +48,8 @@ const knownErrors = new Set([
   'FETCH_FAILED', 'FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED',
   'REDIRECT_BLOCKED', 'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED',
   'INVALID_OPERATION', 'OPERATION_CANCELLED',
+  'TEST_CANCELLED', 'TEST_TIMEOUT', 'TEST_CONNECTION_FAILED', 'TEST_TLS_FAILED', 'TEST_RESPONSE_INVALID',
+  'RUNTIME_NOT_RUNNING', 'NO_ACTIVE_CORE',
   'RUNTIME_UNAVAILABLE', 'INVALID_CORE_ARCHIVE', 'CORE_IMPORT_FAILED', 'CORE_INSTALLATION_DAMAGED',
   'CORE_DOWNLOAD_FAILED', 'CORE_DOWNLOAD_TIMEOUT', 'CORE_DOWNLOAD_CANCELLED', 'CORE_DOWNLOAD_BLOCKED',
   'UNKNOWN_CORE_ARTIFACT', 'FOREIGN_CORE_ARTIFACT', 'STALE_CORE_SELECTION', 'INVALID_CORE_REGISTRY',

@@ -193,7 +193,7 @@
       const actions=el('div','source-actions');
       const defaults=view?.backend?.defaultProxy, isDefault=[defaults?.exit,defaults?.pendingExit].includes(exit.id);
       const stop=actionButton(isDefault?'默认代理':'停用',()=>stopExit(exit),'quiet');
-      if(isDefault){stop.disabled=true;stop.title='请在账号配置中恢复默认代理原设置后再停用';}
+      if(isDefault){stop.disabled=true;stop.title='请在下方默认代理区恢复原设置后再停用';}
       actions.append(stop);row.append(info,actions);return row;
     }));
   }
@@ -326,7 +326,7 @@
       if (group.children.length) options.push(group);
     }
     select.replaceChildren(...options);
-    select.value = [...select.options].some(option=>option.value===previous) ? previous :
+    select.value = previous && [...select.options].some(option=>option.value===previous) ? previous :
       defaults?.exit ? `exit:${defaults.exit}` : '';
     const exit = view?.exits.find(row=>row.id===defaults?.exit);
     const active = defaults?.phase === 'active' && !defaults.needsReview && defaults.observed;

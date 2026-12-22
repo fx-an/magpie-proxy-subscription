@@ -18,6 +18,11 @@
   <p id="dashboard-notice" role="status" aria-live="polite" hidden></p>
   <section id="panel-proxies" role="tabpanel" aria-labelledby="tab-proxies">
     <section id="running-section" class="running-section" aria-labelledby="running-title" hidden><div class="section-heading"><h2 id="running-title">代理运行</h2><span id="running-count" class="muted"></span></div><div id="running-list"></div></section>
+    <section class="default-proxy-card" aria-labelledby="default-proxy-title">
+      <div class="section-heading"><h2 id="default-proxy-title">默认代理</h2><span id="default-proxy-status" class="muted">正在读取</span></div>
+      <p class="muted">未单独指定代理的账号跟随此设置。</p>
+      <div class="default-proxy-controls"><select id="default-proxy-select" aria-label="选择默认代理节点"></select><button id="save-default-proxy" class="primary" type="button">设为默认</button><button id="restore-default-proxy" type="button" hidden>恢复原设置</button><button id="reconcile-default-proxy" type="button" hidden>核对</button><button id="release-default-proxy" type="button" hidden>保留外部设置并解除</button></div>
+    </section>
     <div class="toolbar proxy-toolbar"><h2>订阅与节点</h2><input id="proxy-search" type="search" placeholder="搜索订阅或节点" aria-label="搜索代理或节点"><button id="add-proxy" class="primary" type="button">＋ 添加订阅</button></div>
     <div class="proxy-workspace">
       <aside class="subscription-pane" aria-label="订阅列表"><p class="pane-label">订阅 <span id="proxy-count"></span></p><div id="subscription-list"></div></aside>
@@ -26,11 +31,6 @@
     <footer class="core-bar"><div><span class="state-dot" id="core-dot"></span><span id="core-state">正在连接</span></div><button type="button" data-open-dialog="core-dialog" id="open-core">内核详情</button></footer>
   </section>
   <section id="panel-accounts" role="tabpanel" aria-labelledby="tab-accounts" hidden>
-    <section class="default-proxy-card" aria-labelledby="default-proxy-title">
-      <div class="section-heading"><h2 id="default-proxy-title">默认代理</h2><span id="default-proxy-status" class="muted">正在读取</span></div>
-      <p class="muted">未单独指定代理的账号跟随此设置。</p>
-      <div class="default-proxy-controls"><select id="default-proxy-select" aria-label="选择默认代理节点"></select><button id="save-default-proxy" class="primary" type="button">设为默认</button><button id="restore-default-proxy" type="button" hidden>恢复原设置</button><button id="reconcile-default-proxy" type="button" hidden>核对</button><button id="release-default-proxy" type="button" hidden>保留外部设置并解除</button></div>
-    </section>
     <div id="account-gate" class="account-gate"><div class="gate-symbol" aria-hidden="true">⇄</div><div><h2>为 Magpie 账号分配代理</h2><p class="muted">连接一次即可读取账号，之后选择节点并保存。</p><button type="button" class="primary" data-open-dialog="permission-dialog" id="connect-accounts">连接账号管理</button></div></div>
     <div id="accounts-workspace" hidden>
       <div class="toolbar"><input id="account-search" type="search" placeholder="搜索账号" aria-label="搜索账号"><select id="provider-filter" aria-label="筛选供应商"><option value="">全部供应商</option></select><button id="reload-accounts" type="button">刷新</button></div>
@@ -229,7 +229,7 @@
       <div class="dialog-header"><h2 id="help-title">使用帮助</h2><button id="close-help" type="button" aria-label="关闭帮助" autofocus>关闭</button></div>
       <section>
         <h3>默认代理与订阅名称</h3>
-        <p>默认代理保存到 Magpie 的全局代理设置。账号独立配置优先，其次为供应商专用代理，其余跟随默认代理。以后新增的账号也遵循此顺序。继承全局设置的 Magpie 插件下载、更新等请求也会受影响，局域网和回环请求继续按 Magpie 的原生规则处理，不修改系统代理或 TUN。</p>
+        <p>在“代理”页的运行区下方设置默认代理，“账号配置”页可查看各账号的实际代理。默认代理保存到 Magpie 的全局代理设置。账号独立配置优先，其次为供应商专用代理，其余跟随默认代理。以后新增的账号也遵循此顺序。继承全局设置的 Magpie 插件下载、更新等请求也会受影响，局域网和回环请求继续按 Magpie 的原生规则处理，不修改系统代理或 TUN。</p>
         <p>恢复原设置会还原启用前的 Magpie 默认值，保留各账号独立配置及已运行代理。检测到外部更改时先核对，可选择保留外部设置并解除管理。应用重新加载时，设置匹配则尝试恢复内核。宿主异常退出或强制重载留下无法核对的占用时，会停止自动恢复并提示核对，暂不自动接管。连通性请使用“验证账号代理”单独检查。</p>
         <p>订阅名称留空时自动读取服务方标题，没有有效标题时使用域名。手动填写的名称不会随刷新覆盖，旧名称保持不变。编辑时清空名称并更新订阅可恢复自动获取。</p>
         <h3>连接测试与测速</h3>

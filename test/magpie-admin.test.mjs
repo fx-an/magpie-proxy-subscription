@@ -251,10 +251,23 @@ test('account listing returns only public identities, preserves organization suf
   assert.equal(rows[0].selectable,true);assert.equal(rows[0].currentKind,'proxy');assert.equal(rows[1].selectable,false);
   assert.equal(f.calls.length,1);assert(f.calls[0].url.endsWith('/providers'));
   const text=JSON.stringify(rows);for(const canary of ['account-secret-canary','proxy-secret-canary','temporary-admin-key'])assert(!text.includes(canary));
-  assert.deepEqual(Object.keys(rows[0]).sort(),['provider','providerName','target','identityKind','identityKey','selectable','reason','currentKind'].sort());
+  assert.deepEqual(Object.keys(rows[0]).sort(),['provider','providerName','target','identityKind','identityKey','selectable','reason','currentKind','inheritsDefault'].sort());
 });
 test('duplicate account identities are listed as unavailable and never collapsed into a writable row', async t=>{
   const state=structuredClone(provider);state.account.logins.push({...state.account.logins[0]});
   const f=fixture(t,state), rows=await f.admin.listAccounts();
   assert(rows.filter(row=>row.target.includes('team-user')).every(row=>!row.selectable&&row.reason==='ADMIN_IDENTITY_AMBIGUOUS'));
+});
+
+test('account lists distinguish global inheritance from provider-specific and account-specific proxies', async t => {
+  const state = structuredClone(provider); state.accountProxies = {};
+  const f = fixture(t, state);
+  assert.equal((await f.admin.listAccounts())[0].inheritsDefault, true);
+  state.proxy = 'http://provider-secret@provider.invalid:1234';
+  const ownProvider = fixture(t, state);
+  assert.equal((await ownProvider.admin.listAccounts())[0].inheritsDefault, false);
+  state.accountProxies['team-user@example.invalid · team'] = 'http://account-secret@account.invalid:1234';
+  const ownAccount = fixture(t, state), rows = await ownAccount.admin.listAccounts();
+  assert.equal(rows[0].currentKind, 'proxy'); assert.equal(rows[0].inheritsDefault, false);
+  assert(!JSON.stringify(rows).includes('provider-secret')); assert(!JSON.stringify(rows).includes('account-secret'));
 });

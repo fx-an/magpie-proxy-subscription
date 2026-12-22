@@ -434,6 +434,9 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
   await listenPageServer(server, port);
   host = `127.0.0.1:${server.address().port}`;
   return Object.freeze({
+    async resumeConfiguredBackend() {
+      if (profileManager && backendFactory) await openBackend(await openProfile());
+    },
     url: `http://${host}`, issuer, instance,
     async hasAccountBindings() {
       if (closing || !profileManager) return true;

@@ -69,8 +69,14 @@ const backendFactory=pageBackend({
     activate(id,generation){if(id!=='synthetic-core'||generation!==coreState().generation)throw new Error('STALE_CORE_SELECTION');writeFileSync(coreStateFile,JSON.stringify({...coreState(),generation:generation+1,artifact:id}),{mode:0o600});return generation+1;},close(){}}),
   runtimeFor:({store})=>{const states=new Map();return {async start(exit,generation){states.set(exit,{exit,generation,state:'running',ingress:'forwarding'});},async stop(exit,generation){states.set(exit,{exit,generation,state:'stopped',ingress:'rejecting'});},async switchSnapshot(exit,generation,selected){const next=store.switchSnapshot(exit,generation,selected);states.set(exit,{exit,generation:next,state:'running',ingress:'forwarding'});},status:()=>[...states.values()],async close(){}};},
 });
+const defaultFile=join(root,'synthetic-default-proxy.json');
+if(!existsSync(defaultFile))writeFileSync(defaultFile,JSON.stringify({value:'direct',writes:0}),{mode:0o600});
+const defaultConnector={
+ async readDefaultProxy(){return JSON.parse(readFileSync(defaultFile,'utf8')).value;},
+ async writeDefaultProxy(value){const current=JSON.parse(readFileSync(defaultFile,'utf8'));writeFileSync(defaultFile,JSON.stringify({value,writes:current.writes+1}),{mode:0o600});},
+};
 const manager=createMagpieProfileManager({configDirectory:root,provider});
-const host = await startMagpiePageHost({ configDirectory: root, port: Number(port), authorizationProvider: provider,backendFactory:store=>backendFactory({root:manager.root,store}),
+const host = await startMagpiePageHost({ configDirectory: root, port: Number(port), authorizationProvider: provider,backendFactory:async store=>{const backend=backendFactory({root:manager.root,store,defaultConnector});await backend.initialize();return backend;},
   accountConnector, bindingFactory: accountConnector ? ({ store, baseUrl, adminKey }) => createBindingOperations({ store,
     admin: createMagpieAdmin({ baseUrl, adminKey, request: async (url,options) => {
       const state=JSON.parse(readFileSync(stateFile,'utf8'));
@@ -85,6 +91,7 @@ const host = await startMagpiePageHost({ configDirectory: root, port: Number(por
   profileManager: {async open(){const store=await manager.open();return {...store,async refreshSource(source,options){
     const modeFile=join(root,'synthetic-subscription-mode.json');
     const mode=existsSync(modeFile)?JSON.parse(readFileSync(modeFile,'utf8')).mode:'legacy';
+    if(mode==='title')return store.refreshSource(source,options,async()=>({bytes:'socks5://proxy.invalid:1080#West%20Coast%2002\nhttp://tokyo.invalid:8080#Tokyo%2001',title:'自动机场名称'}));
     if(mode==='anytls')return store.publishSubscription(store.beginRefresh(source,options.generation),Buffer.from(
       Array.from({length:83},(_,i)=>`anytls://synthetic-anytls-canary@node${i}.invalid:443?type=tcp&insecure=0&fp=chrome#AnyTLS%20${i}`).join('\n')).toString('base64'));
     if(mode==='partial')return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({

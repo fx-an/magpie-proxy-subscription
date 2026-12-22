@@ -9,6 +9,7 @@ import { createExitOperations } from './profile-operations.mjs';
 import { downloadCoreArchive } from './core-download.mjs';
 import { testNode, probeProxy } from './node-test.mjs';
 import { nodeTestId } from './latency-policy.mjs';
+import { createDefaultProxy } from './default-proxy.mjs';
 
 // Trusted dependencies only. Paths, releases, launchers and environment policy
 // cannot be supplied by a page, plugin options or an operation envelope.
@@ -21,7 +22,7 @@ export function pageBackend({
   nodeTest = testNode,
   exitProbe = probeProxy,
 } = {}) {
-  return function createPageBackend({ root, store }) {
+  return function createPageBackend({ root, store, defaultConnector }) {
     assertPrivateDirectory(root);
     const release = releaseFor();
     const directories = {};
@@ -37,6 +38,8 @@ export function pageBackend({
     try { runtime = attach(runtimeFor({ directory: directories.execution, store, registry })); }
     catch (error) { registry.close(); throw error; }
     let exits = createExitOperations({ store, runtime });
+    const defaults = createDefaultProxy({ store, connector: defaultConnector,
+      enable: (id, generation) => exits.enable(id, generation), status: () => runtime.status() });
     const queues = new Map(), jobs = new Set(), shutdown = new AbortController(), tests = new Map();
     let scheduler, closing, closed = false, testLane = 0;
     function serialize(key, signal, work) {
@@ -68,6 +71,7 @@ export function pageBackend({
       } finally { rmSync(stage, { recursive: true, force: true }); }
     }
     const backend = Object.freeze({
+      initialize: () => defaults.initialize(),
       status: () => runtime.status(),
       view() {
         return {
@@ -82,14 +86,20 @@ export function pageBackend({
           },
           scheduler: scheduler?.status ?? { running: false, busy: false, last_error: null },
           tests: [...tests.values()],
+          defaultProxy: defaults.view(),
         };
       },
       execute(action, data, signal) {
         const key = action === 'node.test' ? `node/${testLane++ % 3}` :
-          action.startsWith('exit.') || action.startsWith('runtime.') ? 'execution'
+          action.startsWith('exit.') || action.startsWith('runtime.') || action.startsWith('default.') ? 'execution'
           : action.startsWith('source.') ? `source/${data.source}` : action.split('.')[0];
         return serialize(key, signal, async () => {
           switch (action) {
+            case 'default.check': await defaults.initialize(); return { id: 'default-proxy' };
+            case 'default.set': return defaults.set(data.generation, data.exit, data.exitGeneration, signal);
+            case 'default.restore': return defaults.restore(data.generation, signal);
+            case 'default.reconcile': return defaults.reconcile(data.generation);
+            case 'default.release': return defaults.release(data.generation);
             case 'node.batch': {
               if (!Array.isArray(data.selected) || !data.selected.length || data.selected.length > 3)
                 throw new Error('INVALID_OPERATION');
@@ -176,11 +186,15 @@ export function pageBackend({
               if (closed) throw new Error('RUNTIME_CLOSED');
               runtime = attach(runtimeFor({ directory: directories.execution, store, registry }));
               exits = createExitOperations({ store, runtime });
+              await defaults.initialize();
               return { id: 'runtime' };
             case 'core.activate':
               return { id: data.artifact, generation: registry.activate(data.artifact, data.generation) };
             case 'exit.enable': return exitResult(await exits.enable(data.exit, data.generation));
-            case 'exit.disable': return exitResult(await exits.disable(data.exit, data.generation));
+            case 'exit.disable':
+              if ([defaults.view().exit, defaults.view().pendingExit].includes(data.exit))
+                throw new Error('DEFAULT_PROXY_IN_USE');
+              return exitResult(await exits.disable(data.exit, data.generation));
             case 'exit.switch': return exitResult(await exits.switchSnapshot(data.exit, data.generation, data.selected));
             case 'source.schedule':
               store.configureRefresh(data.source, data.generation, data.intervalMs);

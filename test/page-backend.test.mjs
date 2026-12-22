@@ -37,7 +37,7 @@ async function fixture(t, overrides = {}) {
   const backend = pageBackend({ runtimeFor: () => runtime, registryFor: () => registry, attach: value => value,
     releaseFor: () => ({ version: '1.19.35', platform: process.platform, arch: process.arch,
       archive: { name: 'pinned.gz', size: 4, url: 'https://example.invalid/pinned', sha256: '1'.repeat(64) } }),
-    ...overrides })({ root, store });
+    ...overrides })({ root, store, defaultConnector: overrides.defaultConnector });
   t.after(async () => { await backend.close(); store.close(); rmSync(root, { recursive: true, force: true }); });
   return { root, store, source, exit, node, backend, calls, runtime };
 }
@@ -244,4 +244,20 @@ test('a rejected batch waits for its other running tests to finish cleanup befor
   const selected={source:f.source,revision:f.node.revision,node:f.node.id};
   await assert.rejects(f.backend.execute('node.batch',{selected:[{...selected,node:'stale'},selected]}),/STALE_CATALOG/);
   assert.equal(completed,1);
+});
+
+test('default proxy operations use the runtime queue, protect stop and resume after graceful runtime reset', async t => {
+  let native = 'direct'; const writes = [];
+  const f = await fixture(t, { defaultConnector: {
+    async readDefaultProxy() { return native; }, async writeDefaultProxy(value) { writes.push(value); native = value; },
+  } });
+  await f.backend.execute('default.set', { generation: 0, exit: f.exit, exitGeneration: 1, confirm: true });
+  assert.equal(f.backend.view().defaultProxy.running, true);
+  const exit = f.store.view().exits[0];
+  await assert.rejects(f.backend.execute('exit.disable', { exit: exit.id, generation: exit.generation, confirm: true }), /DEFAULT_PROXY_IN_USE/);
+  assert.equal(f.runtime.status()[0].ingress, 'forwarding');
+  await f.backend.execute('runtime.reset', { confirm: true });
+  assert.equal(f.backend.view().defaultProxy.running, true); assert.equal(writes.length, 1);
+  await f.backend.execute('default.restore', { generation: f.backend.view().defaultProxy.generation, confirm: true });
+  assert.equal(native, 'direct'); assert.equal(f.backend.view().defaultProxy.phase, 'unset');
 });

@@ -14,6 +14,7 @@ import { openDatabase } from './database.mjs';
 import { refreshOwner, recoverRefreshes } from './refresh.mjs';
 import { vault } from './vault.mjs';
 import { supportedProtocols } from './connection.mjs';
+import { defaultProxyRecord, readDefaultProxyRow } from './default-proxy-record.mjs';
 
 function requireState(ok, code) { if (!ok) throw new Error(code); }
 function label(value) {
@@ -182,6 +183,9 @@ export function openStore(directory, key, existing = false) {
   function exitBindingValue(row) {
     requireState(row && !row.retired, 'UNKNOWN_EXIT');
     return managedBindingValue(row.port, secrets.open(`exit/${row.id}`, row.auth));
+  }
+  function defaultReference(id) {
+    return one('SELECT 1 FROM default_proxy WHERE exit_id=? OR pending_exit_id=?', id, id);
   }
   function binding(id) {
     requireState(typeof id === 'string' && id, 'INVALID_BINDING_ID');
@@ -411,6 +415,33 @@ export function openStore(directory, key, existing = false) {
   }
   return {
     hasBindings() { return Boolean(one('SELECT 1 FROM account_bindings LIMIT 1')); },
+    readDefaultProxy() { return readDefaultProxyRow(secrets, one('SELECT * FROM default_proxy WHERE id=1')); },
+    defaultProxyGeneration() { return one('SELECT value FROM default_proxy_epoch WHERE id=1').value; },
+    writeDefaultProxy(generation, value) {
+      return write(() => {
+        requireState(one('SELECT value FROM default_proxy_epoch WHERE id=1').value === generation,
+          'STALE_DEFAULT_PROXY');
+        defaultProxyRecord(value);
+        const checkExit = (id, expected) => {
+          const row = one('SELECT * FROM exits WHERE id=? AND retired=0', id);
+          requireState(row && exitBindingValue(row).value === expected, 'DEFAULT_PROXY_DATA_INVALID');
+        };
+        checkExit(value.exitId, value.managed);
+        if (value.pendingExitId) checkExit(value.pendingExitId, value.desired);
+        const next = generation + 1;
+        run(`INSERT OR REPLACE INTO default_proxy VALUES (1,?,?,?,?,?)`, next, value.exitId,
+          value.pendingExitId, Number(value.needsReview), secrets.seal(`default-proxy/${next}`, JSON.stringify(value)));
+        run('UPDATE default_proxy_epoch SET value=? WHERE id=1', next);
+        return next;
+      });
+    },
+    clearDefaultProxy(generation) {
+      write(() => {
+        requireState(run('DELETE FROM default_proxy WHERE id=1 AND generation=?', generation).changes === 1,
+          'STALE_DEFAULT_PROXY');
+        run('UPDATE default_proxy_epoch SET value=? WHERE id=1', generation + 1);
+      });
+    },
     createBinding({ provider, identityKind, identityKey, exitId, reviewedScope, originalValue } = {}) {
       const identity = { provider, identityKind, identityKey };
       const identityDigest = bindingIdentityDigest(secrets, identity);
@@ -771,6 +802,7 @@ export function openStore(directory, key, existing = false) {
       write(() => {
         const row = exit(id, generation);
         requireState(typeof enabled === 'boolean', 'INVALID_STATE');
+        if (!enabled) requireState(!defaultReference(id), 'DEFAULT_PROXY_IN_USE');
         if (Boolean(row.enabled) === enabled) return;
         if (enabled) requireState(one('SELECT count(*) AS n FROM exits WHERE enabled=1').n < 5, 'EXIT_LIMIT');
         run('UPDATE exits SET enabled=?,generation=generation+1 WHERE id=?', Number(enabled), id);
@@ -779,6 +811,7 @@ export function openStore(directory, key, existing = false) {
     // For local, unbound exits only. No account-facing delete route in P1.
     retireUnbound(id, generation) {
       write(() => {
+        requireState(!defaultReference(id), 'DEFAULT_PROXY_IN_USE');
         requireState(!exit(id, generation).enabled, 'STOP_REQUIRED');
         requireState(!one('SELECT 1 FROM account_bindings WHERE exit_id=? OR pending_exit_id=?', id, id),
           'EXIT_BOUND');

@@ -151,7 +151,7 @@ test('v1 upgrade rolls back DDL on failure then retains old exits and cancels le
   assert.equal(db.query('SELECT status FROM sources').get().status,'fetching');
   db.exec('DROP INDEX exits_snapshot');
   const copy = await open();
-  assert.equal(db.query('PRAGMA user_version').get().user_version,8);
+  assert.equal(db.query('PRAGMA user_version').get().user_version,10);
   assert.equal(db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='account_bindings'").get().name,
     'account_bindings');
   assert.deepEqual(copy.material(id,1),material);

@@ -8,6 +8,7 @@ import { decodeBindingRow, managedBindingValue } from './binding-records.mjs';
 import { readCatalog } from './catalog.mjs';
 import { openStore } from './store.mjs';
 import { vault } from './vault.mjs';
+import { readDefaultProxyRow } from './default-proxy-record.mjs';
 
 const magic = 'MPS1';
 const maxBytes = 64 * 1024 * 1024;
@@ -139,6 +140,16 @@ function verify(db, secrets) {
   if (db.query('SELECT 1 FROM exits JOIN retired_ports USING(port)').get() ||
       db.query('SELECT count(*) AS n FROM exits WHERE enabled=1').get().n > 5) invalid();
   const controlIdentity = db.query('SELECT token FROM control_identity WHERE id=1').get();
+  const defaultProxy = readDefaultProxyRow(secrets, db.query('SELECT * FROM default_proxy WHERE id=1').get());
+  const epoch = db.query('SELECT value FROM default_proxy_epoch WHERE id=1').get()?.value;
+  if (!Number.isSafeInteger(epoch) || epoch < 0 || defaultProxy && defaultProxy.generation !== epoch) invalid();
+  if (defaultProxy) {
+    for (const [id, expected] of [[defaultProxy.exitId, defaultProxy.managed],
+      ...(defaultProxy.pendingExitId ? [[defaultProxy.pendingExitId, defaultProxy.desired]] : [])]) {
+      const row = db.query('SELECT port,auth,retired FROM exits WHERE id=?').get(id);
+      if (!row || row.retired || managedBindingValue(row.port, secrets.open(`exit/${id}`, row.auth)).value !== expected) invalid();
+    }
+  }
   if (controlIdentity) {
     const token = secrets.open('control/identity/v1', controlIdentity.token);
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) invalid();
@@ -199,6 +210,14 @@ export async function restoreProfile(base, id, provider, file) {
       // A restored profile is an independent control authority. Never clone
       // the source profile's browser credential into the new profile.
       db.exec('DELETE FROM control_identity');
+      const savedDefault = readDefaultProxyRow(secrets, db.query('SELECT * FROM default_proxy WHERE id=1').get());
+      if (savedDefault) {
+        const { generation, ...value } = savedDefault;
+        value.needsReview = true;
+        db.query('UPDATE default_proxy SET generation=?,needs_review=1,payload=? WHERE id=1')
+          .run(generation + 1, secrets.seal(`default-proxy/${generation + 1}`, JSON.stringify(value)));
+        db.query('UPDATE default_proxy_epoch SET value=? WHERE id=1').run(generation + 1);
+      }
       // Restored account associations must be read against the live provider
       // configuration before they can be used. In-flight saves remain
       // unresolved and are never replayed by restore.

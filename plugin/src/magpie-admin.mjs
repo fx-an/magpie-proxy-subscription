@@ -324,6 +324,7 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
             target, identityKind: located?.identityKind ?? (provider.account ? 'account-user' : 'key-id'),
             identityKey: located?.email ?? target, selectable: Boolean(located), reason: reason ?? null,
             currentKind: located?.current.kind ?? 'unknown',
+            inheritsDefault: located?.current.kind === 'inherit' && !provider.proxy,
           }));
         }
       }

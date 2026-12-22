@@ -98,6 +98,23 @@ export function createLocalAccountConnection({ configDirectory, binary = process
     });
   }
   return Object.freeze({
+    async readDefaultProxy() {
+      await checkContext();
+      try {
+        const value = JSON.parse(await run(['settings', 'get', 'proxy', '--json']));
+        if (typeof value !== 'string' || value.length > 8192 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error();
+        return value;
+      } catch { fail('DEFAULT_PROXY_UNAVAILABLE'); }
+    },
+    async writeDefaultProxy(value) {
+      await checkContext();
+      if (typeof value !== 'string' || value.length > 8192 || /[\u0000-\u001f\u007f]/.test(value))
+        fail('DEFAULT_PROXY_UNAVAILABLE');
+      // The CLI has no stdin form for settings. Keep its value/output entirely
+      // inside this trusted adapter and never include child output in errors.
+      try { await run(['settings', 'set', 'proxy', value]); }
+      catch { fail('DEFAULT_PROXY_UNAVAILABLE'); }
+    },
     async prepare() {
       await checkContext();
       const rows = await list();

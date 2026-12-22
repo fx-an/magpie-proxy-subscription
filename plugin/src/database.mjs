@@ -47,7 +47,7 @@ export function openDatabase(root, secrets, existing = false) {
         db.exec(schema);
         db.query('INSERT INTO meta VALUES (?)').run(secrets.seal('profile', 'v1'));
       } else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 &&
-          version !== 5 && version !== 6 && version !== 7 && version !== 8) throw new Error('UNSUPPORTED_SCHEMA');
+          version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10) throw new Error('UNSUPPORTED_SCHEMA');
       const check = db.query('SELECT check_value FROM meta').get();
       if (secrets.open('profile', check?.check_value) !== 'v1') throw new Error('PROFILE_MISMATCH');
       // Verify the old key before any migration. Upgrade with v1 hosts stopped.
@@ -97,6 +97,25 @@ export function openDatabase(root, secrets, existing = false) {
       if (version < 8) db.exec(`
         ALTER TABLE sources ADD COLUMN auto_name INTEGER NOT NULL DEFAULT 0 CHECK(auto_name IN (0,1));
         PRAGMA user_version=8;
+      `);
+      if (version < 9) db.exec(`
+        CREATE TABLE IF NOT EXISTS default_proxy (
+          id INTEGER PRIMARY KEY CHECK(id=1),
+          generation INTEGER NOT NULL CHECK(generation>=1),
+          exit_id TEXT NOT NULL REFERENCES exits(id) ON DELETE RESTRICT,
+          pending_exit_id TEXT REFERENCES exits(id) ON DELETE RESTRICT,
+          needs_review INTEGER NOT NULL CHECK(needs_review IN (0,1)),
+          payload TEXT NOT NULL
+        );
+        PRAGMA user_version=9;
+      `);
+      if (version < 10) db.exec(`
+        CREATE TABLE IF NOT EXISTS default_proxy_epoch (
+          id INTEGER PRIMARY KEY CHECK(id=1),
+          value INTEGER NOT NULL CHECK(value>=0)
+        );
+        INSERT OR IGNORE INTO default_proxy_epoch SELECT 1,COALESCE(MAX(generation),0) FROM default_proxy;
+        PRAGMA user_version=10;
       `);
     }).immediate();
     return db;

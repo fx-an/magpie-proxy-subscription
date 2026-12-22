@@ -4,6 +4,11 @@ import { randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
 import { subscriptionErrorCodes } from './subscription.mjs';
 const shapes = {
+  'default.check': [],
+  'default.set': ['confirm', 'exit', 'exitGeneration', 'generation'],
+  'default.restore': ['confirm', 'generation'],
+  'default.reconcile': ['generation'],
+  'default.release': ['confirm', 'generation'],
   'source.add': ['name', 'url'],
   'source.rename': ['generation', 'name', 'source'],
   'source.update': ['generation', 'name', 'source', 'url'],
@@ -38,9 +43,11 @@ const shapes = {
 };
 const operating = new Set(['node.test', 'node.batch', 'exit.test', 'core.import', 'core.download', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
   'source.schedule', 'schedule.start', 'schedule.stop', 'runtime.reset']);
-export const requiresOperatingScope = action => operating.has(action);
+export const requiresOperatingScope = action => operating.has(action) || action.startsWith('default.');
 export const requiresAccountScope = action => action.startsWith('account.') || action.startsWith('binding.');
 const knownErrors = new Set([
+  'DEFAULT_PROXY_UNAVAILABLE', 'DEFAULT_PROXY_CONFLICT', 'DEFAULT_PROXY_IN_USE', 'DEFAULT_PROXY_RUNTIME_FAILED',
+  'DEFAULT_PROXY_REVIEW_REQUIRED', 'DEFAULT_PROXY_ALREADY_SET', 'STALE_DEFAULT_PROXY',
   ...subscriptionErrorCodes,
   'INVALID_NAME', 'INVALID_SOURCE', 'UNKNOWN_SOURCE', 'STALE_SOURCE', 'SOURCE_IN_USE',
   'INVALID_CATALOG', 'DUPLICATE_NODE', 'INVALID_NODE', 'STALE_REFRESH', 'STORAGE_FAILED', 'UNKNOWN_GROUP',
@@ -85,7 +92,7 @@ export function validatePageOperation(command) {
   if (explicitProvider) requireValue(typeof data.provider === 'string' &&
     /^[A-Za-z0-9._-]{1,128}$/.test(data.provider));
   if (Object.hasOwn(data, 'generation')) requireValue(generation(data.generation) ||
-    action === 'core.activate' && data.generation === 0);
+    (action === 'core.activate' || action === 'default.set') && data.generation === 0);
   for (const field of ['source', 'exit', 'binding']) {
     if (Object.hasOwn(data, field)) requireValue(identifier(data[field]));
   }

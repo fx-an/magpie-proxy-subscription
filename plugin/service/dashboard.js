@@ -67,6 +67,13 @@
       EXIT_LIMIT: '最多同时启用 5 个节点，请先停用暂不使用的代理。',
       PORT_RESERVED: '未能分配可用代理端口，请稍后重试。',
       SOURCE_IN_USE: '此订阅仍有代理使用，请先恢复相关账号的原代理，并在高级诊断中移除出口。',
+      DEFAULT_PROXY_UNAVAILABLE: '无法读取或保存 Magpie 默认代理，请核对本机连接。',
+      DEFAULT_PROXY_CONFLICT: 'Magpie 默认代理已在其他位置更改，请先核对。',
+      DEFAULT_PROXY_IN_USE: '此代理仍被默认设置使用，请先恢复默认代理的原设置。',
+      DEFAULT_PROXY_RUNTIME_FAILED: '默认代理未能启动，请检查内核和运行状态。',
+      DEFAULT_PROXY_REVIEW_REQUIRED: '默认代理配置待核对，请先点击“核对”。',
+      DEFAULT_PROXY_ALREADY_SET: 'Magpie 已使用此地址，请先在原设置中调整后再接管。',
+      STALE_DEFAULT_PROXY: '默认代理已变化，请刷新状态后重试。',
     };
     return messages[error.message] ?? '未能完成操作，请刷新状态后重试。';
   }
@@ -183,7 +190,10 @@
       const dot=el('span',`state-dot${active?' ready':''}`); dot.setAttribute('aria-hidden','true');
       info.append(dot,el('strong','',exit.name),el('span','muted',active?'运行中':'运行状态待核对'));
       const actions=el('div','source-actions');
-      actions.append(actionButton('停用',()=>stopExit(exit),'quiet'));row.append(info,actions);return row;
+      const defaults=view?.backend?.defaultProxy, isDefault=[defaults?.exit,defaults?.pendingExit].includes(exit.id);
+      const stop=actionButton(isDefault?'默认代理':'停用',()=>stopExit(exit),'quiet');
+      if(isDefault){stop.disabled=true;stop.title='请在账号配置中恢复默认代理原设置后再停用';}
+      actions.append(stop);row.append(info,actions);return row;
     }));
   }
   function renderProxies() {
@@ -294,8 +304,76 @@
     const binding = row.bindingState;
     if (binding?.pending || binding?.needsReview) return '配置待核对';
     if (binding && binding.phase !== 'restored' && binding.phase !== 'draft') return view?.exits.find(exit => exit.id === binding.exit)?.name ?? '已分配代理';
-    return row.currentKind === 'inherit' ? '跟随 Magpie 设置' : row.currentKind === 'proxy' ? '其他代理' : '无法读取';
+    if (row.currentKind === 'inherit' && row.inheritsDefault === false) return '供应商专用代理';
+    const defaults = view?.backend?.defaultProxy;
+    return row.currentKind === 'inherit' ? row.inheritsDefault && defaults?.phase === 'active'
+      ? `默认代理 · ${view?.exits.find(exit=>exit.id===defaults.exit)?.name??'已配置'}`
+      : '跟随 Magpie 设置' : row.currentKind === 'proxy' ? '其他代理' : '无法读取';
   }
+  function renderDefaultProxy() {
+    const defaults = view?.backend?.defaultProxy, select = get('default-proxy-select'), previous = select.value;
+    const options = [new Option('选择代理节点', '')];
+    if (view?.exits.length) {
+      const group = el('optgroup'); group.label = '已保存的代理';
+      for (const exit of view.exits) group.append(new Option(exit.name, `exit:${exit.id}`));
+      options.push(group);
+    }
+    for (const source of view?.sources??[]) {
+      const group = el('optgroup'); group.label = source.name;
+      for (const node of view.nodes.filter(row=>row.source===source.id))
+        group.append(new Option(node.name, `node:${nodeKey(node)}`));
+      if (group.children.length) options.push(group);
+    }
+    select.replaceChildren(...options);
+    select.value = [...select.options].some(option=>option.value===previous) ? previous :
+      defaults?.exit ? `exit:${defaults.exit}` : '';
+    const exit = view?.exits.find(row=>row.id===defaults?.exit);
+    const active = defaults?.phase === 'active' && !defaults.needsReview && defaults.observed;
+    get('default-proxy-status').textContent = !defaults?.available ? '本机默认代理暂不可用' :
+      defaults.phase === 'unset' ? '未启用' : defaults.needsReview || !defaults.observed ? '配置待核对' :
+      active ? `${exit?.name??'已配置'} · ${defaults.running?'运行中':'未运行'}` :
+      defaults.phase === 'conflict' ? '外部设置有变化' : '操作结果待核对';
+    select.disabled = busy() || !defaults?.available || !page.operates;
+    get('save-default-proxy').disabled = select.disabled || !select.value || !coreReady() ||
+      defaults?.phase !== 'unset' && !active;
+    get('restore-default-proxy').hidden = !active;
+    get('restore-default-proxy').disabled = busy() || !page.operates;
+    get('reconcile-default-proxy').hidden = !defaults || !defaults.exit && defaults.available;
+    get('reconcile-default-proxy').textContent = defaults?.exit ? '核对' : '重新检测';
+    get('reconcile-default-proxy').disabled = busy() || !page.operates;
+    get('release-default-proxy').hidden = defaults?.phase !== 'conflict';
+    get('release-default-proxy').disabled = busy() || !page.operates;
+  }
+  get('default-proxy-select').addEventListener('change', renderDefaultProxy);
+  get('save-default-proxy').addEventListener('click',()=> {
+    const selected = get('default-proxy-select').value, generation = view.backend.defaultProxy.generation;
+    confirm('设置默认代理', '未单独指定代理的账号将跟随此代理。继承全局设置的 Magpie 下载和更新也会使用它。', async()=> {
+      let exit;
+      if (selected.startsWith('exit:')) exit = view.exits.find(row=>row.id===selected.slice(5));
+      else {
+        const node = view.nodes.find(row=>`node:${nodeKey(row)}`===selected);
+        if (!node) throw new Error('STALE_CATALOG');
+        const created = await page.run('proxy.create',{selected:{source:node.source,revision:node.revision,node:node.id}});
+        exit = view.exits.find(row=>row.id===created.id);
+      }
+      if (!exit) throw new Error('STALE_EXIT');
+      await page.run('default.set',{generation,exit:exit.id,exitGeneration:exit.generation,confirm:true});
+      notice('默认代理已设置。账号单独配置保持不变。');
+    });
+  });
+  get('restore-default-proxy').addEventListener('click',()=>confirm('恢复默认代理原设置',
+    '恢复启用前的 Magpie 默认代理，账号独立配置及已运行代理保持不变。', async()=> {
+      await page.run('default.restore',{generation:view.backend.defaultProxy.generation,confirm:true}); notice('已恢复默认代理原设置。');
+    }));
+  get('reconcile-default-proxy').addEventListener('click',()=>task(async()=> {
+    const defaults = view.backend.defaultProxy;
+    await page.run(defaults.exit?'default.reconcile':'default.check',defaults.exit?{generation:defaults.generation}:{});
+    notice(view.backend.defaultProxy.available?'已核对默认代理设置。':'当前 Magpie 未提供可用的默认代理设置接口。');
+  }));
+  get('release-default-proxy').addEventListener('click',()=>confirm('保留外部设置并解除',
+    '保留当前 Magpie 设置并解除本插件的默认代理管理，不停用已有代理。', async()=> {
+      await page.run('default.release',{generation:view.backend.defaultProxy.generation,confirm:true});notice('已解除默认代理管理，外部设置保持不变。');
+    }));
   function renderAccounts() {
     get('account-gate').hidden = page.accounts;
     get('accounts-workspace').hidden = !page.accounts;
@@ -346,7 +424,7 @@
     get('save-source').disabled = !page.manages || busy(); get('install-core').disabled = !page.operates || !view?.backend || busy();
     get('reload-accounts').disabled = busy();
     get('open-settings').disabled = busy();
-    renderProxies(); renderAccounts(); updateAssignment();
+    renderProxies(); renderDefaultProxy(); renderAccounts(); updateAssignment();
     if (page.accounts && page.snapshot?.accountsAvailable && !page.busy && !page.blocked && !hadAccountAccess) {
       hadAccountAccess = true;
       if (get('permission-dialog').open) get('permission-dialog').close();

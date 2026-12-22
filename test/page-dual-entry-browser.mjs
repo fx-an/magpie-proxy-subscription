@@ -150,6 +150,19 @@ try {
   await page.locator('#new-source-url').fill('https://backup.invalid/replacement');await page.locator('#save-source').click();await page.locator('#source-dialog').waitFor({state:'hidden'});
   assert.equal(await page.locator('#new-source-url').inputValue(),'');
   record('subscription selection, global search and editing keep source context while never displaying a saved address');
+  writeFileSync(subscriptionMode,JSON.stringify({mode:'title'}),{mode:0o600});
+  await page.locator('.source-actions').getByRole('button',{name:'编辑'}).click();
+  await page.locator('#new-source-name').fill('');await page.locator('#save-source').click();await page.locator('#source-dialog').waitFor({state:'hidden'});
+  await page.locator('.source-actions').getByRole('button',{name:'更新',exact:true}).click();
+  await page.locator('.source-info h3').filter({hasText:'自动机场名称'}).waitFor();
+  await page.locator('.source-actions').getByRole('button',{name:'编辑'}).click();
+  assert.equal(await page.locator('#new-source-name').inputValue(),'');
+  await page.locator('#new-source-name').fill('备用线路');await page.locator('#save-source').click();await page.locator('#source-dialog').waitFor({state:'hidden'});
+  await page.locator('.source-actions').getByRole('button',{name:'更新',exact:true}).click();await page.waitForFunction(()=>!globalThis.mpsPage.busy);
+  assert.equal(await page.locator('.source-info h3').innerText(),'备用线路');
+  writeFileSync(subscriptionMode,JSON.stringify({mode:'legacy'}),{mode:0o600});
+  record('blank subscription names adopt server titles and manual names remain unchanged on later refresh');
+
   await page.locator('.subscription-choice').filter({hasText:'Shared subscription'}).focus();
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('.subscription-choice[aria-pressed="true"]').evaluate(button=>button===document.activeElement),true);
@@ -308,6 +321,19 @@ try {
   await page.setViewportSize({width:375,height:812});assert.equal(await page.locator('html').evaluate(root=>root.scrollWidth<=innerWidth),true);
   await page.screenshot({path:join(work,'two-tabs-accounts-mobile.png'),fullPage:true});await page.setViewportSize({width:1250,height:900});
   record('account rows display the selected proxy and remain readable on mobile');
+  const beforeDefault=readFileSync(join(config,'synthetic-providers.json'),'utf8');
+  const defaultNode=await page.evaluate(()=>globalThis.mpsPage.snapshot.nodes.find(row=>row.name==='Tokyo 01'));
+  await page.locator('#default-proxy-select').selectOption(`node:${defaultNode.source}/${defaultNode.revision}/${defaultNode.id}`);
+  await page.locator('#save-default-proxy').click();await page.locator('#confirm-action').click();
+  await page.locator('#default-proxy-status').filter({hasText:'Tokyo 01 · 运行中'}).waitFor();
+  assert.equal(readFileSync(join(config,'synthetic-providers.json'),'utf8'),beforeDefault);
+  assert((await page.locator('#account-list .account-row').filter({hasText:'browser-test@example.invalid · Team'}).innerText()).includes('West Coast 02'));
+  assert.equal(JSON.parse(readFileSync(join(config,'synthetic-default-proxy.json'),'utf8')).writes,1);
+  await page.setViewportSize({width:375,height:812});assert.equal(await page.locator('html').evaluate(root=>root.scrollWidth<=innerWidth),true);
+  await screenshot(page,'default-proxy-mobile.png');await page.setViewportSize({width:1250,height:900});
+  await screenshot(page,'default-proxy-desktop.png');
+  record('default proxy starts from a chosen subscription node, keeps independent account proxies and fits mobile');
+
   accountRow=page.locator('#account-list .account-row').filter({hasText:'browser-test@example.invalid · Team'});
   await accountRow.getByRole('button',{name:'更改'}).click();await page.locator('#assign-proxy').selectOption('restore');await page.locator('#save-assignment').click();
   await page.locator('#assignment-dialog').waitFor({state:'hidden'});await page.locator('#dashboard-notice').filter({hasText:'已恢复'}).waitFor();
@@ -330,6 +356,15 @@ try {
   await page.locator('#open-settings').click();assert.equal(await page.locator('#open-in-browser').isChecked(),false);await page.locator('#settings-dialog [data-close-dialog]').first().click();
   assert.equal(JSON.parse(readFileSync(join(config,'synthetic-providers.json'),'utf8')).saves,3);
   record('browser and backend restart preserve sources, core selection and opening preference without replaying saves');
+  await page.locator('#tab-accounts').click();
+  await page.locator('#default-proxy-status').filter({hasText:'Tokyo 01 · 运行中'}).waitFor();
+  assert.equal(JSON.parse(readFileSync(join(config,'synthetic-default-proxy.json'),'utf8')).writes,1);
+  await page.locator('#restore-default-proxy').click();await page.locator('#confirm-action').click();
+  await page.locator('#default-proxy-status').filter({hasText:'未启用'}).waitFor();
+  assert.equal(JSON.parse(readFileSync(join(config,'synthetic-default-proxy.json'),'utf8')).value,'direct');
+  assert.equal(JSON.parse(readFileSync(join(config,'synthetic-providers.json'),'utf8')).saves,3);
+  record('default proxy resumes after a graceful backend restart without settings writes and restores the original global value');
+
   parentServer=http.createServer((req,res)=>{
     if(req.url==='/fixture-parent'||req.url==='/outside-parent'||req.url==='/outside-body'){
       res.setHeader('Content-Type','text/html');res.end(req.url==='/outside-body'?'<!doctype html><body>Outside page</body>':req.url==='/outside-parent'?'<iframe sandbox="allow-scripts" src="/outside-body"></iframe>':`<!doctype html><iframe sandbox="allow-scripts" src="/" style="width:100%;height:1100px"></iframe><script>addEventListener('message',e=>{if(e.source!==document.querySelector('iframe').contentWindow||e.data?.magpie!==1)return;const m=e.data;e.source.postMessage({magpie:1,id:m.id,result:m.method==='hello'?{service:''}:{ok:true}},'*')})</script>`);return;

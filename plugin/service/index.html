@@ -26,6 +26,11 @@
     <footer class="core-bar"><div><span class="state-dot" id="core-dot"></span><span id="core-state">正在连接</span></div><button type="button" data-open-dialog="core-dialog" id="open-core">内核详情</button></footer>
   </section>
   <section id="panel-accounts" role="tabpanel" aria-labelledby="tab-accounts" hidden>
+    <section class="default-proxy-card" aria-labelledby="default-proxy-title">
+      <div class="section-heading"><h2 id="default-proxy-title">默认代理</h2><span id="default-proxy-status" class="muted">正在读取</span></div>
+      <p class="muted">未单独指定代理的账号跟随此设置。</p>
+      <div class="default-proxy-controls"><select id="default-proxy-select" aria-label="选择默认代理节点"></select><button id="save-default-proxy" class="primary" type="button">设为默认</button><button id="restore-default-proxy" type="button" hidden>恢复原设置</button><button id="reconcile-default-proxy" type="button" hidden>核对</button><button id="release-default-proxy" type="button" hidden>保留外部设置并解除</button></div>
+    </section>
     <div id="account-gate" class="account-gate"><div class="gate-symbol" aria-hidden="true">⇄</div><div><h2>为 Magpie 账号分配代理</h2><p class="muted">连接一次即可读取账号，之后选择节点并保存。</p><button type="button" class="primary" data-open-dialog="permission-dialog" id="connect-accounts">连接账号管理</button></div></div>
     <div id="accounts-workspace" hidden>
       <div class="toolbar"><input id="account-search" type="search" placeholder="搜索账号" aria-label="搜索账号"><select id="provider-filter" aria-label="筛选供应商"><option value="">全部供应商</option></select><button id="reload-accounts" type="button">刷新</button></div>
@@ -223,6 +228,10 @@
     <dialog id="help-dialog" aria-labelledby="help-title">
       <div class="dialog-header"><h2 id="help-title">使用帮助</h2><button id="close-help" type="button" aria-label="关闭帮助" autofocus>关闭</button></div>
       <section>
+        <h3>默认代理与订阅名称</h3>
+        <p>默认代理保存到 Magpie 的全局代理设置。账号独立配置优先，其次为供应商专用代理，其余跟随默认代理。以后新增的账号也遵循此顺序。继承全局设置的 Magpie 插件下载、更新等请求也会受影响，局域网和回环请求继续按 Magpie 的原生规则处理，不修改系统代理或 TUN。</p>
+        <p>恢复原设置会还原启用前的 Magpie 默认值，保留各账号独立配置及已运行代理。检测到外部更改时先核对，可选择保留外部设置并解除管理。应用重新加载时，设置匹配则尝试恢复内核。宿主异常退出或强制重载留下无法核对的占用时，会停止自动恢复并提示核对，暂不自动接管。连通性请使用“验证账号代理”单独检查。</p>
+        <p>订阅名称留空时自动读取服务方标题，没有有效标题时使用域名。手动填写的名称不会随刷新覆盖，旧名称保持不变。编辑时清空名称并更新订阅可恢复自动获取。</p>
         <h3>连接测试与测速</h3>
         <p>订阅标题旁的“测试连接”测试当前订阅的全部节点，不受搜索或筛选影响。列表工具栏的“测试筛选节点”仅测试当前显示的节点，节点旁的状态可单独点击测试。上方的代理运行区不参与订阅测试。</p>
         <p>节点通过独立临时 Mihomo 内核测量统一延迟，最多同时测试 3 个。分组内测试优先使用该分组配置的地址，未配置时以及整条订阅测试使用 http://www.gstatic.com/generate_204。内核测速最多八秒，单节点包含启动在内十秒后取消，不自动重试。“停止后续测速”会等待当前最多 3 个节点结束，不改账号配置或系统代理。</p>

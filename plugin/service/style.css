@@ -98,6 +98,9 @@ button.danger:hover:enabled { color: light-dark(#ae2938, #ff9ca9); }
 .state-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: var(--muted); }
 .state-dot.ready { background: var(--good); }
 .running-section { margin: 0 0 20px; }
+.default-proxy-card { margin-bottom: 20px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
+.default-proxy-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.default-proxy-controls select { flex: 1 1 220px; max-width: 100%; }
 .running-section .section-heading { margin-bottom: 8px; }
 #running-list { border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; background: var(--surface); }
 .running-row { padding: 7px 0; gap: 12px; }

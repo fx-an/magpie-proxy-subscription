@@ -56,6 +56,13 @@ export function createDefaultProxy({ store, connector, enable, status }) {
       save(row, { phase: 'unknown' }); observed = false;
       fail('DEFAULT_PROXY_UNAVAILABLE');
     }
+    if (current === row.managed && row.desired !== row.managed) {
+      // The bounded CLI invocation has ended and readback still observes our
+      // previous value. Keep that ownership, cancel only the local intent.
+      save(row, { pendingExitId: null, desired: null, restoring: false, phase: 'active' });
+      observed = true; lastError = 'DEFAULT_PROXY_NOT_APPLIED';
+      fail(lastError);
+    }
     const result = resolve(row, current);
     if (result?.phase !== 'active' && result !== null)
       fail(failed ? 'DEFAULT_PROXY_UNAVAILABLE' : 'DEFAULT_PROXY_CONFLICT');
@@ -123,7 +130,11 @@ export function createDefaultProxy({ store, connector, enable, status }) {
     async reconcile(generation) {
       const row = at(generation);
       if (!row) fail('STALE_DEFAULT_PROXY');
-      const next = resolve(row, await nativeRead());
+      const current = await nativeRead();
+      const next = row.desired !== null && row.desired !== row.managed && current === row.managed
+        ? save(row, { pendingExitId: null, desired: null, restoring: false, phase: 'active', needsReview: false })
+        : resolve(row, current);
+      observed = true;
       await start(next);
       lastError = null;
       return { id: 'default-proxy' };

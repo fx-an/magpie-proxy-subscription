@@ -74,6 +74,7 @@
       DEFAULT_PROXY_REVIEW_REQUIRED: '默认代理配置待核对，请先点击“核对”。',
       DEFAULT_PROXY_ALREADY_SET: 'Magpie 已使用此地址，请先在原设置中调整后再接管。',
       STALE_DEFAULT_PROXY: '默认代理已变化，请刷新状态后重试。',
+      DEFAULT_PROXY_NOT_APPLIED: '本次修改未生效，已保留原默认代理。可以重新选择或恢复原设置。',
     };
     return messages[error.message] ?? '未能完成操作，请刷新状态后重试。';
   }

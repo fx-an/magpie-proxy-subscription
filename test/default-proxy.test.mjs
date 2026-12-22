@@ -212,3 +212,30 @@ test('an unresolved default switch protects both old and pending exits until rea
   assert.equal(f.manager.view().exit, f.ids[1]);
   assert.equal(f.writes.length, 2);
 });
+
+test('a switch that never applied keeps the previous default usable and allows a later explicit restore', async t => {
+  const f = await fixture(t), original = f.native; await f.set(f.ids[0]); const managed = f.native;
+  f.failWrite = 'before';
+  await assert.rejects(f.set(f.ids[1]), /DEFAULT_PROXY_NOT_APPLIED/);
+  assert.equal(f.native, managed); assert.equal(f.manager.view().phase, 'active');
+  assert.equal(f.manager.view().exit, f.ids[0]); assert.equal(f.manager.view().pending, false);
+  f.failWrite = ''; await f.manager.restore(f.manager.view().generation);
+  assert.equal(f.native, original); assert.equal(f.manager.view().phase, 'unset');
+});
+
+test('failed restore keeps ownership and explicit reconciliation of an interrupted unapplied switch never writes', async t => {
+  const f = await fixture(t); await f.set(f.ids[0]); f.failWrite = 'before';
+  await assert.rejects(f.manager.restore(f.manager.view().generation), /DEFAULT_PROXY_NOT_APPLIED/);
+  assert.equal(f.manager.view().phase, 'active');
+  f.failWrite = ''; const before = f.store.readDefaultProxy();
+  const { generation, ...record } = before;
+  const { managedBindingValue } = await import('../plugin/src/binding-records.mjs');
+  const target = f.store.view().exits.find(row => row.id === f.ids[1]);
+  const desired = managedBindingValue(target.port, f.store.material(target.id, target.generation).auth).value;
+  f.store.writeDefaultProxy(generation, { ...record, phase: 'applying', pendingExitId: target.id, desired });
+  const restarted = f.openManager(); await restarted.initialize();
+  assert.equal(restarted.view().phase, 'conflict'); assert.equal(restarted.view().pending, true);
+  const writes = f.writes.length; await restarted.reconcile(restarted.view().generation);
+  assert.equal(restarted.view().phase, 'active'); assert.equal(restarted.view().exit, f.ids[0]);
+  assert.equal(restarted.view().pending, false); assert.equal(f.writes.length, writes);
+});

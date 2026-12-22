@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createConnection, createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { once } from 'node:events';
+import { Duplex } from 'node:stream';
 import { handleProxyConnection } from '../plugin/src/proxy-ingress.mjs';
 
 const USER = Buffer.from('magpie');
@@ -178,4 +179,50 @@ test('HTTP without credentials is refused locally and secrets never reach the in
   const response = await readRequest(client).catch(error => { throw new Error(`${error.message}; ingress=${f.failures.join(',')}`); });
   assert.match(response.head.toString(), /^HTTP\/1\.1 407/);
   assert.equal(f.forwards.length, 0);
+});
+
+
+for (const protocol of ['http', 'socks5']) test(`${protocol} drains a slow downstream writer after normal upstream closure`, { timeout: 10000 }, async t => {
+  const f = ingress(), ports = await f.start(), chunks = [];
+  const origin = createHttpServer((_req, res) => res.end('complete-response-body'));
+  const targetPort = await listen(origin);
+  let phase = 0;
+  const client = new Duplex({
+    read() {
+      if (phase) return;
+      phase = 1;
+      this.push(protocol === 'http'
+        ? `GET http://example.invalid/ HTTP/1.1\r\nHost: example.invalid\r\nProxy-Authorization: Basic ${Buffer.from(`magpie:${externalAuth}`).toString('base64')}\r\n\r\n`
+        : Buffer.from([5, 1, 2]));
+    },
+    write(chunk, _encoding, done) {
+      setTimeout(() => {
+        if (!client.destroyed) chunks.push(Buffer.from(chunk));
+        done();
+        if (protocol !== 'socks5' || client.destroyed) return;
+        if (phase === 1) {
+          phase = 2;
+          client.push(Buffer.concat([Buffer.from([1, USER.length]), USER, Buffer.from([externalAuth.length]), externalAuth]));
+        } else if (phase === 2) {
+          phase = 3;
+          client.push(Buffer.from([5, 1, 0, 1, 127, 0, 0, 1, targetPort >> 8, targetPort & 255]));
+        } else if (phase === 3) {
+          phase = 4;
+          client.push('GET /slow HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n');
+        }
+      }, 30);
+    },
+  });
+  client.setTimeout = () => client;
+  client.on('error', () => {});
+  t.after(async () => { client.destroy(); await f.stop(); await close(origin); });
+  const result = await new Promise(resolve => {
+    client.once('finish', () => resolve('finish'));
+    client.once('close', () => resolve('close'));
+    handleProxyConnection(client, { internalPort: ports.internalPort, externalAuth, internalAuth, connections: new Set() });
+  });
+  assert.equal(result, 'finish', 'normal upstream close must drain pending downstream writes');
+  const response = Buffer.concat(chunks).subarray(protocol === 'socks5' ? 14 : 0).toString();
+  assert.match(response, /^HTTP\/1\.1 200/);
+  assert(response.endsWith(protocol === 'http' ? 'forward' : 'complete-response-body'));
 });

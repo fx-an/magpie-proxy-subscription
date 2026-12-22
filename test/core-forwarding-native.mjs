@@ -202,7 +202,8 @@ try {
   console.log('PASS real official core forwards both ingress protocols through authenticated HTTP and SOCKS5 nodes');
   const before = store.view(), statuses = runtime.status();
   const isolatedTest = nodeTester({probe:async({port,auth})=>{
-    assert.equal((await transfer({port,auth},'http','isolated-node-test')).failed,false);
+    const result = await transfer({port,auth},'http','isolated-node-test');
+    assert.equal(result.failed,false,result.reason ?? result.response);
     return 41;
   }});
   for(const node of store.view().nodes){

@@ -109,6 +109,14 @@ async function readSocksReply(reader) {
   return Buffer.concat([header, header[3] === 3 ? Buffer.from([addressLength]) : Buffer.alloc(0), tail]);
 }
 
+function forward(client, peer) {
+  client.pipe(peer); peer.pipe(client);
+  client.once('close', () => peer.destroy());
+  // A normal upstream FIN must drain pending downstream writes. destroy()
+  // here can discard the final response bytes under backpressure.
+  peer.once('close', hadError => hadError ? client.destroy() : client.end());
+}
+
 async function socks(client, options, first) {
   const reader = new Reader(client, first);
   let upstream, upstreamReader, replied = false;
@@ -167,9 +175,7 @@ async function socks(client, options, first) {
     reader.detach();
     client.setTimeout(0); upstream.setTimeout(0);
     const peer = upstream;
-    client.pipe(peer); peer.pipe(client);
-    client.once('close', () => peer.destroy());
-    peer.once('close', () => client.destroy());
+    forward(client, peer);
     upstream = null;
   } catch {
     if (!replied && !client.destroyed) {
@@ -224,9 +230,7 @@ async function httpProxy(client, options, first) {
     reader.detach();
     client.setTimeout(0); upstream.setTimeout(0);
     const peer = upstream;
-    client.pipe(peer); peer.pipe(client);
-    client.once('close', () => peer.destroy());
-    peer.once('close', () => client.destroy());
+    forward(client, peer);
     upstream = null;
   } catch (error) {
     options.onFailure?.(error?.message);

@@ -15,6 +15,8 @@ A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy
 
 当前源码使用免密码管理页和账号连接向导，保留「代理」「账号配置」两个 Tab，并支持内置下载固定官方内核、VLESS TCP、Hysteria2 与 AnyTLS 订阅。AnyTLS 另支持原始及单层 Base64 链接列表，并合并重复连接。新增[节点测速与连接测试](docs/node-testing.md)、紧凑滚动列表、分组筛选及延迟排序。这些源码更新尚未写入旧候选归档，各批验证记录见进度文档。
 
+订阅现支持[部分导入](docs/partial-import.md)，跳过不支持或无效的节点并展示原因。订阅标题旁的「测试连接」针对当前订阅全部节点，账号代理验证独立保留在账号页。
+
 所有能力默认关闭。旧候选归档页面使用独立的只读、管理、运行或账号配对，账号管理另需用户提供原版 `admin local` 专用管理密钥。密钥经本机私有文件交给后台，不进入页面或插件 options，权限范围与限制见[账号页面说明](docs/page-accounts.md)。
 
 本地候选归档可复现，不包含 Mihomo 内核。本地路径的安装、同 schema 原路径升级和移除已有官方 CLI 隔离验证，使用方法见[安装与移除](docs/install-upgrade-remove.md)。候选归档标为 `release-candidate`，包内包含独立使用说明。支持范围和限制见[首版候选说明](docs/release-notes-0.1.0.md)。

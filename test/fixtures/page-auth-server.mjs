@@ -8,7 +8,7 @@ import { startMagpiePageHost } from '../../plugin/src/page-host.mjs';
 import { createBindingOperations } from '../../plugin/src/binding-operations.mjs';
 import { pageBackend } from '../../plugin/src/page-backend.mjs';
 import { createMagpieAdmin } from '../../plugin/src/magpie-admin.mjs';
-import { modernSubscription, vlessNode } from './modern-subscription.mjs';
+import { modernSubscription, vlessNode, hysteria2Node, anytlsNode } from './modern-subscription.mjs';
 const [root, port = '0'] = process.argv.slice(2);
 const keyFile = join(root, 'synthetic-keys.json');
 const provider = {
@@ -39,7 +39,11 @@ const downloadFile=join(root,'synthetic-download.json');
 const backendFactory=pageBackend({
   attach:value=>value,
   nodeTest:async({store,selected,signal})=>{
-    await new Promise(resolve=>setTimeout(resolve,180));
+    const traceFile=join(root,'synthetic-node-tests.json');
+    const trace=existsSync(traceFile)?JSON.parse(readFileSync(traceFile,'utf8')):[];
+    trace.push(selected);writeFileSync(traceFile,JSON.stringify(trace),{mode:0o600});
+    const delayFile=join(root,'synthetic-node-delay.json');
+    await new Promise(resolve=>setTimeout(resolve,existsSync(delayFile)?JSON.parse(readFileSync(delayFile,'utf8')).delay:180));
     if(signal.aborted)throw Error('TEST_CANCELLED');
     const node=store.view().nodes.find(row=>row.id===selected.node);
     if(node?.name.includes('Tokyo'))throw Error('TEST_TIMEOUT');
@@ -76,6 +80,12 @@ const host = await startMagpiePageHost({ configDirectory: root, port: Number(por
     const mode=existsSync(modeFile)?JSON.parse(readFileSync(modeFile,'utf8')).mode:'legacy';
     if(mode==='anytls')return store.publishSubscription(store.beginRefresh(source,options.generation),Buffer.from(
       Array.from({length:83},(_,i)=>`anytls://synthetic-anytls-canary@node${i}.invalid:443?type=tcp&insecure=0&fp=chrome#AnyTLS%20${i}`).join('\n')).toString('base64'));
+    if(mode==='partial')return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({
+      proxies:[vlessNode,{...hysteria2Node,name:'Skipped',type:'trojan'},hysteria2Node,
+        {...anytlsNode,port:0},{...vlessNode,name:'Duplicate alias'}],
+      'proxy-groups':[{name:'Manual',type:'select',proxies:['Skipped','Duplicate alias',hysteria2Node.name]},
+        {name:'Automatic',type:'url-test',proxies:[vlessNode.name],url:'https://synthetic-canary.invalid/private',interval:300}],
+    }));
     if(mode==='uri-unsupported')return store.publishSubscription(store.beginRefresh(source,options.generation),
       Buffer.from('trojan://synthetic-uri-canary@node.invalid:443#Unsupported').toString('base64'));
     if(mode==='large'){

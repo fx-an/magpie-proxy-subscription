@@ -130,16 +130,16 @@ test('nested forward references use revision-local IDs, stay encrypted and survi
   assert.deepEqual(copy.material(id, 1), material);
 });
 
-test('bad records, duplicate identities and malformed documents never replace the prior graph or exit', async t => {
+test('all-invalid records and malformed documents never replace the prior graph or exit', async t => {
   const { store, source, publish, raw } = await fixture(t);
   publish(json());
   const id = store.createExit('A', { source, revision: 1, node: store.view().nodes[0].id }, 20211);
   const before = store.view(), material = store.material(id, 1);
   for (const [text, code] of [
-    [json(nodes, [group('Broken', 'Broken')]), 'GROUP_CYCLE'],
-    [json([north, { ...north, name: 'Renamed' }], []), 'INVALID_CATALOG'],
+    [json([{ ...north, type: 'trojan' }], []), 'UNSUPPORTED_PROTOCOL'],
+    [json([{ ...north, port: 0 }], []), 'INVALID_PORT'],
     [yaml + 'rules: [synthetic-canary', 'INVALID_DOCUMENT'],
-    [uris + '\nhttps://synthetic-canary.invalid:80', 'UNSUPPORTED_URI_PROTOCOL'],
+    ['https://synthetic-canary.invalid:80', 'UNSUPPORTED_URI_PROTOCOL'],
     [json([], []), 'INVALID_NODE_COUNT'],
   ]) {
     assert.throws(() => publish(text), error => /^[A-Z_]+$/.test(error.message) && !error.stack.includes('synthetic-canary'));

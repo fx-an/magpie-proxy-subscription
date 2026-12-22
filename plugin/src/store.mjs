@@ -8,7 +8,7 @@ import {
 import { refreshScheduler } from './scheduler.mjs';
 import { fetchSubscription } from './fetch.mjs';
 import { parseSubscription, subscriptionErrorCodes } from './subscription.mjs';
-import { readCatalog, sealCatalog } from './catalog.mjs';
+import { readCatalogDetails, sealCatalog } from './catalog.mjs';
 import { openDatabase } from './database.mjs';
 import { refreshOwner, recoverRefreshes } from './refresh.mjs';
 import { vault } from './vault.mjs';
@@ -28,7 +28,7 @@ function sourceURL(value) {
 
 // Accept normalized, backend-only records. P2 supplies canonical connection
 // bytes. Labels do not participate in node identity. No raw profile is run.
-function prepareCatalog(secrets, source, revision, items, groups) {
+function prepareCatalog(secrets, source, revision, items, groups, report) {
   requireState(Array.isArray(items) && items.length > 0 && items.length <= 5000, 'INVALID_CATALOG');
   const seen = new Set();
   let bytes = 0;
@@ -44,7 +44,7 @@ function prepareCatalog(secrets, source, revision, items, groups) {
     seen.add(id);
     rows.push({ id, name: label(name), protocol, payload: secrets.seal(`node/${source}/${revision}/${id}`, connection) });
   }
-  return { rows, ...sealCatalog(secrets, source, revision, rows, groups) };
+  return { rows, ...sealCatalog(secrets, source, revision, rows, groups, report) };
 }
 
 export function openStore(directory, key, existing = false) {
@@ -78,8 +78,8 @@ export function openStore(directory, key, existing = false) {
     pending(ticket);
     let catalog;
     try {
-      const { nodes, groups } = prepare();
-      catalog = prepareCatalog(secrets, source, revision, nodes, groups);
+      const { nodes, groups, report } = prepare();
+      catalog = prepareCatalog(secrets, source, revision, nodes, groups, report);
     }
     catch (error) {
       const code = subscriptionErrorCodes.includes(error?.message) ? error.message : 'INVALID_CATALOG';
@@ -152,7 +152,7 @@ export function openStore(directory, key, existing = false) {
       if (downloads.get(source) === job) downloads.delete(source);
     }
     if (!db) throw new Error('PROFILE_CLOSED');
-    return publish(ticket, () => parseSubscription(bytes));
+    return publish(ticket, () => parseSubscription(bytes, { compatible: true }));
   }
   function selection({ source, revision, node }) {
     const current = one('SELECT revision FROM sources WHERE id=?', source);
@@ -727,7 +727,7 @@ export function openStore(directory, key, existing = false) {
     // P1 normalized-record fixtures and untrusted subscription bytes share
     // the same ticket checks, atomic publication and rollback path.
     publish(ticket, items) { return publish(ticket, () => ({ nodes: items })); },
-    publishSubscription(ticket, input) { return publish(ticket, () => parseSubscription(input)); },
+    publishSubscription(ticket, input) { return publish(ticket, () => parseSubscription(input, { compatible: true })); },
     createExit(name, selected, port) {
       return write(() => {
         selection(selected);
@@ -840,11 +840,16 @@ export function openStore(directory, key, existing = false) {
           if (!bySource.has(node.source)) bySource.set(node.source, []);
           bySource.get(node.source).push(node);
         }
-        const groups = db.query(`SELECT r.* FROM revisions r JOIN sources s
+        const reports = new Map(), groups = db.query(`SELECT r.* FROM revisions r JOIN sources s
           ON s.id=r.source AND s.revision=r.revision ORDER BY r.rowid`).all()
-          .flatMap(row => readCatalog(secrets, row, bySource.get(row.source) ?? []));
+          .flatMap(row => {
+            const catalog = readCatalogDetails(secrets, row, bySource.get(row.source) ?? []);
+            if (catalog.report) reports.set(row.source, catalog.report);
+            return catalog.groups;
+          });
         return {
-          sources: db.query('SELECT id,name,status,generation,attempt,revision,last_error,attempted,succeeded,refresh_interval_ms,next_refresh_at FROM sources ORDER BY rowid').all(),
+          sources: db.query('SELECT id,name,status,generation,attempt,revision,last_error,attempted,succeeded,refresh_interval_ms,next_refresh_at FROM sources ORDER BY rowid').all()
+            .map(row => reports.has(row.id) ? { ...row, importReport: reports.get(row.id) } : row),
           nodes, groups,
           exits: db.query(`SELECT e.id,e.name,e.source,e.revision,e.node,e.generation,e.port,e.enabled,n.name AS nodeName,
             NOT EXISTS(SELECT 1 FROM nodes cur WHERE cur.source=e.source AND cur.revision=s.revision AND cur.id=e.node) AS needsReview

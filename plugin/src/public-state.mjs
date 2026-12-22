@@ -12,6 +12,16 @@ export function publicState(store, runtime) {
     succeeded: row.succeeded,
     refresh_interval_ms: row.refresh_interval_ms,
     next_refresh_at: row.next_refresh_at,
+    ...(row.importReport ? { importReport: {
+      total: row.importReport.total, imported: row.importReport.imported,
+      skipped: row.importReport.skipped, duplicates: row.importReport.duplicates,
+      skippedGroups: row.importReport.skippedGroups, skippedMembers: row.importReport.skippedMembers,
+      issueCount: row.importReport.issueCount,
+      issues: row.importReport.issues.map(item => ({
+        kind: item.kind, index: item.index, code: item.code,
+        ...(item.member === undefined ? {} : { member: item.member }),
+      })),
+    } } : {}),
   }));
   const nodes = data.nodes.map(row => ({
     source: row.source, revision: row.revision, id: row.id, name: row.name, protocol: row.protocol,

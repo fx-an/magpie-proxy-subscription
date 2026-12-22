@@ -96,7 +96,12 @@ function anytlsURI(line, index) {
   if (params.has('alpn')) record.alpn = params.get('alpn').split(',');
   return normalize(record);
 }
-function uriList(text) {
+function uriList(text, compatible = false) {
+  if (compatible) {
+    const lines = [...text.matchAll(/[^\n]+/g)].map(([line]) => line.trim()).filter(Boolean);
+    check(lines.length > 0 && lines.length <= maxNodes, 'INVALID_NODE_COUNT');
+    return compatibleCatalog(lines, (line, index) => uri(line, index), []);
+  }
   const nodes = [], seen = new Set();
   let count = 0;
   for (const [line] of text.matchAll(/[^\n]+/g)) {
@@ -116,12 +121,12 @@ function uriList(text) {
 function decode(bytes) {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
-function base64List(text) {
+function base64List(text, compatible) {
   const encoded = text.replace(/[\r\n]/g, '');
   const bytes = Buffer.from(encoded, 'base64');
   const canonical = bytes.toString('base64');
   check(encoded === canonical || encoded === canonical.replace(/=+$/, ''), 'INVALID_BASE64');
-  return uriList(decode(bytes));
+  return uriList(decode(bytes), compatible);
 }
 
 // Read only the allowed AST shapes. Never expand aliases, apply merge keys,
@@ -179,7 +184,7 @@ function checkComplexity(text) {
     if (!flow && (token === '-' || token === '?')) check(++indicators <= 8, 'DOCUMENT_TOO_COMPLEX');
   }
 }
-function document(text) {
+function document(text, compatible = false) {
   check(!/^%/m.test(text), 'INVALID_DOCUMENT');
   checkComplexity(text);
   // Check uniqueness in plain() using a null-prototype map, before conversion.
@@ -187,13 +192,127 @@ function document(text) {
   check(!doc.errors.length && !doc.warnings.length, 'INVALID_DOCUMENT');
   const root = Object.create(null);
   for (const [key, value] of entries(doc.contents, 128)) {
-    if (key === 'proxies' || key === 'proxy-groups') root[key] = plain(value);
+    if (compatible && (key === 'proxies' || key === 'proxy-groups')) {
+      // Structural ambiguity remains fatal even when individual records can be
+      // skipped. Never expand aliases or accept duplicate keys inside a node.
+      ignored(value);
+      check(isSeq(value), 'INVALID_SEQUENCE');
+      const limit = key === 'proxies' ? maxNodes : maxGroups;
+      check(value.items.length <= limit, key === 'proxies' ? 'INVALID_NODE_COUNT' : 'INVALID_GROUP_COUNT');
+      root[key] = value.items;
+    } else if (key === 'proxies' || key === 'proxy-groups') root[key] = plain(value);
     else ignored(value);
   }
   check(Array.isArray(root.proxies) && root.proxies.length && root.proxies.length <= maxNodes, 'INVALID_NODE_COUNT');
+  if (compatible) return compatibleCatalog(root.proxies, node => normalize(plain(node)),
+    (root['proxy-groups'] ?? []).map(node => {
+      try { return plain(node); } catch (error) { return { invalid: safeCode(error) }; }
+    }));
   const nodes = root.proxies.map(normalize);
   const groups = root['proxy-groups'] === undefined ? [] : root['proxy-groups'];
   return { nodes, groups: resolveGroups(nodes, groups) };
+}
+
+function safeCode(error) {
+  if (error instanceof URIError) return 'INVALID_URI';
+  return subscriptionErrorCodes.includes(error?.message) ? error.message : 'INVALID_NODE_OPTION';
+}
+
+// Compatible product import keeps individually validated nodes. This never
+// executes provider rules, automatic groups, files or unknown node options.
+function compatibleCatalog(input, normalizeNode, rawGroups) {
+  const nodes = [], identities = new Map(), names = new Map();
+  const report = { total: input.length, imported: 0, skipped: 0, duplicates: 0,
+    skippedGroups: 0, skippedMembers: 0, issueCount: 0, issues: [] };
+  const issue = (kind, index, code, member) => {
+    report.issueCount++;
+    if (report.issues.length < 100) report.issues.push({ kind, index, code, ...(member === undefined ? {} : { member }) });
+  };
+  const register = (label, ref) => {
+    if (!names.has(label)) names.set(label, ref);
+    else if (JSON.stringify(names.get(label)) !== JSON.stringify(ref)) names.set(label, null);
+  };
+  let firstError;
+  for (const [index, value] of input.entries()) {
+    try {
+      const node = normalizeNode(value, index), identity = JSON.stringify([node.protocol, node.connection]);
+      let position = identities.get(identity);
+      if (position === undefined) {
+        position = nodes.length; identities.set(identity, position); nodes.push(node);
+      } else {
+        report.duplicates++; issue('node', index, 'DUPLICATE_NODE');
+      }
+      register(node.name, { node: position });
+    } catch (error) {
+      const code = safeCode(error);
+      firstError ??= code; report.skipped++; issue('node', index, code);
+    }
+  }
+  // A failed/all-unsupported update must preserve the last successful catalog.
+  check(nodes.length > 0, firstError ?? 'INVALID_NODE_COUNT');
+  report.imported = nodes.length;
+  const candidates = [];
+  let memberCount = 0;
+  for (const [index, group] of rawGroups.entries()) {
+    if (Array.isArray(group?.proxies)) memberCount += group.proxies.length;
+    check(memberCount <= maxMembers, 'INVALID_MEMBERS');
+    try {
+      check(group && typeof group === 'object', 'INVALID_MEMBERS');
+      check(!group.invalid, group.invalid);
+      check(group.type === 'select', 'UNSUPPORTED_GROUP');
+      fields(group, ['name', 'type', 'proxies']);
+      const label = name(group.name);
+      check(Array.isArray(group.proxies) && group.proxies.length, 'INVALID_MEMBERS');
+      const ref = { group: candidates.length };
+      register(label, ref);
+      candidates.push({ name: label, type: 'select', members: [], original: index, proxies: group.proxies });
+    } catch (error) { report.skippedGroups++; issue('group', index, safeCode(error)); }
+  }
+  const drop = (group, code, member) => {
+    report.skippedMembers++; issue('member', group.original, code, member);
+  };
+  for (const group of candidates) {
+    const seen = new Set();
+    group.proxies.forEach((value, index) => {
+      try {
+        const label = name(value, true);
+        const ref = builtins.has(label.toUpperCase()) ? { builtin: label.toUpperCase() } : names.get(label);
+        check(ref !== undefined, 'UNKNOWN_MEMBER');
+        check(ref, 'AMBIGUOUS_MEMBER');
+        const key = JSON.stringify(ref);
+        check(!seen.has(key), 'DUPLICATE_MEMBER');
+        seen.add(key); group.members.push({ ...ref, original: index });
+      } catch (error) { drop(group, safeCode(error), index); }
+    });
+    if (names.get(group.name)?.group === undefined) {
+      group.members = [];
+    }
+  }
+  // Filter-only groups cannot introduce a cycle or a reference to an omitted
+  // group. Remove just those references and retain the remaining members.
+  const visiting = new Set(), done = new Set();
+  function visit(index) {
+    if (done.has(index)) return;
+    visiting.add(index);
+    const group = candidates[index];
+    group.members = group.members.filter(member => {
+      if (member.group === undefined) return true;
+      if (visiting.has(member.group)) { drop(group, 'GROUP_CYCLE', member.original); return false; }
+      visit(member.group);
+      if (!candidates[member.group].members.length) { drop(group, 'UNKNOWN_MEMBER', member.original); return false; }
+      return true;
+    });
+    visiting.delete(index); done.add(index);
+  }
+  candidates.forEach((_, index) => visit(index));
+  const kept = candidates.filter(group => {
+    if (group.members.length) return true;
+    report.skippedGroups++; issue('group', group.original, 'INVALID_MEMBERS'); return false;
+  });
+  const indices = new Map(kept.map((group, index) => [candidates.indexOf(group), index]));
+  const groups = kept.map(({ name, type, members }) => ({ name, type,
+    members: members.map(({ original, ...ref }) => ref.group === undefined ? ref : { group: indices.get(ref.group) }) }));
+  return { nodes, groups, ...(report.issueCount ? { report } : {}) };
 }
 
 // Indices refer to this exact revision. Never pick a node by first name match.
@@ -245,16 +364,16 @@ function resolveGroups(nodes, groups) {
 }
 
 // Backend only. The returned connection strings contain private material.
-export function parseSubscription(input) {
+export function parseSubscription(input, { compatible = false } = {}) {
   try {
     check(typeof input === 'string' || input instanceof Uint8Array);
     check(Buffer.byteLength(input) <= maxBytes, 'SUBSCRIPTION_TOO_LARGE');
     const raw = typeof input === 'string' ? input : decode(input);
     const text = raw.trim();
     check(text && !/[\ud800-\udfff]/u.test(text));
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return uriList(text);
-    if (/^[a-zA-Z0-9+/=\r\n]+$/.test(text)) return base64List(text);
-    return document(raw);
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return uriList(text, compatible);
+    if (/^[a-zA-Z0-9+/=\r\n]+$/.test(text)) return base64List(text, compatible);
+    return document(raw, compatible);
   } catch (error) {
     if (error instanceof Invalid) throw error;
     throw new Invalid('INVALID_SUBSCRIPTION');

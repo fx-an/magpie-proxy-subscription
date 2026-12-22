@@ -59,6 +59,10 @@ button.danger:hover:enabled { color: light-dark(#ae2938, #ff9ca9); }
 .subscription-choice[aria-pressed="true"] strong { color: var(--accent); }
 .proxy-list { min-width: 0; }
 .source-heading { padding: 17px 18px; gap: 12px; }
+.import-report { margin: 0 18px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 12px; }
+.import-report summary { cursor: pointer; color: var(--text); }
+.import-report ul { max-height: 180px; overflow-y: auto; padding-left: 20px; }
+.import-report p { margin-block: 8px; }
 .source-info { min-width: 0; overflow-wrap: anywhere; }
 .source-info p { margin: 4px 0 0; font-size: 11px; }
 .source-actions { display: flex; align-items: center; gap: 3px; }
@@ -153,7 +157,7 @@ textarea { width: 100%; resize: vertical; }
   .source-nodes { padding-inline: 14px; }
   .protocol-badge { flex-basis: 40px; font-size: 9px; }
   .node-header { padding-inline: 14px; }
-  .node-header > :last-child { display: none; }
+  .node-tools { width: 100%; }
 }
 @media (max-width: 500px) {
   .proxy-toolbar h2 { width: 100%; }
@@ -163,7 +167,7 @@ textarea { width: 100%; resize: vertical; }
   .pane-label { padding-inline: 4px; }
   #subscription-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .subscription-choice { padding: 7px; }
-  .source-heading { flex-wrap: nowrap; }
+  .source-heading { flex-wrap: wrap; }
   .source-info p { max-width: 150px; }
   .source-actions { flex-wrap: wrap; justify-content: flex-end; }
   .account-gate { padding: 20px; gap: 13px; }

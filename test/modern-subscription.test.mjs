@@ -10,6 +10,7 @@ import { buildCoreConfig } from '../plugin/src/core-config.mjs';
 import { openStore } from '../plugin/src/store.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 import { pageOperationError } from '../plugin/src/page-operations.mjs';
+import { publicState } from '../plugin/src/public-state.mjs';
 import { createManagedProfile, openManagedProfile, backupProfile, restoreProfile } from '../plugin/src/managed.mjs';
 import { vlessNode, hysteria2Node, anytlsNode, modernSubscription } from './fixtures/modern-subscription.mjs';
 
@@ -213,4 +214,99 @@ test('AnyTLS storage and read-only test preparation retain credentials only in p
     for(const data of [JSON.stringify(store.view()),readFileSync(join(root,'main','profile.sqlite')).toString('latin1'),readFileSync(backup).toString('latin1')])
       assert.equal(data.includes('synthetic-anytls-secret'),false);
   }finally{for(const store of stores)store.close();for(const key of keys.values())key.fill(0);rmSync(root,{recursive:true,force:true});}
+});
+
+const compatible = input => parseSubscription(input, { compatible: true });
+test('compatible import keeps validated nodes and reports unsupported protocols, options and malformed links', () => {
+  const input = JSON.stringify({proxies:[vlessNode,
+    {...anytlsNode,type:'trojan'}, {...anytlsNode,name:'Bad port',port:0},
+    {...hysteria2Node,'skip-cert-verify':true}, hysteria2Node]});
+  const result = compatible(input);
+  assert.deepEqual(result.nodes.map(n=>n.protocol),['vless','hysteria2']);
+  assert.equal(result.report.total,5);assert.equal(result.report.imported,2);assert.equal(result.report.skipped,3);
+  assert.deepEqual(result.report.issues.map(i=>i.code),['UNSUPPORTED_PROTOCOL','INVALID_PORT','UNSUPPORTED_TLS_POLICY']);
+  const uris='socks5://good.invalid:1080#Good\nvless://private-canary@hidden.invalid:443\nhttp://u:p%XX@bad.invalid:80\nanytls://secret@good.invalid';
+  const list=compatible(uris), encoded=compatible(Buffer.from(uris).toString('base64'));
+  assert.deepEqual(list,encoded);assert.equal(list.nodes.length,2);assert.equal(list.report.skipped,2);
+  assert.deepEqual(list.report.issues.map(i=>i.code),['UNSUPPORTED_URI_PROTOCOL','INVALID_URI']);
+  for(const secret of ['private-canary','hidden.invalid','secret'])
+    assert.equal(JSON.stringify(list.report).includes(secret),false);
+});
+
+test('compatible import deduplicates YAML connections and preserves group aliases to their retained node', () => {
+  const doc={proxies:[anytlsNode,{...anytlsNode,name:'Alias'},hysteria2Node],
+    'proxy-groups':[{name:'Pick',type:'select',proxies:['Alias',anytlsNode.name,hysteria2Node.name]}]};
+  const result=compatible(JSON.stringify(doc));
+  assert.equal(result.nodes.length,2);assert.equal(result.nodes[0].name,anytlsNode.name);
+  assert.equal(result.report.duplicates,1);assert.equal(result.report.skippedMembers,1);
+  assert.deepEqual(result.groups,[{name:'Pick',type:'select',members:[{node:0},{node:1}]}]);
+});
+
+test('compatible import omits automatic groups and invalid members without discarding valid manual groups', () => {
+  const doc={proxies:[anytlsNode,{...hysteria2Node,type:'trojan'}],
+    'proxy-groups':[
+      {name:'Auto',type:'url-test',proxies:[anytlsNode.name],url:'https://private-canary.invalid/',interval:300},
+      {name:'Pick',type:'select',proxies:['Auto',hysteria2Node.name,anytlsNode.name,'DIRECT','Missing']},
+      {name:'Loop',type:'select',proxies:['Loop']},
+      {name:'Parent',type:'select',proxies:['Loop',anytlsNode.name]},
+    ]};
+  const result=compatible(JSON.stringify(doc));
+  assert.deepEqual(result.groups.map(g=>g.name),['Pick','Parent']);
+  assert.deepEqual(result.groups[0].members,[{node:0},{builtin:'DIRECT'}]);
+  assert.deepEqual(result.groups[1].members,[{node:0}]);
+  assert.equal(result.report.skipped,1);assert.equal(result.report.skippedGroups,2);
+  assert(result.report.issues.some(i=>i.code==='GROUP_CYCLE'));
+  assert.equal(JSON.stringify(result).includes('private-canary'),false);
+});
+
+test('compatible import never resolves ambiguous node or group names to an arbitrary connection', () => {
+  const result=compatible(JSON.stringify({proxies:[anytlsNode,{...hysteria2Node,name:anytlsNode.name}],
+    'proxy-groups':[{name:'Pick',type:'select',proxies:[anytlsNode.name,'DIRECT']},
+      {name:'Same',type:'select',proxies:['DIRECT']},{name:'Same',type:'select',proxies:['REJECT']},
+      {name:'Parent',type:'select',proxies:['Same','DIRECT']}]}));
+  assert.equal(result.nodes.length,2);
+  assert.deepEqual(result.groups.map(g=>g.name),['Pick','Parent']);
+  assert.deepEqual(result.groups.map(g=>g.members),[[{builtin:'DIRECT'}],[{builtin:'DIRECT'}]]);
+  assert(result.report.issues.some(i=>i.code==='AMBIGUOUS_MEMBER'));
+});
+
+test('compatible import keeps structural validation, raw input bounds and an explicit all-invalid failure', () => {
+  for(const input of [
+    '{"proxies":[],"proxies":[]}',
+    'proxies: &items []\nrules: *items',
+    'proxies:\n - {name: N, type: socks5, server: good.invalid, port: 1080, port: 1081}',
+    JSON.stringify({proxies:Array(5001).fill(anytlsNode)}),
+    JSON.stringify({proxies:[anytlsNode],'proxy-groups':Array(257).fill({name:'A',type:'select',proxies:['DIRECT']})}),
+    'x'.repeat(4*1024*1024+1),
+  ]) assert.throws(()=>compatible(input));
+  assert.throws(()=>compatible('trojan://secret@hidden.invalid:443'),/UNSUPPORTED_URI_PROTOCOL/);
+  assert.throws(()=>compatible(JSON.stringify({proxies:[{...anytlsNode,port:0}]})),/INVALID_PORT/);
+  const result=compatible(JSON.stringify({proxies:[anytlsNode,...Array.from({length:4999},()=>({...anytlsNode,type:'trojan'}))]}));
+  assert.equal(result.report.skipped,4999);assert.equal(result.report.issues.length,100);assert.equal(result.report.issueCount,4999);
+});
+
+test('compatible reports survive reopen and backup while frozen exits and failed-update catalogs remain unchanged', async () => {
+  const root=temporaryPrivateDirectory(tmpdir(),'partial-import-'),keys=new Map(),stores=[];
+  const provider={async read(id){return Buffer.from(keys.get(id));},async create(id,key){keys.set(id,Buffer.from(key));}};
+  try {
+    const store=await createManagedProfile(root,'main',provider);stores.push(store);
+    const source=store.addSource('Partial','https://source.invalid/private-canary');
+    store.publishSubscription(store.beginRefresh(source),modernSubscription([anytlsNode]));
+    const node=store.view().nodes[0],exit=store.createExit('Keep',{source,revision:node.revision,node:node.id},21119),material=store.material(exit,1);
+    store.publishSubscription(store.beginRefresh(source),modernSubscription([hysteria2Node,{...anytlsNode,type:'trojan'}]));
+    const current=store.view(),report=current.sources[0].importReport;
+    assert.equal(report.skipped,1);assert.equal(report.imported,1);
+    assert.deepEqual(store.material(exit,1),material);assert.equal(current.exits[0].needsReview,true);
+    assert.throws(()=>store.publishSubscription(store.beginRefresh(source),'trojan://secret@hidden.invalid:443'),/UNSUPPORTED_URI_PROTOCOL/);
+    const after=store.view();assert.deepEqual(after.nodes,current.nodes);assert.deepEqual(after.sources[0].importReport,report);
+    assert.deepEqual(store.material(exit,1),material);
+    const backup=await backupProfile(root,'main',provider,root);await restoreProfile(root,'copy',provider,backup);
+    const copy=await openManagedProfile(root,'copy',provider);stores.push(copy);assert.deepEqual(copy.view(),after);
+    const projected=publicState(copy,{status:()=>[]});
+    assert.deepEqual(projected.sources[0].importReport,report);
+    for(const secret of ['hidden.invalid','secret','private-canary'])
+      assert.equal(JSON.stringify(projected).includes(secret),false);
+    const fresh=await openManagedProfile(root,'main',provider);stores.push(fresh);
+    assert.deepEqual(fresh.view().sources[0].importReport,report);
+  } finally {for(const store of stores)store.close();for(const key of keys.values())key.fill(0);rmSync(root,{recursive:true,force:true});}
 });

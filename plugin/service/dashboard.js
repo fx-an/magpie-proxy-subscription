@@ -73,6 +73,38 @@
     const text = errorText(error); if (target) get(target).textContent = text; notice(text);
     if (page.blocked) globalThis.mpsDialogs.open('recovery-dialog');
   }
+  function importSummary(source) {
+    const report = source?.importReport;
+    if (!report) return '订阅已更新。';
+    return `已导入 ${report.imported} 个节点${report.skipped ? `，跳过 ${report.skipped} 个` : ''}${report.duplicates ? `，合并 ${report.duplicates} 个重复连接` : ''}${report.skippedGroups ? `，忽略 ${report.skippedGroups} 个分组` : ''}。`;
+  }
+  function importDetails(report) {
+    if (!report) return;
+    const details = el('details', 'import-report'), summary = el('summary', '',
+      `已导入 ${report.imported} 个${report.skipped ? `，跳过 ${report.skipped} 个` : ''}${report.duplicates ? `，合并重复 ${report.duplicates} 个` : ''}${report.skippedGroups ? `，忽略分组 ${report.skippedGroups} 个` : ''} · 导入详情`);
+    const reasons = {
+      DUPLICATE_NODE: '连接重复，已保留首次名称', UNSUPPORTED_PROTOCOL: '协议暂不支持',
+      UNSUPPORTED_URI_PROTOCOL: '分享链接协议暂不支持', UNSUPPORTED_TRANSPORT: '传输方式暂不支持',
+      UNSUPPORTED_FIELD: '包含暂不支持的参数', UNSUPPORTED_GROUP: '此策略组暂不支持，节点仍可单独使用',
+      UNSUPPORTED_TLS_POLICY: '要求跳过证书校验', UNKNOWN_MEMBER: '成员不存在或已跳过',
+      AMBIGUOUS_MEMBER: '名称重复，无法确定引用', DUPLICATE_MEMBER: '成员重复',
+      GROUP_CYCLE: '存在循环引用', INVALID_MEMBERS: '没有有效成员或成员格式错误',
+      INVALID_PORT: '端口无效，须为 1 至 65535 的整数', INVALID_SERVER: '服务器地址格式错误',
+      INVALID_CREDENTIALS: '认证信息不完整或格式错误', INVALID_NODE_OPTION: '节点参数不完整或格式错误',
+      INVALID_NAME: '名称为空、过长或含无效字符', RESERVED_MEMBER: '名称使用了保留名称',
+      INVALID_URI: '分享链接的地址、端口或编码错误', INVALID_DOCUMENT: '节点数据结构无效',
+    };
+    details.append(summary, el('p', '', `原始 ${report.total} 条，导入 ${report.imported} 个，跳过 ${report.skipped} 个，合并重复 ${report.duplicates} 个。`));
+    const list = el('ul');
+    for (const item of report.issues) {
+      const location = item.kind === 'node' ? `第 ${item.index + 1} 条节点`
+        : `第 ${item.index + 1} 个分组${item.member === undefined ? '' : `的第 ${item.member + 1} 个成员`}`;
+      list.append(el('li', '', `${location}，${reasons[item.code] ?? '参数格式不符合要求'}。`));
+    }
+    details.append(list);
+    if (report.issueCount > report.issues.length) details.append(el('p', '', `共有 ${report.issueCount} 项提示，仅展示前 ${report.issues.length} 项。`));
+    return details;
+  }
   function switchTab(name, focus = false) {
     for (const tab of ['proxies', 'accounts']) {
       const active = name === tab;
@@ -111,8 +143,10 @@
   }
   async function runTests(nodes, exit) {
     if (!page.operates || !coreReady()) { notice('请先安装代理内核，再测试连接。'); return; }
+    const source = exit ? undefined : view.sources.find(row => row.id === nodes[0]?.source);
+    const scope = exit ? '账号代理' : `订阅“${source?.name ?? ''}”`;
     await task(async () => {
-      testRun = { cancelled: false, done: 0, total: exit ? 1 : nodes.length, key: '' };
+      testRun = { cancelled: false, done: 0, total: exit ? 1 : nodes.length, key: '', source: source?.id };
       let passed = 0;
       try {
         for (const node of exit ? [null] : nodes) {
@@ -124,7 +158,7 @@
             : {selected:{source:node.source,revision:node.revision,node:node.id}});
           passed += Number(result.status === 'passed'); testRun.done++; render();
         }
-        notice(`${testRun.cancelled ? '已停止后续测速。' : '连接测试完成。'}已测 ${testRun.done} 项，通过 ${passed} 项。`);
+        notice(`${testRun.cancelled ? '已停止后续测速。' : `${scope}连接测试完成。`}已测 ${testRun.done} 项，通过 ${passed} 项${testRun.done > passed ? `，未通过 ${testRun.done - passed} 项` : ''}。`);
       } finally { testRun = undefined; }
     });
   }
@@ -140,10 +174,9 @@
     get('running-list').replaceChildren(...exits.map(exit => {
       const row=el('div','running-row'), info=el('div','running-info'), active=running(exit);
       const dot=el('span',`state-dot${active?' ready':''}`); dot.setAttribute('aria-hidden','true');
-      info.append(dot,el('strong','',exit.name),el('span','muted',active?'运行中':'运行状态待核对'),testStatus(measurement(undefined,exit)));
-      const actions=el('div','source-actions'), test=actionButton(testRun?.key===`exit/${exit.id}/${exit.generation}`?'测试中…':'测试连接',()=>runTests([],exit),'quiet');
-      test.disabled ||= !active || !page.operates;
-      actions.append(test,actionButton('停用',()=>stopExit(exit),'quiet'));row.append(info,actions);return row;
+      info.append(dot,el('strong','',exit.name),el('span','muted',active?'运行中':'运行状态待核对'));
+      const actions=el('div','source-actions');
+      actions.append(actionButton('停用',()=>stopExit(exit),'quiet'));row.append(info,actions);return row;
     }));
   }
   function renderProxies() {
@@ -163,6 +196,7 @@
         selectedSource=source.id;notice('');renderProxies();get(`subscription-${source.id}`).focus();
       },'subscription-choice');
       choice.id=`subscription-${source.id}`;
+      if (testRun?.source) choice.disabled = false;
       choice.setAttribute('aria-pressed',String(source.id===current?.id));
       choice.append(el('strong','',source.name),el('small','',`${nodesFor(source).length} 个节点`));
       return choice;
@@ -199,10 +233,16 @@
     if(testSort==='name')sourceNodes.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
     info.append(el('h3','',current.name),el('p','muted',`${descriptions[current.status]??'等待更新'}${current.succeeded?` · ${new Date(current.succeeded).toLocaleString()}`:''}`));
     const actions=el('div','source-actions');
-    actions.append(actionButton('更新',()=>task(async()=>{await page.run('source.refresh',{source:current.id,generation:current.generation});notice('订阅已更新。');})),
+    const testSubscription = actionButton(testRun?.source === current.id ? '测试中…' : '测试连接',
+      () => runTests(nodes.filter(node => node.source === current.id)), 'quiet');
+    testSubscription.setAttribute('aria-label', '测试当前订阅连接');
+    testSubscription.title = `测试“${current.name}”的全部 ${totalNodes} 个节点，不受列表筛选影响，不使用上方正在运行的代理`;
+    testSubscription.disabled ||= !totalNodes || !coreReady() || !page.operates;
+    actions.append(testSubscription, actionButton('更新',()=>task(async()=>{await page.run('source.refresh',{source:current.id,generation:current.generation});notice(importSummary(view.sources.find(row=>row.id===current.id)));})),
       actionButton('编辑',()=>openSource(current),'quiet'),
       actionButton('删除',()=>confirm('删除订阅',`删除“${current.name}”及其目录。仍被代理使用的订阅会保留。`,async()=>{await page.run('source.delete',{source:current.id,generation:current.generation,confirm:true});notice('订阅已删除。');}),'quiet danger'));
     heading.append(info,actions);card.append(heading);
+    if (current.importReport) card.append(importDetails(current.importReport));
     const nodeHeader=el('div','node-header'),tools=el('div','node-tools');
     const selector=(label,options,value,change)=>{
       const select=el('select');select.setAttribute('aria-label',label);
@@ -218,12 +258,12 @@
     tools.append(selector('节点排序',[['original','订阅顺序'],['latency','延迟从低到高'],['name','按名称排序']],testSort,value=>{testSort=value;}),
       selector('测试结果筛选',[['','全部状态'],['passed','测试通过'],['untested','未测试']],testFilter,value=>{testFilter=value;}));
     if(groups.length)tools.prepend(selector('订阅分组',[['','全部分组'],...groups.map(group=>[String(group.index),group.name])],groupFilter,value=>{groupFilter=value;}));
-    const batch=actionButton('测速',()=>runTests([...sourceNodes]),'quiet');
+    const batch=actionButton('测试筛选节点',()=>runTests([...sourceNodes]),'quiet');
     batch.setAttribute('aria-label','测速当前筛选节点');batch.disabled ||= !sourceNodes.length||!coreReady()||!page.operates;tools.append(batch);
-    if(testRun){
+    if(testRun?.source === current.id){
       const cancel=el('button','quiet',testRun.cancelled?'正在结束…':'停止后续测速');cancel.type='button';cancel.disabled=testRun.cancelled;
       cancel.addEventListener('click',()=>{testRun.cancelled=true;renderProxies();});
-      tools.append(el('span','test-progress',`${testRun.done} / ${testRun.total}`),cancel);
+      tools.append(el('span','test-progress',`已测 ${testRun.done} / ${testRun.total}`),cancel);
     }
     nodeHeader.append(el('span','node-count',`${sourceNodes.length} / ${totalNodes} 节点`),tools);card.append(nodeHeader);
     const list=el('div','source-nodes');list.tabIndex=0;list.setAttribute('role','region');list.setAttribute('aria-label','可滚动节点列表');
@@ -268,7 +308,7 @@
       if(binding&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview){
         const status=el('div','account-connection');
         status.append(el('small',running(exit)?'runtime-ready':'',running(exit)?'运行中':'代理未运行'));
-        if(running(exit)){status.append(testStatus(measurement(undefined,exit)));const test=actionButton('测试连接',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
+        if(running(exit)){status.append(testStatus(measurement(undefined,exit)));const test=actionButton('验证账号代理',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
         current.append(status);
       }
       identity.append(el('strong','',row.target),el('small','',`${row.providerName}${row.identityKind === 'key-id' ? ' · API Key' : ''}`));
@@ -358,7 +398,7 @@
       selectedSource=created.id;
       try {await page.run('source.refresh',{source:created.id,generation:view.sources.find(row=>row.id===created.id).generation});}
       catch(error) {get('source-dialog').close();notice(`订阅已添加，${errorText(error)}`);return;}
-      get('new-source-name').value='';get('source-dialog').close();notice('订阅已添加，选择节点即可分配账号。');
+      get('new-source-name').value='';get('source-dialog').close();notice(`${importSummary(view.sources.find(row=>row.id===created.id))}选择节点即可分配账号。`);
     },'source-form-status');
   });
   function confirm(title, description, work) {confirmAction=work;get('confirm-title').textContent=title;get('confirm-description').textContent=description;globalThis.mpsDialogs.open('confirm-dialog');}

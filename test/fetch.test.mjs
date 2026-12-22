@@ -401,3 +401,45 @@ test('scheduled jobs use the bounded HTTPS fetch path and postpone a timed-out r
     assert.equal(f.requests.length,2);
   } finally { await scheduler.stop();raw.close(); }
 });
+
+test('title metadata is opt-in and reaches automatic source names only after successful publication', async t => {
+  const f = await fixture(t, (_req, res) => {
+    res.setHeader('profile-title', 'base64:' + Buffer.from('测试机场').toString('base64'));
+    res.end(body);
+  });
+  assert.ok(Buffer.isBuffer(await f.fetcher(url)));
+  assert.equal((await f.fetcher(url, { metadata: true })).title, '测试机场');
+  const id = f.store.addSource('', url);
+  assert.equal(f.store.view().sources.find(row => row.id === id).name, 'fixture.invalid');
+  const refresh = () => f.store.refreshSource(id, { generation: f.store.view().sources.find(row => row.id === id).generation }, f.fetcher);
+  await refresh();
+  assert.equal(f.store.view().sources.find(row => row.id === id).name, '测试机场');
+  f.store.updateSource(id, 1, '我的名称', url);
+  await refresh();
+  assert.equal(f.store.view().sources.find(row => row.id === id).name, '我的名称');
+  f.store.updateSource(id, 2, '', url);
+  await refresh();
+  const reopened = await f.open();
+  assert.equal(reopened.view().sources.find(row => row.id === id).name, '测试机场');
+  assert.equal(reopened.view().sources.find(row => row.id === id).auto_name, 1);
+});
+
+test('failed and stale downloads cannot change automatic names or override a concurrent manual rename', async t => {
+  const f = await fixture(t);
+  const id = f.store.addSource('', url);
+  const start = (fetcher, generation = f.store.view().sources.find(row => row.id === id).generation) =>
+    f.store.refreshSource(id, { generation }, fetcher);
+  await assert.rejects(start(async () => ({ bytes: 'bad content', title: 'Unpublished' })));
+  assert.equal(f.store.view().sources.find(row => row.id === id).name, 'fixture.invalid');
+  const delay = deferred();
+  const first = start(() => delay.promise); first.catch(() => {});
+  await start(async () => ({ bytes: body, title: 'Current' }));
+  delay.resolve({ bytes: body, title: 'Stale' });
+  await assert.rejects(first, /STALE_REFRESH/);
+  assert.equal(f.store.view().sources.find(row => row.id === id).name, 'Current');
+  const manual = deferred();
+  const pending = start(() => manual.promise);
+  f.store.updateSource(id, 1, 'Manual', url);
+  manual.resolve({ bytes: body, title: 'Remote' }); await pending;
+  assert.equal(f.store.view().sources.find(row => row.id === id).name, 'Manual');
+});

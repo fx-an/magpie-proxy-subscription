@@ -99,9 +99,9 @@ test('v4 upgrade retires legacy refresh tickets without deleting legacy lock fil
  const marker='refresh-00000000-0000-4000-8000-000000000000.lock';
  const path=join(f.root,'main',marker);writeFileSync(path,'legacy marker',{mode:0o600});
  f.raw.query("UPDATE sources SET status='fetching',owner=? WHERE id=?").run(marker,f.source);
- f.raw.exec('PRAGMA user_version=4');
+ f.raw.exec('ALTER TABLE sources DROP COLUMN auto_name; PRAGMA user_version=4');
  const upgraded=await f.open();
- assert.equal(f.raw.query('PRAGMA user_version').get().user_version,7);
+ assert.equal(f.raw.query('PRAGMA user_version').get().user_version,8);
  assert.equal(upgraded.view().sources[0].last_error,'INTERRUPTED');
  assert.deepEqual(upgraded.view().nodes,before);
  assert.ok(existsSync(path));assert.equal(readFileSync(path,'utf8'),'legacy marker');

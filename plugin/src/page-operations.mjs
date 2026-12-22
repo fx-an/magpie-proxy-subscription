@@ -90,7 +90,7 @@ export function validatePageOperation(command) {
     if (Object.hasOwn(data, field)) requireValue(identifier(data[field]));
   }
   if (Object.hasOwn(data, 'name')) requireValue(typeof data.name === 'string' &&
-    data.name.trim().length > 0 && data.name.length <= 120);
+    (data.name === '' && action.startsWith('source.') || data.name.trim().length > 0) && data.name.length <= 120);
   if (Object.hasOwn(data, 'url')) requireValue(typeof data.url === 'string' && data.url.length <= 8192);
   if (Object.hasOwn(data, 'confirm')) requireValue(data.confirm === true);
   if (Object.hasOwn(data, 'port')) requireValue(Number.isInteger(data.port) &&

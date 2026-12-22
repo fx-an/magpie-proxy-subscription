@@ -232,14 +232,14 @@ test('v3 migration defaults plans off and rolls back every new column on DDL fai
   const before=f.store.view();f.store.close();
   f.raw.exec(`DROP INDEX sources_refresh_due; ALTER TABLE sources DROP COLUMN refresh_interval_ms;
     ALTER TABLE sources DROP COLUMN next_refresh_at; ALTER TABLE sources DROP COLUMN scheduled_attempt;
-    PRAGMA user_version=3; CREATE INDEX sources_refresh_due ON sources(attempt);`);
+    ALTER TABLE sources DROP COLUMN auto_name; PRAGMA user_version=3; CREATE INDEX sources_refresh_due ON sources(attempt);`);
   await assert.rejects(f.open(),/already exists/);
   assert.equal(f.raw.query('PRAGMA user_version').get().user_version,3);
   assert.ok(!f.raw.query('PRAGMA table_info(sources)').all().some(c=>c.name==='refresh_interval_ms'));
   f.raw.exec('DROP INDEX sources_refresh_due');
   const next=await f.open();
   assert.deepEqual(next.view(),before);
-  assert.equal(f.raw.query('PRAGMA user_version').get().user_version,7);
+  assert.equal(f.raw.query('PRAGMA user_version').get().user_version,8);
 });
 
 test('scheduler storage failures surface a fixed status without starting network work',async t=>{

@@ -32,7 +32,7 @@ async function fixture(t, { allowOpaquePage = false, store, runtime } = {}) {
   const localStore = store ?? { view() {
     viewCalls++;
     return {
-      sources: [{ id: 'source-id', name: 'Synthetic', generation: 2, revision: 1, status: 'ready',
+      sources: [{ id: 'source-id', name: 'Synthetic', autoName: false, generation: 2, revision: 1, status: 'ready',
         last_error: null, attempted: 1, succeeded: 2, refresh_interval_ms: 0, next_refresh_at: null,
         url: 'https://secret.invalid/?token=source-secret' }],
       nodes: [{ source: 'source-id', revision: 1, id: 'node-id', name: 'Node', protocol: 'socks5',
@@ -83,7 +83,7 @@ test('read-only state requires bearer authorization and returns only safe DTO fi
   const response = await f.call('/v1/state', { origin: 'null' });
   assert.equal(response.status, 200);
   const data = JSON.parse(response.body);
-  assert.deepEqual(data.sources, [{ id: 'source-id', name: 'Synthetic', generation: 2, revision: 1,
+  assert.deepEqual(data.sources, [{ id: 'source-id', name: 'Synthetic', autoName: false, generation: 2, revision: 1,
     status: 'ready', last_error: null, attempted: 1, succeeded: 2,
     refresh_interval_ms: 0, next_refresh_at: null }]);
   assert.deepEqual(data.nodes, [{ source: 'source-id', revision: 1, id: 'node-id', name: 'Node', protocol: 'socks5' }]);

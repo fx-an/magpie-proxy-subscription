@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
+import { subscriptionTitle } from './subscription-title.mjs';
 
 const limit = 4 * 1024 * 1024;
 const redirects = new Set([301, 302, 303, 307, 308]);
@@ -90,7 +91,7 @@ function download(send, url, address, signal) {
         });
         response.on('end', () => {
           if (!response.complete) finish(new FetchFailure('FETCH_FAILED'));
-          else finish(null, { bytes: Buffer.concat(chunks, bytes) });
+          else finish(null, { bytes: Buffer.concat(chunks, bytes), title: subscriptionTitle(response.headers) });
         });
         response.on('aborted', () => finish(new FetchFailure('FETCH_FAILED')));
       });
@@ -106,7 +107,7 @@ function download(send, url, address, signal) {
 // Every hop resolves afresh, rejects mixed answers, and connects to one checked
 // address while retaining the original Host and TLS certificate identity.
 export function subscriptionFetcher({ resolve = host => lookup(host, { all: true, verbatim: true }), send = request } = {}) {
-  return async function fetchSubscription(value, { timeoutMs = 15000, signal: caller } = {}) {
+  return async function fetchSubscription(value, { timeoutMs = 15000, signal: caller, metadata = false } = {}) {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000 ||
       (caller !== undefined && !(caller instanceof AbortSignal))) throw new Error('INVALID_FETCH_OPTIONS');
     const controller = new AbortController();
@@ -126,7 +127,7 @@ export function subscriptionFetcher({ resolve = host => lookup(host, { all: true
           !addresses.every(a => a && a.family === isIP(a.address) && publicAddress(a.address))) fail('DESTINATION_BLOCKED');
         const result = await download(send, url, addresses[0], signal);
         stopped(signal);
-        if (result.bytes) return result.bytes;
+        if (result.bytes) return metadata ? result : result.bytes;
         if (hop === 3) fail('REDIRECT_LIMIT');
         let next;
         try { next = destination(new URL(result.location, url).href); } catch { fail('REDIRECT_BLOCKED'); }

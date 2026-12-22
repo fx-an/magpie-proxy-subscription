@@ -47,7 +47,7 @@ export function openDatabase(root, secrets, existing = false) {
         db.exec(schema);
         db.query('INSERT INTO meta VALUES (?)').run(secrets.seal('profile', 'v1'));
       } else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 &&
-          version !== 5 && version !== 6 && version !== 7) throw new Error('UNSUPPORTED_SCHEMA');
+          version !== 5 && version !== 6 && version !== 7 && version !== 8) throw new Error('UNSUPPORTED_SCHEMA');
       const check = db.query('SELECT check_value FROM meta').get();
       if (secrets.open('profile', check?.check_value) !== 'v1') throw new Error('PROFILE_MISMATCH');
       // Verify the old key before any migration. Upgrade with v1 hosts stopped.
@@ -93,6 +93,10 @@ export function openDatabase(root, secrets, existing = false) {
         );
         CREATE INDEX IF NOT EXISTS account_bindings_exit ON account_bindings(exit_id);
         PRAGMA user_version=7;
+      `);
+      if (version < 8) db.exec(`
+        ALTER TABLE sources ADD COLUMN auto_name INTEGER NOT NULL DEFAULT 0 CHECK(auto_name IN (0,1));
+        PRAGMA user_version=8;
       `);
     }).immediate();
     return db;

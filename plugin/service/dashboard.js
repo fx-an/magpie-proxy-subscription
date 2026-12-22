@@ -380,7 +380,7 @@
     get('source-dialog-title').textContent=source?'编辑订阅':'添加订阅';
     get('source-url-label').textContent=source?'替换订阅地址，可留空保留原地址':'订阅地址';
     get('new-source-url').value='';get('new-source-url').required=!source;
-    get('new-source-name').value=source?.name??'';
+    get('new-source-name').value=source?.autoName?'':source?.name??'';
     get('save-source').textContent=source?'保存修改':'添加并更新';
     globalThis.mpsDialogs.open('source-dialog');get(source?'new-source-name':'new-source-url').focus();
   }
@@ -397,11 +397,11 @@
       get('new-source-url').value='';
       if(editing){
         get('source-form-status').textContent='正在保存…';
-        await page.run(raw?'source.update':'source.rename',{source:editing.id,generation:editing.generation,name:name||editing.name,...(raw?{url:raw}:{})});
+        await page.run(raw?'source.update':'source.rename',{source:editing.id,generation:editing.generation,name,...(raw?{url:raw}:{})});
         get('source-dialog').close();notice(raw?'订阅已保存，点击“更新”读取新地址的节点。':'订阅已保存。');return;
       }
       get('source-form-status').textContent='正在添加并更新…';
-      const created=await page.run('source.add',{name:name||url.hostname,url:raw});
+      const created=await page.run('source.add',{name,url:raw});
       selectedSource=created.id;
       try {await page.run('source.refresh',{source:created.id,generation:view.sources.find(row=>row.id===created.id).generation});}
       catch(error) {get('source-dialog').close();notice(`订阅已添加，${errorText(error)}`);return;}

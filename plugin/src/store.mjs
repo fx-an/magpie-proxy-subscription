@@ -74,7 +74,7 @@ export function openStore(directory, key, existing = false) {
         WHERE id=?`, code, Date.now(), ticket.source);
     });
   }
-  function publish(ticket, prepare) {
+  function publish(ticket, prepare, title) {
     const { source, attempt: revision } = ticket;
     pending(ticket);
     let catalog;
@@ -98,6 +98,7 @@ export function openStore(directory, key, existing = false) {
         run(`UPDATE sources SET revision=?,status='ready',owner=NULL,scheduled_attempt=NULL,succeeded=?,last_error=NULL,
           next_refresh_at=CASE WHEN refresh_interval_ms>0 THEN ?+refresh_interval_ms ELSE NULL END
           WHERE id=?`, revision, finished, finished, source);
+        if (title) run('UPDATE sources SET name=? WHERE id=? AND auto_name=1', label(title), source);
         return revision;
       });
     } catch (error) {
@@ -141,7 +142,7 @@ export function openStore(directory, key, existing = false) {
     const signal = options.signal ? AbortSignal.any([job.signal, options.signal]) : job.signal;
     let bytes;
     try {
-      bytes = await fetcher(url, { timeoutMs: options.timeoutMs, signal });
+      bytes = await fetcher(url, { timeoutMs: options.timeoutMs, signal, metadata: true });
     } catch (error) {
       if (!db) throw new Error('PROFILE_CLOSED');
       const known = ['FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED', 'REDIRECT_BLOCKED',
@@ -153,7 +154,9 @@ export function openStore(directory, key, existing = false) {
       if (downloads.get(source) === job) downloads.delete(source);
     }
     if (!db) throw new Error('PROFILE_CLOSED');
-    return publish(ticket, () => parseSubscription(bytes, { compatible: true }));
+    const response = Buffer.isBuffer(bytes) || bytes instanceof Uint8Array || typeof bytes === 'string'
+      ? { bytes } : bytes;
+    return publish(ticket, () => parseSubscription(response?.bytes, { compatible: true }), response?.title);
   }
   function selection({ source, revision, node }) {
     const current = one('SELECT revision FROM sources WHERE id=?', source);
@@ -629,22 +632,25 @@ export function openStore(directory, key, existing = false) {
     },
     addSource(name, url) {
       const id = randomUUID();
-      run('INSERT INTO sources(id,name,url) VALUES (?,?,?)', id, label(name), secrets.seal(`url/${id}`, sourceURL(url)));
+      const normalized = sourceURL(url), automatic = name === '';
+      run('INSERT INTO sources(id,name,url,auto_name) VALUES (?,?,?,?)', id,
+        automatic ? new URL(normalized).hostname : label(name), secrets.seal(`url/${id}`, normalized), Number(automatic));
       return id;
     },
     updateSource(id, generation, name, url) {
       const next = sourceURL(url);
       const changed = write(() => {
-        const row = one('SELECT url, generation FROM sources WHERE id=?', id);
+        const row = one('SELECT url, generation, name FROM sources WHERE id=?', id);
         requireState(row && row.generation === generation, 'STALE_SOURCE');
         const changed = secrets.open(`url/${id}`, row.url) !== next;
+        const automatic = name === '', nextName = automatic ? changed ? new URL(next).hostname : row.name : label(name);
         // A changed URL invalidates outstanding tickets but never replaces a frozen snapshot.
         if (changed) {
-          run(`UPDATE sources SET name=?,url=?,generation=generation+1,attempt=attempt+1,revision=0,status='idle',owner=NULL,
+          run(`UPDATE sources SET name=?,auto_name=?,url=?,generation=generation+1,attempt=attempt+1,revision=0,status='idle',owner=NULL,
             attempted=NULL,succeeded=NULL,last_error=NULL,scheduled_attempt=NULL,
             next_refresh_at=CASE WHEN refresh_interval_ms>0 THEN ?+refresh_interval_ms ELSE NULL END
-            WHERE id=?`, label(name), secrets.seal(`url/${id}`, next), Date.now(), id);
-        } else run('UPDATE sources SET name=?,generation=generation+1 WHERE id=?', label(name), id);
+            WHERE id=?`, nextName, Number(automatic), secrets.seal(`url/${id}`, next), Date.now(), id);
+        } else run('UPDATE sources SET name=?,auto_name=?,generation=generation+1 WHERE id=?', nextName, Number(automatic), id);
         return changed;
       });
       if (changed) downloads.get(id)?.abort();
@@ -871,7 +877,7 @@ export function openStore(directory, key, existing = false) {
             return catalog.groups;
           });
         return {
-          sources: db.query('SELECT id,name,status,generation,attempt,revision,last_error,attempted,succeeded,refresh_interval_ms,next_refresh_at FROM sources ORDER BY rowid').all()
+          sources: db.query('SELECT id,name,auto_name,status,generation,attempt,revision,last_error,attempted,succeeded,refresh_interval_ms,next_refresh_at FROM sources ORDER BY rowid').all()
             .map(row => reports.has(row.id) ? { ...row, importReport: reports.get(row.id) } : row),
           nodes, groups,
           exits: db.query(`SELECT e.id,e.name,e.source,e.revision,e.node,e.generation,e.port,e.enabled,n.name AS nodeName,

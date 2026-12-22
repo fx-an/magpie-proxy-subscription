@@ -4,6 +4,7 @@ export function publicState(store, runtime) {
   const sources = data.sources.map(row => ({
     id: row.id,
     name: row.name,
+    autoName: Boolean(row.auto_name),
     generation: row.generation,
     revision: row.revision,
     status: row.status,

@@ -37,7 +37,7 @@
     <header class="dialog-header"><h2 id="source-dialog-title">添加订阅</h2><button type="button" data-close-dialog aria-label="关闭添加订阅">×</button></header>
     <form id="source-form" class="form-stack">
       <label for="new-source-url" id="source-url-label">订阅地址</label><input id="new-source-url" type="password" autocomplete="off" placeholder="https://" maxlength="8192" required>
-      <label for="new-source-name">名称 <span class="muted">可选</span></label><input id="new-source-name" maxlength="120" autocomplete="off" placeholder="例如 我的订阅">
+      <label for="new-source-name">名称 <span class="muted">可选，留空自动获取</span></label><input id="new-source-name" maxlength="120" autocomplete="off" placeholder="自动读取订阅名称">
       <p id="source-form-status" role="status" class="muted"></p><div class="dialog-actions"><button type="button" data-close-dialog>取消</button><button class="primary" id="save-source" type="submit">添加并更新</button></div>
     </form>
   </dialog>

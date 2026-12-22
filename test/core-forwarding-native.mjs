@@ -80,7 +80,7 @@ async function connect(port) {
   await once(socket, 'connect');
   return socket;
 }
-let registry, store, runtime, delivered = 0;
+let registry, store, runtime, delivered = 0, headRequests = 0;
 const hits = { http: 0, socks5: 0 };
 const username = 'synthetic-node-user';
 const password = 'synthetic-node-password';
@@ -164,7 +164,9 @@ try {
   store = await openProfile(join(root, 'profile'), new Uint8Array(32).fill(67));
   originPort = await listen(createHTTPServer((request, response) => {
     assert.equal(request.headers['proxy-authorization'], undefined);
+    assert.equal(request.headers.authorization, undefined);
     delivered++;
+    if (request.method === 'HEAD') headRequests++;
     const body = `origin:${request.url}`;
     response.writeHead(200, { 'Content-Length': Buffer.byteLength(body) });
     response.end(body);
@@ -208,9 +210,24 @@ try {
     assert.deepEqual(store.view(),before);assert.deepEqual(runtime.status(),statuses);
   }
   console.log('PASS isolated node tests transfer through real official cores and preserve both active exits and saved configuration');
+  const delaySource=store.addSource('Synthetic latency','https://example.invalid/latency');
+  store.publishSubscription(store.beginRefresh(delaySource),JSON.stringify({
+    proxies:['http','socks5'].map(type=>({name:type,type,server:'127.0.0.1',port:nodePorts[type],username,password})),
+    'proxy-groups':[{name:'Latency',type:'select',proxies:['http','socks5'],url:`http://127.0.0.1:${originPort}/delay`}],
+  }));
+  const latencyBefore=store.view(),testLatency=nodeTester();
+  for(const node of store.view().nodes.filter(node=>node.source===delaySource)){
+    const count=headRequests;
+    const delay=await testLatency({directory,store,registry,selected:{source:delaySource,revision:node.revision,node:node.id},group:0});
+    assert(Number.isInteger(delay)&&delay>0&&delay<=65535);
+    assert.equal(headRequests-count,2,'unified delay must send two real HEAD requests through the selected proxy');
+    assert.deepEqual(store.view(),latencyBefore);assert.deepEqual(runtime.status(),statuses);
+  }
+  assert.equal(headRequests,4);
+  console.log('PASS real Mihomo unified delay uses private authenticated controllers and two HEAD requests per node without changing active exits');
   await close(httpProxy);
   assert.equal((await transfer(exits.http, 'http', 'must-not-bypass')).failed, true);
-  assert.equal(delivered, 8, 'unavailable node must never become a direct origin request');
+  assert.equal(delivered, 12, 'unavailable node must never become a direct origin request');
   assert.equal((await transfer(exits.socks5, 'http', 'independent-exit')).failed, false);
   console.log('PASS unavailable HTTP node fails closed while the separate SOCKS5 exit keeps transferring');
   const next = store.view().nodes.find(row => row.name === 'socks5');
@@ -230,8 +247,8 @@ try {
     await close(reservation);
   }
   console.log('PASS real-core live snapshot switch retains the public port and credentials, then owned ports release');
-  assert.equal(delivered, 10);
-  assert.deepEqual(hits, { http: 4, socks5: 6 });
+  assert.equal(delivered, 14);
+  assert.deepEqual(hits, { http: 5, socks5: 7 });
 } catch (error) {
   console.error(JSON.stringify({ hits, delivered, fixtureErrors: errors, runtime: runtime?.status() }));
   throw error;

@@ -1,4 +1,5 @@
-import { buildCoreConfig } from './core-config.mjs';
+import { buildCoreConfig, buildNodeTestConfig } from './core-config.mjs';
+import { defaultLatencyURL, latencyURL } from './latency-policy.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { evaluateBindingChange, evaluateBindingRestore } from './binding-policy.mjs';
 import {
@@ -800,12 +801,34 @@ export function openStore(directory, key, existing = false) {
       });
     },
     // A read-only test never creates an exit or changes account configuration.
-    prepareNodeTestConfig(selected, { port, auth } = {}) {
+    nodeTestURL(selected, group) {
+      return db.transaction(() => {
+        selection(selected);
+        if (group === undefined) return defaultLatencyURL;
+        requireState(Number.isInteger(group) && group >= 0 && group < 256, 'INVALID_OPERATION');
+        const row = one('SELECT * FROM revisions WHERE source=? AND revision=?', selected.source, selected.revision);
+        const rows = db.query('SELECT * FROM nodes WHERE source=? AND revision=? ORDER BY rowid').all(selected.source, selected.revision);
+        const { groups } = readCatalogDetails(secrets, row, rows);
+        const target = groups[group];
+        requireState(target, 'UNKNOWN_GROUP');
+        const visited = new Set();
+        const contains = index => {
+          if (visited.has(index)) return false;
+          visited.add(index);
+          return groups[index]?.members.some(ref => ref.node === selected.node ||
+            ref.group !== undefined && contains(ref.group));
+        };
+        requireState(contains(group), 'UNKNOWN_NODE');
+        return latencyURL(target.testURL);
+      })();
+    },
+    prepareNodeTestConfig(selected, { port, auth, controllerPort, controllerSecret } = {}) {
       return db.transaction(() => {
         selection(selected);
         requireState(!one('SELECT 1 FROM exits WHERE port=? UNION ALL SELECT 1 FROM retired_ports WHERE port=?', port, port), 'PORT_RESERVED');
         const { protocol, connection } = nodeMaterial(selected);
-        return buildCoreConfig(protocol, connection, { port, auth });
+        return controllerPort === undefined ? buildCoreConfig(protocol, connection, { port, auth }) :
+          buildNodeTestConfig(protocol, connection, { port, auth, controllerPort, controllerSecret });
       })();
     },
     prepareCoreConfig(id, generation, { port, auth } = {}) {

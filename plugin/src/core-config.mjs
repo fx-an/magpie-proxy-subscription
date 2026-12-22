@@ -5,6 +5,21 @@ const generated = new WeakSet();
 // Returns backend-only secret material. No labels, subscription options, group
 // graphs or raw profile fragments are copied into the generated configuration.
 export function buildCoreConfig(protocol, connection, { port, auth } = {}) {
+  return buildConfig(protocol, connection, { port, auth });
+}
+
+// A controller exists only in an isolated latency process. Normal account
+// runtimes retain disabled controllers and their existing configuration bytes.
+export function buildNodeTestConfig(protocol, connection, { port, auth, controllerPort, controllerSecret } = {}) {
+  if (!Number.isInteger(controllerPort) || controllerPort < 1024 || controllerPort > 65535 ||
+    controllerPort === port || typeof controllerSecret !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(controllerSecret) ||
+    Buffer.from(controllerSecret, 'base64url').toString('base64url') !== controllerSecret ||
+    controllerSecret === auth) throw new Error('INVALID_TEST_CONTROLLER');
+  return buildConfig(protocol, connection, { port, auth }, { controllerPort, controllerSecret });
+}
+
+function buildConfig(protocol, connection, { port, auth }, latency) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('INVALID_INTERNAL_PORT');
   if (typeof auth !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(auth) ||
     Buffer.from(auth, 'base64url').toString('base64url') !== auth) throw new Error('INVALID_INTERNAL_AUTH');
@@ -39,6 +54,11 @@ export function buildCoreConfig(protocol, connection, { port, auth } = {}) {
     proxies: [node], 'proxy-groups': [], 'proxy-providers': {}, 'rule-providers': {},
     listeners: [], tunnels: [], 'sub-rules': {}, rules: ['MATCH,selected'],
   };
+  if (latency) {
+    config['unified-delay'] = true;
+    config['external-controller'] = `127.0.0.1:${latency.controllerPort}`;
+    config.secret = latency.controllerSecret;
+  }
   const text = JSON.stringify(config);
   const plan = Object.freeze({ text, digest: createHash('sha256').update(text).digest('hex') });
   generated.add(plan);

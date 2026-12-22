@@ -11,6 +11,7 @@ import { openStore } from '../plugin/src/store.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 import { pageOperationError } from '../plugin/src/page-operations.mjs';
 import { publicState } from '../plugin/src/public-state.mjs';
+import { defaultLatencyURL } from '../plugin/src/latency-policy.mjs';
 import { createManagedProfile, openManagedProfile, backupProfile, restoreProfile } from '../plugin/src/managed.mjs';
 import { vlessNode, hysteria2Node, anytlsNode, modernSubscription } from './fixtures/modern-subscription.mjs';
 
@@ -217,6 +218,58 @@ test('AnyTLS storage and read-only test preparation retain credentials only in p
 });
 
 const compatible = input => parseSubscription(input, { compatible: true });
+test('select group test URLs validate independently of node material and never introduce automatic routing', () => {
+  const doc={proxies:[anytlsNode],'proxy-groups':[
+    {name:'Pick',type:'select',proxies:[anytlsNode.name],url:'https://example.invalid/204?key=target-canary'}]};
+  for(const parse of [parseSubscription,compatible]) {
+    const result=parse(JSON.stringify(doc));
+    assert.equal(result.groups[0].testURL,doc['proxy-groups'][0].url);
+    const plan=buildCoreConfig(result.nodes[0].protocol,result.nodes[0].connection,options);
+    assert.equal(plan.text.includes('target-canary'),false);
+    assert.deepEqual(JSON.parse(plan.text).rules,['MATCH,selected']);
+  }
+  doc['proxy-groups'][0].url='file:///tmp/private-canary';
+  assert.throws(()=>parseSubscription(JSON.stringify(doc)),/INVALID_TEST_URL/);
+  const partial=compatible(JSON.stringify(doc));
+  assert.equal(partial.nodes.length,1);assert.deepEqual(partial.groups,[]);
+  assert.equal(partial.report.issues[0].code,'INVALID_TEST_URL');
+  assert.equal(JSON.stringify(partial.report).includes('private-canary'),false);
+});
+test('group test targets survive encrypted reopen and backup without appearing in public views or old exit snapshots', async () => {
+  const root=temporaryPrivateDirectory(tmpdir(),'group-latency-'),keys=new Map(),stores=[];
+  const provider={async read(id){return Buffer.from(keys.get(id));},async create(id,key){keys.set(id,Buffer.from(key));}};
+  try {
+    const store=await createManagedProfile(root,'main',provider);stores.push(store);
+    const source=store.addSource('Group tests','https://source.invalid/');
+    const doc={proxies:[anytlsNode,hysteria2Node],'proxy-groups':[
+      {name:'Child',type:'select',proxies:[anytlsNode.name],url:'https://example.invalid/204?key=target-canary'},
+      {name:'Parent',type:'select',proxies:['Child'],url:'http://example.invalid/204'},
+      {name:'Other',type:'select',proxies:[hysteria2Node.name]},
+    ]};
+    store.publishSubscription(store.beginRefresh(source),JSON.stringify(doc));
+    const node=store.view().nodes[0],selected={source,revision:node.revision,node:node.id};
+    const exit=store.createExit('Keep',selected,21119),material=store.material(exit,1);
+    assert.equal(store.nodeTestURL(selected),defaultLatencyURL);
+    assert.equal(store.nodeTestURL(selected,0),doc['proxy-groups'][0].url);
+    assert.equal(store.nodeTestURL(selected,1),doc['proxy-groups'][1].url);
+    assert.throws(()=>store.nodeTestURL(selected,2),/UNKNOWN_NODE/);
+    assert.throws(()=>store.nodeTestURL(selected,3),/UNKNOWN_GROUP/);
+    const opened=await openManagedProfile(root,'main',provider);stores.push(opened);
+    const backup=await backupProfile(root,'main',provider,root);
+    await restoreProfile(root,'restored',provider,backup);
+    const copy=await openManagedProfile(root,'restored',provider);stores.push(copy);
+    for(const candidate of [opened,copy]) {
+      assert.equal(candidate.nodeTestURL(selected,0),doc['proxy-groups'][0].url);
+      assert.deepEqual(candidate.material(exit,1),material);
+      assert.equal(JSON.stringify(publicState(candidate,{status:()=>[]})).includes('target-canary'),false);
+    }
+    assert.equal(readFileSync(backup).includes(Buffer.from('target-canary')),false);
+    store.publishSubscription(store.beginRefresh(source),JSON.stringify({...doc,
+      'proxy-groups':[{...doc['proxy-groups'][0],url:'https://other.invalid/204'}]}));
+    assert.throws(()=>store.nodeTestURL(selected,0),/STALE_CATALOG/);
+    assert.deepEqual(store.material(exit,1),material);
+  }finally{for(const store of stores)store.close();for(const key of keys.values())key.fill(0);rmSync(root,{recursive:true,force:true});}
+});
 test('compatible import keeps validated nodes and reports unsupported protocols, options and malformed links', () => {
   const input = JSON.stringify({proxies:[vlessNode,
     {...anytlsNode,type:'trojan'}, {...anytlsNode,name:'Bad port',port:0},

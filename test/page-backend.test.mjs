@@ -215,3 +215,33 @@ test('backend shutdown cancels node tests and waits for their cleanup before clo
   assert.equal(result.error,'TEST_CANCELLED');assert.equal(cleaned,true);
   assert.deepEqual(f.calls,['close-runtime','close-registry']);
 });
+
+test('node batches and simultaneous callers share at most three running tests and retain group result identities', async t => {
+  let active=0,maximum=0;
+  const calls=[];
+  const f=await fixture(t,{nodeTest:async({selected,group})=>{
+    active++;maximum=Math.max(maximum,active);calls.push({selected,group});
+    await new Promise(resolve=>setTimeout(resolve,20));active--;return 77;
+  }});
+  const selected={source:f.source,revision:f.node.revision,node:f.node.id};
+  const jobs=Array.from({length:8},(_,group)=>f.backend.execute('node.test',{selected,group}));
+  await Promise.all(jobs);
+  assert.equal(maximum,3);assert.equal(active,0);assert.equal(calls.length,8);
+  assert.equal(f.backend.view().tests.length,8);
+  assert(f.backend.view().tests.every(row=>row.id.includes('/group/')));
+  const batch=await f.backend.execute('node.batch',{selected:[selected]});
+  assert.equal(batch.results[0].latencyMs,77);assert.equal(calls.length,9);
+  assert.equal(f.backend.view().tests.length,9);
+  await assert.rejects(f.backend.execute('node.batch',{selected:Array(4).fill(selected)}),/INVALID_OPERATION/);
+  assert.deepEqual(f.calls,[]);
+});
+test('a rejected batch waits for its other running tests to finish cleanup before returning', async t => {
+  let completed=0;
+  const f=await fixture(t,{nodeTest:async({selected})=>{
+    if(selected.node==='stale')throw Error('STALE_CATALOG');
+    await new Promise(resolve=>setTimeout(resolve,25));completed++;return 80;
+  }});
+  const selected={source:f.source,revision:f.node.revision,node:f.node.id};
+  await assert.rejects(f.backend.execute('node.batch',{selected:[{...selected,node:'stale'},selected]}),/STALE_CATALOG/);
+  assert.equal(completed,1);
+});

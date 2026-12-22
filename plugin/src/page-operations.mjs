@@ -25,6 +25,7 @@ const shapes = {
   'schedule.stop': ['confirm'],
   'runtime.reset': ['confirm'],
   'node.test': ['selected'],
+  'node.batch': ['selected'],
   'exit.test': ['exit', 'generation'],
   'account.observe': ['target'],
   'account.list': [],
@@ -35,14 +36,14 @@ const shapes = {
   'binding.reconcile': ['binding', 'generation'],
   'binding.release': ['binding', 'confirm', 'generation'],
 };
-const operating = new Set(['node.test', 'exit.test', 'core.import', 'core.download', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
+const operating = new Set(['node.test', 'node.batch', 'exit.test', 'core.import', 'core.download', 'core.activate', 'exit.enable', 'exit.disable', 'exit.switch',
   'source.schedule', 'schedule.start', 'schedule.stop', 'runtime.reset']);
 export const requiresOperatingScope = action => operating.has(action);
 export const requiresAccountScope = action => action.startsWith('account.') || action.startsWith('binding.');
 const knownErrors = new Set([
   ...subscriptionErrorCodes,
   'INVALID_NAME', 'INVALID_SOURCE', 'UNKNOWN_SOURCE', 'STALE_SOURCE', 'SOURCE_IN_USE',
-  'INVALID_CATALOG', 'DUPLICATE_NODE', 'INVALID_NODE', 'STALE_REFRESH', 'STORAGE_FAILED',
+  'INVALID_CATALOG', 'DUPLICATE_NODE', 'INVALID_NODE', 'STALE_REFRESH', 'STORAGE_FAILED', 'UNKNOWN_GROUP',
   'INVALID_PORT', 'PORT_RESERVED', 'STALE_CATALOG', 'UNKNOWN_NODE', 'STALE_EXIT',
   'STOP_REQUIRED', 'EXIT_LIMIT', 'EXIT_BOUND', 'PROFILE_CLOSED', 'PROTECTED_DATA_UNAVAILABLE',
   'FETCH_FAILED', 'FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED',
@@ -78,7 +79,9 @@ export function validatePageOperation(command) {
   const { action, data } = command;
   const explicitProvider = ['account.observe', 'binding.create'].includes(action) &&
     record(data) && Object.hasOwn(data, 'provider');
-  requireValue(exact(data, [...shapes[action], ...(explicitProvider ? ['provider'] : [])]));
+  const explicitGroup = ['node.test', 'node.batch'].includes(action) && record(data) && Object.hasOwn(data, 'group');
+  requireValue(exact(data, [...shapes[action], ...(explicitProvider ? ['provider'] : []), ...(explicitGroup ? ['group'] : [])]));
+  if (explicitGroup) requireValue(Number.isInteger(data.group) && data.group >= 0 && data.group < 256);
   if (explicitProvider) requireValue(typeof data.provider === 'string' &&
     /^[A-Za-z0-9._-]{1,128}$/.test(data.provider));
   if (Object.hasOwn(data, 'generation')) requireValue(generation(data.generation) ||
@@ -95,9 +98,12 @@ export function validatePageOperation(command) {
   if (Object.hasOwn(data, 'input')) requireValue(typeof data.input === 'string' &&
     Buffer.byteLength(data.input) > 0 && Buffer.byteLength(data.input) <= 4 * 1024 * 1024);
   if (Object.hasOwn(data, 'selected')) {
-    const selected = data.selected;
-    requireValue(exact(selected, ['source', 'revision', 'node']) &&
+    const selections = action === 'node.batch' ? data.selected : [data.selected];
+    requireValue(Array.isArray(selections) && selections.length >= 1 && selections.length <= 3);
+    for (const selected of selections) requireValue(exact(selected, ['source', 'revision', 'node']) &&
       identifier(selected.source) && identifier(selected.node) && generation(selected.revision));
+    if (action === 'node.batch') requireValue(new Set(selections.map(row => row.node)).size === selections.length &&
+      selections.every(row => row.source === selections[0].source && row.revision === selections[0].revision));
   }
   if (Object.hasOwn(data, 'artifact')) requireValue(typeof data.artifact === 'string' &&
     /^[A-Za-z0-9._-]{1,128}$/.test(data.artifact));

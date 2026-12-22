@@ -1,3 +1,4 @@
+import { latencyURL } from './latency-policy.mjs';
 // The ordered node list binds group indices to a specific revision. Legacy
 // catalogs have no metadata and keep their original digest and node IDs.
 function digest(secrets, rows, metadata) {
@@ -6,7 +7,8 @@ function digest(secrets, rows, metadata) {
 }
 
 export function sealCatalog(secrets, source, revision, rows, groups, report) {
-  const parser = report ? 3 : groups?.some(group => group.members.some(member => member.builtin !== undefined)) ? 2 : 1;
+  const parser = groups?.some(group => group.testURL !== undefined) ? 4 : report ? 3 :
+    groups?.some(group => group.members.some(member => member.builtin !== undefined)) ? 2 : 1;
   const metadata = groups === undefined ? null : JSON.stringify({ parser, groups, ...(report ? { report } : {}) });
   return {
     digest: digest(secrets, rows, metadata),
@@ -20,8 +22,8 @@ export function readCatalogDetails(secrets, revisionRow, rows) {
   if (!rows.length || digest(secrets, rows, text) !== revisionRow.digest) throw new Error('INVALID_SNAPSHOT');
   if (text === null) return { groups: [] };
   const { parser, groups, report } = JSON.parse(text);
-  if (![1, 2, 3].includes(parser)) throw new Error('UNSUPPORTED_CATALOG');
-  if (parser === 3 && (!report || !Array.isArray(report.issues) || report.issues.length > 100 ||
+  if (![1, 2, 3, 4].includes(parser)) throw new Error('UNSUPPORTED_CATALOG');
+  if ((parser === 3 || parser === 4 && report) && (!report || !Array.isArray(report.issues) || report.issues.length > 100 ||
     !['total','imported','skipped','duplicates','skippedGroups','skippedMembers','issueCount'].every(
       field => Number.isSafeInteger(report[field]) && report[field] >= 0) ||
     report.total !== report.imported + report.skipped + report.duplicates ||
@@ -31,8 +33,9 @@ export function readCatalogDetails(secrets, revisionRow, rows) {
       !/^[A-Z][A-Z0-9_]{0,63}$/.test(item.code) ||
       item.member !== undefined && (!Number.isSafeInteger(item.member) || item.member < 0))))
     throw new Error('INVALID_SNAPSHOT');
-  return { ...(parser === 3 ? { report } : {}), groups: groups.map(({ name, type, members }, index) => ({
+  return { ...(report && parser >= 3 ? { report } : {}), groups: groups.map(({ name, type, members, testURL }, index) => ({
     source, revision, index, name, type,
+    ...(parser === 4 && testURL !== undefined ? { testURL: latencyURL(testURL) } : {}),
     members: members.map(ref => ref.builtin !== undefined ? { builtin: ref.builtin } :
       ref.group === undefined ? { node: rows[ref.node].id } : { group: ref.group }),
   })) };

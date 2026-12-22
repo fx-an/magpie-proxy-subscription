@@ -236,6 +236,11 @@ try {
   await page.getByRole('button',{name:'停止后续测速',exact:true}).click();
   await page.locator('#dashboard-notice').filter({hasText:'已停止后续测速'}).waitFor();
   assert.equal(await page.locator('.node-row .node-test.passed').count()<10,true);
+  const concurrency=JSON.parse(readFileSync(join(config,'synthetic-test-concurrency.json'),'utf8'));
+  assert.equal(concurrency.max,3);assert.equal(concurrency.active,0);
+  const groupedTrace=JSON.parse(readFileSync(join(config,'synthetic-node-tests.json'),'utf8')).filter(row=>row.group===0);
+  assert.equal(groupedTrace.length,3);
+  record('group-filtered latency uses one three-node batch, observes the global concurrency limit and stops before the next batch');
   await page.locator('#proxy-search').fill('Node 000');
   await page.getByRole('button',{name:'测速当前筛选节点',exact:true}).click();
   await page.locator('#dashboard-notice').filter({hasText:'已测 1 项，通过 1 项'}).waitFor();

@@ -19,6 +19,7 @@
       NO_ACTIVE_CORE: '请先安装代理内核，再测试连接。', RUNTIME_NOT_RUNNING: '代理尚未运行，请先为账号启用代理。',
       TEST_CANCELLED: '测试已停止。', TEST_TIMEOUT: '连接超时', TEST_TLS_FAILED: '安全连接失败',
       TEST_CONNECTION_FAILED: '连接失败', TEST_RESPONSE_INVALID: '测试站点响应异常',
+      INVALID_TEST_URL: '分组测试地址无效，请更新订阅。', UNKNOWN_GROUP: '分组已变化，请重新选择。',
       CORE_DOWNLOAD_FAILED: '内核下载失败，请检查能否访问 GitHub 后重试，也可使用离线导入。',
       CORE_DOWNLOAD_TIMEOUT: '内核下载超时，请稍后重试，或使用离线导入。',
       CORE_DOWNLOAD_CANCELLED: '内核下载已取消，尚未启用代理。',
@@ -128,7 +129,8 @@
   function matchingExit(node) { return view?.exits.find(exit => exit.source === node.source && exit.revision === node.revision && exit.node === node.id && !exit.needsReview); }
   function running(exit) { return exit && view?.runtime.some(item => item.exit === exit.id && item.generation === exit.generation && item.state === 'running' && item.ingress === 'forwarding'); }
   function measurement(node, exit) {
-    const id = exit ? `exit/${exit.id}/${exit.generation}` : `node/${nodeKey(node)}`;
+    const id = exit ? `exit/${exit.id}/${exit.generation}` :
+      `node/${nodeKey(node)}${groupFilter === '' ? '' : `/group/${groupFilter}`}`;
     return view?.backend?.tests?.find(result => result.id === id);
   }
   function testLabel(result) {
@@ -136,27 +138,32 @@
     const expired = Date.now() - result.checkedAt > 10 * 60000;
     return `${expired ? '上次 ' : ''}${result.status === 'passed' ? `${result.latencyMs} ms` : errorText({message:result.error})}`;
   }
-  function testStatus(result) {
+  function testStatus(result, exit = false) {
     const label = el('span', `test-result${result?.status === 'passed' ? ' passed' : result ? ' failed' : ''}`, testLabel(result));
-    label.title = result ? `${result.status === 'passed' ? 'HTTPS 连接测试通过' : '本次连接测试未通过'} · ${new Date(result.checkedAt).toLocaleString()}。目标为 Google 连通性检测站点，结果仅代表测试时的连接情况。` : '尚未验证实际网络连接';
+    label.title = result ? `${result.status === 'passed' ? exit ? '账号代理 HTTPS 连接测试通过' : '节点统一延迟测试通过' : '本次连接测试未通过'} · ${new Date(result.checkedAt).toLocaleString()}。${exit ? '目标为 Google HTTPS 检测站点。' : '使用分组地址或默认 Google HTTP 检测站点。'}结果仅代表测试时的连接情况。` : '尚未验证实际网络连接';
     return label;
   }
-  async function runTests(nodes, exit) {
+  async function runTests(nodes, exit, group = groupFilter) {
     if (!page.operates || !coreReady()) { notice('请先安装代理内核，再测试连接。'); return; }
     const source = exit ? undefined : view.sources.find(row => row.id === nodes[0]?.source);
     const scope = exit ? '账号代理' : `订阅“${source?.name ?? ''}”`;
     await task(async () => {
-      testRun = { cancelled: false, done: 0, total: exit ? 1 : nodes.length, key: '', source: source?.id };
+      const context = group === '' || group === null || exit ? {} : { group: Number(group) };
+      testRun = { cancelled: false, done: 0, total: exit ? 1 : nodes.length, keys: new Set(), source: source?.id };
       let passed = 0;
       try {
-        for (const node of exit ? [null] : nodes) {
+        for (let offset = 0; offset < (exit ? 1 : nodes.length); offset += 3) {
           if (testRun.cancelled || !page.connected) break;
-          testRun.key = exit ? `exit/${exit.id}/${exit.generation}` : `node/${nodeKey(node)}`;
+          const chunk = nodes.slice(offset, offset + 3);
+          testRun.keys = new Set(exit ? [`exit/${exit.id}/${exit.generation}`] : chunk.map(node => `node/${nodeKey(node)}`));
           render();
-          const result = await page.run(exit ? 'exit.test' : 'node.test', exit
+          const selected = chunk.map(node => ({source:node.source,revision:node.revision,node:node.id}));
+          const result = await page.run(exit ? 'exit.test' : chunk.length === 1 ? 'node.test' : 'node.batch', exit
             ? {exit:exit.id,generation:exit.generation}
-            : {selected:{source:node.source,revision:node.revision,node:node.id}});
-          passed += Number(result.status === 'passed'); testRun.done++; render();
+            : {selected:chunk.length === 1 ? selected[0] : selected, ...context});
+          const results = result.results ?? [result];
+          passed += results.filter(row => row.status === 'passed').length;
+          testRun.done += results.length; testRun.keys.clear(); render();
         }
         notice(`${testRun.cancelled ? '已停止后续测速。' : `${scope}连接测试完成。`}已测 ${testRun.done} 项，通过 ${passed} 项${testRun.done > passed ? `，未通过 ${testRun.done - passed} 项` : ''}。`);
       } finally { testRun = undefined; }
@@ -234,7 +241,7 @@
     info.append(el('h3','',current.name),el('p','muted',`${descriptions[current.status]??'等待更新'}${current.succeeded?` · ${new Date(current.succeeded).toLocaleString()}`:''}`));
     const actions=el('div','source-actions');
     const testSubscription = actionButton(testRun?.source === current.id ? '测试中…' : '测试连接',
-      () => runTests(nodes.filter(node => node.source === current.id)), 'quiet');
+      () => runTests(nodes.filter(node => node.source === current.id), undefined, null), 'quiet');
     testSubscription.setAttribute('aria-label', '测试当前订阅连接');
     testSubscription.title = `测试“${current.name}”的全部 ${totalNodes} 个节点，不受列表筛选影响，不使用上方正在运行的代理`;
     testSubscription.disabled ||= !totalNodes || !coreReady() || !page.operates;
@@ -273,9 +280,9 @@
       const name=el('strong','',node.name);name.title=node.name;
       info.append(name);
       if(active||exit?.enabled)info.append(el('small',active?'runtime-ready':'',active?'运行中':'待核对'));
-      const result=measurement(node),testing=testRun?.key===`node/${nodeKey(node)}`;
+      const result=measurement(node),testing=testRun?.keys.has(`node/${nodeKey(node)}`);
       const test=actionButton(testing?'测试中…':testLabel(result),()=>runTests([node]),`node-test${result?.status==='passed'?' passed':result?' failed':''}`);
-      test.setAttribute('aria-label',`测速 ${node.name}`);test.title=testing?'正在验证 HTTPS 连接':`${testStatus(result).title.replace(/。$/,'')}。点击重新测速`;
+      test.setAttribute('aria-label',`测速 ${node.name}`);test.title=testing?'正在测量节点统一延迟':`${testStatus(result).title.replace(/。$/,'')}。点击重新测速`;
       test.disabled ||= !coreReady()||!page.operates;
       row.append(protocol,info,test,actionButton('分配',()=>openAssignment(undefined,node),'assign-button'));list.append(row);
     }
@@ -308,7 +315,7 @@
       if(binding&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview){
         const status=el('div','account-connection');
         status.append(el('small',running(exit)?'runtime-ready':'',running(exit)?'运行中':'代理未运行'));
-        if(running(exit)){status.append(testStatus(measurement(undefined,exit)));const test=actionButton('验证账号代理',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
+        if(running(exit)){status.append(testStatus(measurement(undefined,exit),true));const test=actionButton('验证账号代理',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
         current.append(status);
       }
       identity.append(el('strong','',row.target),el('small','',`${row.providerName}${row.identityKind === 'key-id' ? ' · API Key' : ''}`));

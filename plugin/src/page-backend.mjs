@@ -8,6 +8,7 @@ import { attachHostRuntime } from './host-lifecycle.mjs';
 import { createExitOperations } from './profile-operations.mjs';
 import { downloadCoreArchive } from './core-download.mjs';
 import { testNode, probeProxy } from './node-test.mjs';
+import { nodeTestId } from './latency-policy.mjs';
 
 // Trusted dependencies only. Paths, releases, launchers and environment policy
 // cannot be supplied by a page, plugin options or an operation envelope.
@@ -37,7 +38,7 @@ export function pageBackend({
     catch (error) { registry.close(); throw error; }
     let exits = createExitOperations({ store, runtime });
     const queues = new Map(), jobs = new Set(), shutdown = new AbortController(), tests = new Map();
-    let scheduler, closing, closed = false;
+    let scheduler, closing, closed = false, testLane = 0;
     function serialize(key, signal, work) {
       const previous = queues.get(key) ?? Promise.resolve();
       const job = previous.catch(() => {}).then(() => {
@@ -66,7 +67,7 @@ export function pageBackend({
         return { id: registry.importArchive(path).id };
       } finally { rmSync(stage, { recursive: true, force: true }); }
     }
-    return Object.freeze({
+    const backend = Object.freeze({
       status: () => runtime.status(),
       view() {
         return {
@@ -84,10 +85,22 @@ export function pageBackend({
         };
       },
       execute(action, data, signal) {
-        const key = action.startsWith('exit.') || action.startsWith('runtime.') ? 'execution'
+        const key = action === 'node.test' ? `node/${testLane++ % 3}` :
+          action.startsWith('exit.') || action.startsWith('runtime.') ? 'execution'
           : action.startsWith('source.') ? `source/${data.source}` : action.split('.')[0];
         return serialize(key, signal, async () => {
           switch (action) {
+            case 'node.batch': {
+              if (!Array.isArray(data.selected) || !data.selected.length || data.selected.length > 3)
+                throw new Error('INVALID_OPERATION');
+              const results = await Promise.all(data.selected.map(selected =>
+                backend.execute('node.test', { selected, ...(data.group === undefined ? {} : { group: data.group }) }, signal)
+                  .then(result => ({ result }), error => ({ error }))));
+              // Wait for every owned core to drain before releasing the receipt.
+              const failed = results.find(row => row.error);
+              if (failed) throw failed.error;
+              return { id: 'node-batch', results: results.map(row => row.result) };
+            }
             case 'node.test':
             case 'exit.test': {
               const controller = new AbortController(), abort = () => controller.abort();
@@ -96,15 +109,15 @@ export function pageBackend({
               const timer = setTimeout(abort, 35000);
               if (signal?.aborted || shutdown.signal.aborted) abort();
               const selected = action === 'node.test' ? data.selected : undefined;
-              const id = selected ? `node/${selected.source}/${selected.revision}/${selected.node}` : `exit/${data.exit}/${data.generation}`;
+              const id = selected ? nodeTestId(selected, data.group) : `exit/${data.exit}/${data.generation}`;
               // Bound session-only measurements. Revision/generation keys keep
               // old results separate from a changed subscription or exit.
-              if (tests.size >= 2048 && !tests.has(id)) tests.delete(tests.keys().next().value);
               const result = { id, status: 'failed', latencyMs: null, checkedAt: null, error: null };
               try {
                 if (controller.signal.aborted) throw new Error('TEST_CANCELLED');
                 if (selected) {
-                  result.latencyMs = await nodeTest({ directory: directories.execution, store, registry, selected, signal: controller.signal });
+                  result.latencyMs = await nodeTest({ directory: directories.execution, store, registry, selected,
+                    group: data.group, signal: controller.signal });
                 } else {
                   const row = store.view().exits.find(row => row.id === data.exit && row.generation === data.generation);
                   if (!row) throw new Error('STALE_EXIT');
@@ -119,7 +132,7 @@ export function pageBackend({
                 result.status = 'passed';
               } catch (error) {
                 const code = error?.message;
-                if (['STALE_CATALOG', 'UNKNOWN_NODE', 'STALE_EXIT', 'RUNTIME_NOT_RUNNING', 'NO_ACTIVE_CORE',
+                if (['STALE_CATALOG', 'UNKNOWN_NODE', 'UNKNOWN_GROUP', 'INVALID_TEST_URL', 'STALE_EXIT', 'RUNTIME_NOT_RUNNING', 'NO_ACTIVE_CORE',
                   'RUNTIME_CLEANUP_FAILED'].includes(code)) throw error;
                 result.latencyMs = null;
                 result.error = controller.signal.aborted ? 'TEST_CANCELLED' :
@@ -130,6 +143,7 @@ export function pageBackend({
                 shutdown.signal.removeEventListener('abort', abort);
               }
               result.checkedAt = Date.now();
+              if (tests.size >= 2048 && !tests.has(id)) tests.delete(tests.keys().next().value);
               tests.set(id, Object.freeze(result));
               return result;
             }
@@ -195,6 +209,7 @@ export function pageBackend({
         return closing;
       },
     });
+    return backend;
   };
 }
 

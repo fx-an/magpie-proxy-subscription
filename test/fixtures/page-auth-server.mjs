@@ -36,18 +36,25 @@ if(!existsSync(stateFile))writeFileSync(stateFile,JSON.stringify({providers:[{id
 const coreStateFile=join(root,'synthetic-core.json');
 const coreState=()=>existsSync(coreStateFile)?JSON.parse(readFileSync(coreStateFile,'utf8')):{generation:0,artifact:null,imported:false};
 const downloadFile=join(root,'synthetic-download.json');
+let activeTests=0,maxActiveTests=0;
 const backendFactory=pageBackend({
   attach:value=>value,
-  nodeTest:async({store,selected,signal})=>{
+  nodeTest:async({store,selected,group,signal})=>{
+    store.nodeTestURL(selected,group);
+    activeTests++;maxActiveTests=Math.max(maxActiveTests,activeTests);
+    const saveStats=()=>writeFileSync(join(root,'synthetic-test-concurrency.json'),JSON.stringify({active:activeTests,max:maxActiveTests}),{mode:0o600});
+    saveStats();
+    try {
     const traceFile=join(root,'synthetic-node-tests.json');
     const trace=existsSync(traceFile)?JSON.parse(readFileSync(traceFile,'utf8')):[];
-    trace.push(selected);writeFileSync(traceFile,JSON.stringify(trace),{mode:0o600});
+    trace.push({...selected,...(group===undefined?{}:{group})});writeFileSync(traceFile,JSON.stringify(trace),{mode:0o600});
     const delayFile=join(root,'synthetic-node-delay.json');
     await new Promise(resolve=>setTimeout(resolve,existsSync(delayFile)?JSON.parse(readFileSync(delayFile,'utf8')).delay:180));
     if(signal.aborted)throw Error('TEST_CANCELLED');
     const node=store.view().nodes.find(row=>row.id===selected.node);
     if(node?.name.includes('Tokyo'))throw Error('TEST_TIMEOUT');
     return node?.name.includes('Node 119')?31:127;
+    } finally {activeTests--;saveStats();}
   },
   exitProbe:async()=>82,
   download:async()=>{

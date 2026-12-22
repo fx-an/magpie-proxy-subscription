@@ -1,4 +1,5 @@
 import { canonicalConnection } from './connection.mjs';
+import { latencyURL } from './latency-policy.mjs';
 import { isIP } from 'node:net';
 import { isMap, isScalar, isSeq, Lexer, parseDocument } from 'yaml';
 
@@ -12,7 +13,7 @@ const builtins = new Set(['DIRECT', 'REJECT', 'REJECT-DROP']);
 export const subscriptionErrorCodes = Object.freeze([
   'INVALID_SUBSCRIPTION', 'SUBSCRIPTION_TOO_LARGE', 'INVALID_DOCUMENT', 'DOCUMENT_TOO_COMPLEX',
   'INVALID_SEQUENCE', 'INVALID_NODE_COUNT', 'INVALID_GROUP_COUNT', 'INVALID_MEMBERS',
-  'INVALID_NAME', 'INVALID_URI', 'INVALID_BASE64', 'INVALID_PORT', 'INVALID_SERVER',
+  'INVALID_NAME', 'INVALID_URI', 'INVALID_BASE64', 'INVALID_PORT', 'INVALID_SERVER', 'INVALID_TEST_URL',
   'INVALID_CONNECTION', 'INVALID_CREDENTIALS', 'INVALID_NODE_OPTION', 'UNSUPPORTED_FIELD',
   'UNSUPPORTED_PROTOCOL', 'UNSUPPORTED_URI_PROTOCOL', 'UNSUPPORTED_TRANSPORT', 'UNSUPPORTED_TLS_POLICY', 'UNSUPPORTED_GROUP',
   'RESERVED_MEMBER', 'UNKNOWN_MEMBER', 'AMBIGUOUS_MEMBER', 'DUPLICATE_MEMBER', 'GROUP_CYCLE',
@@ -25,6 +26,11 @@ function check(ok, code = 'INVALID_SUBSCRIPTION') {
 function fields(record, allowed) {
   check(record && typeof record === 'object' && !Array.isArray(record));
   check(Object.keys(record).every(key => allowed.includes(key)), 'UNSUPPORTED_FIELD');
+}
+function groupTestURL(group) {
+  if (!Object.hasOwn(group, 'url')) return {};
+  try { return { testURL: latencyURL(group.url) }; }
+  catch { throw new Invalid('INVALID_TEST_URL'); }
 }
 function name(value, member = false) {
   check(typeof value === 'string' && value.trim() && value.length <= 120 &&
@@ -260,12 +266,13 @@ function compatibleCatalog(input, normalizeNode, rawGroups) {
       check(group && typeof group === 'object', 'INVALID_MEMBERS');
       check(!group.invalid, group.invalid);
       check(group.type === 'select', 'UNSUPPORTED_GROUP');
-      fields(group, ['name', 'type', 'proxies']);
+      fields(group, ['name', 'type', 'proxies', 'url']);
+      const target = groupTestURL(group);
       const label = name(group.name);
       check(Array.isArray(group.proxies) && group.proxies.length, 'INVALID_MEMBERS');
       const ref = { group: candidates.length };
       register(label, ref);
-      candidates.push({ name: label, type: 'select', members: [], original: index, proxies: group.proxies });
+      candidates.push({ name: label, type: 'select', members: [], original: index, proxies: group.proxies, ...target });
     } catch (error) { report.skippedGroups++; issue('group', index, safeCode(error)); }
   }
   const drop = (group, code, member) => {
@@ -310,7 +317,7 @@ function compatibleCatalog(input, normalizeNode, rawGroups) {
     report.skippedGroups++; issue('group', group.original, 'INVALID_MEMBERS'); return false;
   });
   const indices = new Map(kept.map((group, index) => [candidates.indexOf(group), index]));
-  const groups = kept.map(({ name, type, members }) => ({ name, type,
+  const groups = kept.map(({ name, type, members, testURL }) => ({ name, type, ...(testURL ? { testURL } : {}),
     members: members.map(({ original, ...ref }) => ref.group === undefined ? ref : { group: indices.get(ref.group) }) }));
   return { nodes, groups, ...(report.issueCount ? { report } : {}) };
 }
@@ -321,12 +328,12 @@ function resolveGroups(nodes, groups) {
   const names = new Map();
   nodes.forEach(({ name }, index) => names.set(name, names.has(name) ? null : { node: index }));
   const result = groups.map((group, index) => {
-    fields(group, ['name', 'type', 'proxies']);
+    fields(group, ['name', 'type', 'proxies', 'url']);
     const label = name(group.name);
     check(group.type === 'select', 'UNSUPPORTED_GROUP');
     check(!names.has(label), 'AMBIGUOUS_MEMBER');
     names.set(label, { group: index });
-    return { name: label, type: group.type, members: [] };
+    return { name: label, type: group.type, members: [], ...groupTestURL(group) };
   });
   let count = 0;
   for (const [i, { proxies }] of groups.entries()) {

@@ -76,8 +76,29 @@ export function pageBackend({
         return { id: registry.importArchive(path).id };
       } finally { rmSync(stage, { recursive: true, force: true }); }
     }
+    async function recoverConfiguredExits() {
+      if (typeof store.activeBindingExits !== 'function') return;
+      const candidates = store.activeBindingExits();
+      const started = new Set();
+      for (const candidate of candidates) {
+        if (started.has(candidate.id)) continue;
+        const alreadyRunning = runtime.status().some(item => item.exit === candidate.id &&
+          item.generation === candidate.generation && item.state === 'running' && item.ingress === 'forwarding');
+        if (alreadyRunning) { started.add(candidate.id); continue; }
+        try {
+          const result = await exits.enable(candidate.id, candidate.generation);
+          if (result.outcome === 'completed') started.add(candidate.id);
+        } catch {
+          // Keep the persisted enabled intent and let the page show the actual
+          // runtime error. A broken core or node must not block other exits.
+        }
+      }
+    }
     const backend = Object.freeze({
-      initialize: () => defaults.initialize(),
+      async initialize() {
+        await defaults.initialize();
+        await recoverConfiguredExits();
+      },
       status: () => runtime.status(),
       view() {
         return {

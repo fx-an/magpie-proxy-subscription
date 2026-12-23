@@ -415,6 +415,21 @@ export function openStore(directory, key, existing = false) {
   }
   return {
     hasBindings() { return Boolean(one('SELECT 1 FROM account_bindings LIMIT 1')); },
+    // Only confirmed account bindings participate in startup recovery. Draft,
+    // pending and conflict records must never cause a proxy to start by
+    // themselves. The enabled flag remains the durable start intent.
+    activeBindingExits() {
+      const rows = db.query('SELECT id FROM account_bindings ORDER BY rowid').all();
+      const exits = new Map();
+      for (const row of rows) {
+        const record = binding(row.id);
+        if (record.phase !== 'configObserved' || record.needsReview || record.pending) continue;
+        const exitRow = one('SELECT id,generation,enabled,retired FROM exits WHERE id=?', record.exitId);
+        if (exitRow?.enabled && !exitRow.retired)
+          exits.set(exitRow.id, { id: exitRow.id, generation: exitRow.generation });
+      }
+      return [...exits.values()];
+    },
     readDefaultProxy() { return readDefaultProxyRow(secrets, one('SELECT * FROM default_proxy WHERE id=1')); },
     defaultProxyGeneration() { return one('SELECT value FROM default_proxy_epoch WHERE id=1').value; },
     writeDefaultProxy(generation, value) {

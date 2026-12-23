@@ -112,6 +112,25 @@ test('runtime commands preserve partial outcomes and separate desired state from
   assert.deepEqual(f.calls, ['start', 'stop']);
 });
 
+test('backend startup resumes enabled exits referenced by confirmed account bindings', async t => {
+  const f = await fixture(t);
+  f.store.setEnabled(f.exit, 1, true);
+  const identity = { provider: 'synthetic', identityKind: 'account', identityKey: 'account-1' };
+  const created = f.store.createBinding({ ...identity, exitId: f.exit, reviewedScope: 'before',
+    originalValue: { kind: 'inherit' } });
+  const observed = { ...identity, identity: { state: 'unique', selectable: true },
+    currentScope: 'before', currentValue: { kind: 'inherit' } };
+  const staged = f.store.stageBindingChange(created.id, created.generation, observed, f.exit, 'after');
+  const managed = f.store.getBinding(created.id).managedValue;
+  f.store.resolveBindingOperation(created.id, staged.generation, {
+    ...observed, currentScope: 'after', currentValue: managed,
+  });
+  assert.deepEqual(f.runtime.status(), []);
+  await f.backend.initialize();
+  assert.deepEqual(f.runtime.status(), [{ exit: f.exit, generation: 2, state: 'running', ingress: 'forwarding' }]);
+  assert.deepEqual(f.calls, ['start']);
+});
+
 test('queued revoked runtime commands never begin and cleanup waits before closing registry', async t => {
   const f = await fixture(t);
   let release, entered;

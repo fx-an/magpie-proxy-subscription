@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pageBackend, createPageBackend } from '../plugin/src/page-backend.mjs';
 import { openProfile } from '../plugin/index.mjs';
+import { Database } from 'bun:sqlite';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 import { runNodeWorkers } from '../plugin/src/node-test.mjs';
 
@@ -18,8 +19,10 @@ async function fixture(t, overrides = {}) {
   const exit = store.createExit('Exit', { source, revision: node.revision, node: node.id }, 31871);
   const states = [], calls = [];
   const runtime = {
-    async start(id, generation) { calls.push('start'); states.splice(0, states.length,
-      { exit: id, generation, state: 'running', ingress: 'forwarding' }); },
+    async start(id, generation) { calls.push('start');
+      const index = states.findIndex(row => row.exit === id);
+      if (index >= 0) states.splice(index, 1);
+      states.push({ exit: id, generation, state: 'running', ingress: 'forwarding' }); },
     async stop(id, generation) { calls.push('stop'); states.splice(0, states.length,
       { exit: id, generation, state: 'stopped', ingress: 'rejecting' }); },
     async switchSnapshot(id, generation, selected) {
@@ -27,7 +30,7 @@ async function fixture(t, overrides = {}) {
       states[0] = { exit: id, generation: next, state: 'running', ingress: 'forwarding' };
     },
     status: () => states,
-    async close() { calls.push('close-runtime'); },
+    async close() { calls.push('close-runtime'); states.length = 0; },
   };
   const registry = {
     active: () => ({ generation: 0, artifact: null }), list: () => [],
@@ -112,23 +115,110 @@ test('runtime commands preserve partial outcomes and separate desired state from
   assert.deepEqual(f.calls, ['start', 'stop']);
 });
 
-test('backend startup resumes enabled exits referenced by confirmed account bindings', async t => {
-  const f = await fixture(t);
-  f.store.setEnabled(f.exit, 1, true);
-  const identity = { provider: 'synthetic', identityKind: 'account', identityKey: 'account-1' };
-  const created = f.store.createBinding({ ...identity, exitId: f.exit, reviewedScope: 'before',
+function bind(f, exit = f.exit, identityKey = 'account-1', phase = 'configObserved') {
+  const identity = { provider: 'synthetic', identityKind: 'account', identityKey };
+  const created = f.store.createBinding({ ...identity, exitId: exit, reviewedScope: 'before',
     originalValue: { kind: 'inherit' } });
   const observed = { ...identity, identity: { state: 'unique', selectable: true },
     currentScope: 'before', currentValue: { kind: 'inherit' } };
-  const staged = f.store.stageBindingChange(created.id, created.generation, observed, f.exit, 'after');
+  if (phase === 'draft') return created.id;
+  const staged = f.store.stageBindingChange(created.id, created.generation, observed, exit, 'after');
+  if (phase === 'applying') return created.id;
   const managed = f.store.getBinding(created.id).managedValue;
   f.store.resolveBindingOperation(created.id, staged.generation, {
     ...observed, currentScope: 'after', currentValue: managed,
   });
+  return created.id;
+}
+
+function anotherExit(f, port = 31872) {
+  return f.store.createExit('Other exit', { source: f.source, revision: f.node.revision, node: f.node.id }, port);
+}
+
+test('startup and runtime reset resume confirmed bindings without changing account records or exits', async t => {
+  const f = await fixture(t);
+  f.store.setEnabled(f.exit, 1, true);
+  const id = bind(f), before = f.store.getBinding(id), config = f.store.view();
   assert.deepEqual(f.runtime.status(), []);
   await f.backend.initialize();
   assert.deepEqual(f.runtime.status(), [{ exit: f.exit, generation: 2, state: 'running', ingress: 'forwarding' }]);
+  await f.backend.initialize();
   assert.deepEqual(f.calls, ['start']);
+  await f.backend.execute('runtime.reset', { confirm: true });
+  assert.deepEqual(f.calls, ['start', 'close-runtime', 'start']);
+  assert.equal(f.runtime.status()[0].ingress, 'forwarding');
+  assert.deepEqual(f.store.getBinding(id), before);
+  assert.deepEqual(f.store.view(), config);
+});
+
+test('several accounts and the default sharing an exit start it once per recovery', async t => {
+  let native = 'direct';
+  const f = await fixture(t, { defaultConnector: {
+    async readDefaultProxy() { return native; }, async writeDefaultProxy(value) { native = value; },
+  } });
+  await f.backend.execute('default.set', { generation: 0, exit: f.exit, exitGeneration: 1 });
+  bind(f); bind(f, f.exit, 'account-2');
+  f.calls.length = 0;
+  await f.backend.execute('runtime.reset', { confirm: true });
+  assert.deepEqual(f.calls, ['close-runtime', 'start']);
+  assert.equal(f.backend.view().defaultProxy.running, true);
+});
+
+test('unbound enabled exits, disabled bindings and unfinished bindings stay stopped', async t => {
+  for (const phase of ['unbound', 'draft', 'applying', 'disabled', 'restored', 'conflict', 'review']) {
+    const f = await fixture(t);
+    if (phase !== 'disabled') f.store.setEnabled(f.exit, 1, true);
+    if (phase !== 'unbound') {
+      const id = bind(f, f.exit, 'account-1', phase);
+      if (['restored', 'conflict', 'review'].includes(phase)) {
+        const db = new Database(join(f.root, 'profile', 'profile.sqlite'));
+        // Only metadata is changed. Encrypted payload integrity still applies.
+        db.query('UPDATE account_bindings SET phase=?,needs_review=? WHERE id=?').run(
+          phase === 'review' ? 'configObserved' : phase, Number(phase !== 'restored'), id);
+        db.close();
+      }
+    }
+    await f.backend.initialize();
+    assert.deepEqual(f.calls, [], phase);
+  }
+});
+
+test('accepting an external account proxy does not resume the formerly managed exit', async t => {
+  const f = await fixture(t);
+  f.store.setEnabled(f.exit, 1, true);
+  const id = bind(f), row = f.store.getBinding(id);
+  const observed = { provider: row.provider, identityKind: row.identityKind, identityKey: row.identityKey,
+    identity: { state: 'unique', selectable: true }, currentScope: 'external',
+    currentValue: { kind: 'proxy', value: 'http://external.invalid:1080' } };
+  const conflict = f.store.stageBindingChange(id, row.generation, observed, f.exit, 'new');
+  assert.equal(conflict.status, 'conflict');
+  f.store.adoptBindingObservation(id, conflict.generation, observed);
+  await f.backend.initialize();
+  assert.deepEqual(f.calls, []);
+});
+
+test('a failed default shared by accounts is attempted once and other bound exits still recover', async t => {
+  let native = 'direct';
+  const f = await fixture(t, { defaultConnector: {
+    async readDefaultProxy() { return native; }, async writeDefaultProxy(value) { native = value; },
+  } });
+  await f.backend.execute('default.set', { generation: 0, exit: f.exit, exitGeneration: 1 });
+  bind(f);
+  const second = anotherExit(f);
+  f.store.setEnabled(second, 1, true); bind(f, second, 'account-2');
+  await f.runtime.close(); f.calls.length = 0;
+  const start = f.runtime.start, attempted = [];
+  f.runtime.start = async (id, generation) => {
+    attempted.push(id);
+    if (id === f.exit) throw Error('NO_ACTIVE_CORE');
+    return start(id, generation);
+  };
+  await f.backend.initialize();
+  assert.deepEqual(attempted, [f.exit, second]);
+  assert.equal(f.backend.view().defaultProxy.running, false);
+  assert.equal(f.backend.view().defaultProxy.error, 'DEFAULT_PROXY_RUNTIME_FAILED');
+  assert.deepEqual(f.runtime.status().map(row => row.exit), [second]);
+  assert.equal(f.store.view().exits.every(row => row.enabled), true);
 });
 
 test('queued revoked runtime commands never begin and cleanup waits before closing registry', async t => {

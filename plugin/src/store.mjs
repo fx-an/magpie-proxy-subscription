@@ -419,16 +419,18 @@ export function openStore(directory, key, existing = false) {
     // pending and conflict records must never cause a proxy to start by
     // themselves. The enabled flag remains the durable start intent.
     activeBindingExits() {
-      const rows = db.query('SELECT id FROM account_bindings ORDER BY rowid').all();
-      const exits = new Map();
-      for (const row of rows) {
-        const record = binding(row.id);
-        if (record.phase !== 'configObserved' || record.needsReview || record.pending) continue;
-        const exitRow = one('SELECT id,generation,enabled,retired FROM exits WHERE id=?', record.exitId);
-        if (exitRow?.enabled && !exitRow.retired)
-          exits.set(exitRow.id, { id: exitRow.id, generation: exitRow.generation });
-      }
-      return [...exits.values()];
+      return db.transaction(() => {
+        const rows = db.query("SELECT id FROM account_bindings WHERE phase='configObserved' AND needs_review=0").all();
+        const exits = new Map();
+        for (const row of rows) {
+          const record = binding(row.id);
+          if (record.pending || !sameBindingValue(record.acceptedValue, record.managedValue)) continue;
+          const exitRow = one('SELECT id,generation,enabled,retired FROM exits WHERE id=?', record.exitId);
+          if (exitRow?.enabled && !exitRow.retired)
+            exits.set(exitRow.id, { id: exitRow.id, generation: exitRow.generation });
+        }
+        return [...exits.values()];
+      })();
     },
     readDefaultProxy() { return readDefaultProxyRow(secrets, one('SELECT * FROM default_proxy WHERE id=1')); },
     defaultProxyGeneration() { return one('SELECT value FROM default_proxy_epoch WHERE id=1').value; },

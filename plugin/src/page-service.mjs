@@ -421,8 +421,9 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         let data;
         try {
           const store = await openProfile();
-          // Opening the optional backend observes runtime state and the core
-          // registry. It never starts an exit, scheduler or account adapter.
+          // Backend initialization resumes previously enabled, confirmed
+          // bindings. Reading a profile creates no new account configuration
+          // and starts no subscription refresh scheduler.
           const backend = await openBackend(store);
           data = JSON.stringify({
             profile: 'default', runtimeObserved: Boolean(backend),

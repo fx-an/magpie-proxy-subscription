@@ -39,8 +39,15 @@ export function pageBackend({
     try { runtime = attach(runtimeFor({ directory: directories.execution, store, registry })); }
     catch (error) { registry.close(); throw error; }
     let exits = createExitOperations({ store, runtime });
+    let recoveryAttempts;
+    function enableExit(id, generation) {
+      if (!recoveryAttempts) return exits.enable(id, generation);
+      const key = `${id}/${generation}`;
+      if (!recoveryAttempts.has(key)) recoveryAttempts.set(key, exits.enable(id, generation));
+      return recoveryAttempts.get(key);
+    }
     const defaults = createDefaultProxy({ store, connector: defaultConnector,
-      enable: (id, generation) => exits.enable(id, generation), status: () => runtime.status() });
+      enable: enableExit, status: () => runtime.status() });
     const queues = new Map(), jobs = new Set(), shutdown = new AbortController(), tests = new Map();
     let scheduler, closing, closed = false;
     function remember(result) {
@@ -79,26 +86,28 @@ export function pageBackend({
     async function recoverConfiguredExits() {
       if (typeof store.activeBindingExits !== 'function') return;
       const candidates = store.activeBindingExits();
-      const started = new Set();
       for (const candidate of candidates) {
-        if (started.has(candidate.id)) continue;
+        if (closed) break;
         const alreadyRunning = runtime.status().some(item => item.exit === candidate.id &&
           item.generation === candidate.generation && item.state === 'running' && item.ingress === 'forwarding');
-        if (alreadyRunning) { started.add(candidate.id); continue; }
+        if (alreadyRunning) continue;
         try {
-          const result = await exits.enable(candidate.id, candidate.generation);
-          if (result.outcome === 'completed') started.add(candidate.id);
+          await enableExit(candidate.id, candidate.generation);
         } catch {
           // Keep the persisted enabled intent and let the page show the actual
           // runtime error. A broken core or node must not block other exits.
         }
       }
     }
-    const backend = Object.freeze({
-      async initialize() {
+    async function initialize() {
+      recoveryAttempts = new Map();
+      try {
         await defaults.initialize();
-        await recoverConfiguredExits();
-      },
+        if (!closed) await recoverConfiguredExits();
+      } finally { recoveryAttempts = undefined; }
+    }
+    const backend = Object.freeze({
+      initialize: () => serialize('execution', undefined, initialize),
       status: () => runtime.status(),
       view() {
         return {
@@ -224,7 +233,7 @@ export function pageBackend({
               if (closed) throw new Error('RUNTIME_CLOSED');
               runtime = attach(runtimeFor({ directory: directories.execution, store, registry }));
               exits = createExitOperations({ store, runtime });
-              await defaults.initialize();
+              await initialize();
               return { id: 'runtime' };
             case 'core.activate':
               return { id: data.artifact, generation: registry.activate(data.artifact, data.generation) };

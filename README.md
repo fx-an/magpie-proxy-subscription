@@ -4,82 +4,94 @@ A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy
 
 一个面向 Magpie 的第三方插件项目：管理代理订阅、选择节点，并为账号提供可复用的独立代理入口。
 
-## Status / 当前状态
+## Disclaimer / 免责声明
 
-**当前候选版本为 `0.1.0-rc.1`，尚未正式发布。** 在原版 Magpie `0.1.6758` 上，订阅与停用出口管理、固定官方内核导入、运行控制及多类型账号绑定页面均已接通。HTTP、SOCKS5 节点与嵌套手选组可导入，出口固定为所选节点快照。分组出口仍待实现。
+- 本项目由社区独立维护，与 Magpie、Mihomo 及任何订阅或模型服务提供方不存在隶属、合作或背书关系，相关名称和商标归各自权利人所有。
+- 本项目仅提供本地代理配置和订阅管理工具，不提供代理节点、订阅服务、AI 账号或访问授权。请仅使用有权使用的订阅和账号，并遵守适用法律法规、所在网络的使用规则及相关服务条款。
+- 当前仍处于候选版本阶段，软件按 MIT 许可证「按原样」提供。请自行评估使用风险；项目不保证网络连通、出口地区、匿名性、账号安全或第三方服务持续可用，完整担保与责任限制以 [LICENSE](LICENSE) 为准。
+- 订阅和代理由第三方控制，可能发生失效、节点变更或流量记录。选择可信服务方并保留目标站点的 TLS 证书校验；本机管理页应仅在可信电脑上使用。
+- 节点测速成功仅代表当次检测结果，不代表实际带宽、所有站点或模型可用，也不能作为隐私、安全或账号风控的保证。修改账号或默认代理前请阅读权限说明，并保留原配置和恢复材料。
+- 提交问题、日志或截图前，请移除订阅完整地址与令牌、节点服务器与凭据、账号邮箱与标识、管理密钥、带认证的代理地址及个人路径。下方截图仅使用隔离环境中的演示数据。
 
-- 官方 Web 页面已通过合成身份的完整账号绑定、继承恢复、非目标设置保留及丢响应后查询同一回执。
-- 已安装 macOS ARM64 原生应用已通过订阅、运行和[账号页面](docs/native-installed-validation.md)验收。账号实验保留真实系统凭据提供方，临时副本追加 DOM 驱动和独立审计。
-- 用户指定的真实 Codex Team 账号通过后台及已安装原生页面的完整绑定、读回、恢复及引用解除，原值与完整公开范围均已恢复，测试密钥与系统凭据已清理。
-- 明确选择的候选版完整本机回归为 331/331，覆盖 28 个文件，其中产品测试 308 项。候选提交 `71f5bf3` 的六平台 CI 全部通过，包含实际内核传输、真实系统凭据、官方原生账号页面及离线包安装、升级和移除。
+## Screenshots / 运行截图
 
-当前源码使用免密码管理页和账号连接向导，保留「代理」「账号配置」两个 Tab，并支持内置下载固定官方内核、VLESS TCP、Hysteria2 与 AnyTLS 订阅。AnyTLS 另支持原始及单层 Base64 链接列表，并合并重复连接。新增[节点测速与连接测试](docs/node-testing.md)、紧凑滚动列表、分组筛选及延迟排序。这些源码更新尚未写入旧候选归档，各批验证记录见进度文档。
+以下是当前源码在真实浏览器中运行的管理页面，全部使用隔离的演示订阅和虚构账号。账号保存、内核运行及测速由本地测试适配器模拟，图片中的延迟与状态仅用于展示界面，不代表真实网络或已发布版本的验收结果。
 
-订阅现支持[部分导入](docs/partial-import.md)，跳过不支持或无效的节点并展示原因。订阅标题旁的「测试连接」针对当前订阅全部节点，账号代理验证独立保留在账号页。
+**代理与订阅**：查看运行代理、选择订阅并测试节点。
 
-所有能力默认关闭。旧候选归档页面使用独立的只读、管理、运行或账号配对，账号管理另需用户提供原版 `admin local` 专用管理密钥。密钥经本机私有文件交给后台，不进入页面或插件 options，权限范围与限制见[账号页面说明](docs/page-accounts.md)。
+![代理与订阅管理，使用演示节点和模拟测速结果](docs/images/proxies-dark.png)
 
-本地候选归档可复现，不包含 Mihomo 内核。本地路径的安装、同 schema 原路径升级和移除已有官方 CLI 隔离验证，使用方法见[安装与移除](docs/install-upgrade-remove.md)。候选归档标为 `release-candidate`，包内包含独立使用说明。支持范围和限制见[首版候选说明](docs/release-notes-0.1.0.md)。
+**账号配置**：查看账号使用的代理，并进入更改或恢复流程。邮箱为虚构示例。
 
-This project is independently maintained and has no affiliation with or endorsement from Magpie.
+![账号配置，使用 example.invalid 虚构账号](docs/images/accounts-light.png)
 
-需求与已确认决定见[需求文档](docs/requirements.md)，当前证据与剩余缺口见[验收矩阵](docs/acceptance-matrix.md)和[进度](PROGRESS.md)。真实环境操作按用户明确授权执行，正式发布仍待批准。
+**节点分配**：在保存前选择账号和代理。
 
-- [Domain model / 领域模型](docs/domain-model.md)
-- [First-release design proposal / 首版设计提案](docs/design.md)
-- [Upstream findings / 源码核查记录](docs/upstream-findings.md)
-- [P0 verification / 隔离验证记录](docs/p0-verification.md)
-- [P0-B public DTO limitations / 公开模型来源与保存边界](docs/p0-b-findings.md)
-- [P0-C stock-Magpie constraints / 原版受限首版论证与保存语义门禁](docs/p0-c-findings.md)
-- [P0-D first binding and reconnect / 首次绑定、旧代理保留与显式重连](docs/p0-d-findings.md)
-- [P0-E host lifecycle and native chain / 宿主租约、原生桌面通道与隔离模式](docs/p0-e-findings.md)
-- [P0-F fixed real-core lifecycle / 固定官方真实内核的锁、退出与明确重启](docs/p0-f-findings.md)
-- [P0-G account binding and switching / 跨类型账号绑定、切换和原代理恢复矩阵](docs/all-account-types-audit.md)
-- [P0-H write lock and recovery / 跨进程写锁与中断核对](spikes/p0/write-lock/README.md)
-- [Draft acceptance matrix / 实施前验收矩阵](docs/acceptance-matrix.md)
-- [Compatibility evidence / 固定源码与发布兼容性证据的区别](docs/compatibility-evidence.md)
+![节点分配弹窗，使用虚构账号和演示节点](docs/images/assignment-dark.png)
 
-## Motivation / 目标
+截图来源、脱敏范围及重新生成方式见[截图说明](docs/screenshots.md)。
 
-Magpie already supports account-specific proxy addresses. This project explores adding subscription and node management without requiring users to maintain a separate proxy port configuration by hand.
+## 当前版本
 
-Magpie 已支持按账号设置代理地址；本项目计划补齐代理订阅和节点管理，减少手动维护多个本地代理端口的工作。
+正在准备 `0.1.0-rc.2` 候选包，尚未创建公开发行版。当前验证结果及发布条件见[发布检查表](docs/release-checklist.md)。早期 `rc.1` 的归档和验收记录保留为历史证据，不代表新包已通过相同验证。
 
-Background: [Magpie issue #7394](https://github.com/yetone/magpie/issues/7394).
+## 功能
 
-## Release preparation / 发布准备
+- **代理**页管理订阅、节点、运行代理与默认代理。支持自动订阅名称、部分导入、搜索筛选、紧凑滚动列表及节点延迟测试。
+- **账号配置**页选择账号和节点，保存时自动准备代理。支持恢复原代理，保留独立账号和供应商代理的优先级。
+- 内置下载固定官方 Mihomo `v1.19.35`，也支持离线导入，校验归档及可执行文件。插件包不包含内核。
+- 支持 HTTP、SOCKS5、VLESS TCP、Hysteria2 和 AnyTLS 的受支持参数。具体格式及限制见[发布说明](docs/release-notes-0.1.0.md)。
+- 节点批量测速共用一个临时内核，最多 10 路并发。账号代理另有 HTTPS 连接验证。
+- 后台重启后恢复已确认且仍启用的账号出口及匹配的默认代理。订阅更新显示节点改名、参数变化和移除，确认后保留端口与绑定更新。
+- 管理页免密码，内嵌页和本机浏览器入口共享配置。帮助和高级操作集中在弹窗。
 
-- 九个合成目标的逐类页面已通过，用户真实订阅和真实节点健康须按具体网络判断，当前没有真实 AI 请求的路由审计。
-- 六个平台的官方原生账号页面均已通过，六平台真实凭据与后台 CI 的范围单独记录。
-- 候选版本的归档、安装与六平台 CI 均已完成，当前等待正式公开发布授权。[许可证与来源说明](docs/release-license-audit.md)随归档保留，插件不分发内核。
-- [管理适配器](docs/magpie-management-adapter.md)保存前后核对完整公开范围，外部客户端仍可能在读取与整表保存之间覆盖配置。此前一次真实保存报错的原因仍未知，后续真实后台完整流程已通过。
-- 宿主异常退出后通过 SQLite 系统文件锁恢复已确认的账号及默认出口，保留原端口、固定节点和配置。旧版或未知运行记录继续保留待核对，具体边界见[自动恢复与订阅变化](docs/runtime-recovery-and-subscription-changes.md)。
-- 订阅更新提示已保存代理的节点改名、参数变化和移除。确认更新可保留端口及账号绑定，订阅刷新本身不会切换出口。
+## 安装
 
-`spikes/` 保存 P0 实验证据，产品实现位于 `plugin/`。测试通过与实际平台、账号和流量验收分别记录。
+从可信来源取得候选归档并核对 SHA-256，将 `package` 目录解压到长期保留的位置。归档已包含依赖，不需要运行 `npm install`。
 
-## Security / 安全
+```sh
+install_dir="$HOME/Applications/magpie-proxy-subscription"
+mkdir -p "$install_dir"
+tar -xzf /absolute/path/to/verified-plugin.tgz -C "$install_dir"
+plugin_dir="$install_dir/package"
+magpie plugin add "$plugin_dir"
+magpie plugin options "$plugin_dir" \
+  '{"experimentalPageService":true,"profileEnabled":true,"runtimeEnabled":true,"accountsEnabled":true,"port":3477}'
+```
 
-- Never submit real subscription URLs, proxy passwords, private keys, or AI account credentials in issues, logs, screenshots, or commits.
-- Ordinary examples and automated tests use synthetic data. Explicit live-account acceptance requires a user-authorized target and private credential file.
-- The design must explicitly address local API authentication, secret storage, and failure behavior; no security guarantees are claimed at this stage.
+以上为 macOS/Linux 新安装示例。Windows 步骤、校验、升级和卸载见[完整安装说明](docs/install-upgrade-remove.md)。已有安装须保留原路径与选项，示例 options 会整体替换配置。
 
-## Licensing / 许可
+打开 Magpie 的「代理订阅」页面，添加订阅，在「账号配置」中完成一次明确授权后选择账号与代理。首次使用按提示下载内核。所有后台能力默认关闭，启用后管理页自动连接，无需设置管理密码或手工配对。
 
-The original code and documentation in this project are licensed under the [MIT License](LICENSE), copyright © 2026 FelixAn.
+## 权限与限制
 
-本项目自主编写的代码与文档采用 [MIT 许可证](LICENSE)。第三方依赖、Magpie 与单独管理的代理内核保留各自的许可。插件归档包含 YAML ISC 声明和第三方来源说明，Mihomo 由用户另行取得固定官方归档并显式导入。
+- 不修改系统代理或 TUN。默认代理使用 Magpie 全局设置，会影响继承该设置的下载、更新等请求。
+- 账号连接由后台通过官方 CLI 创建插件专用 `admin local` 密钥，页面先说明并取得确认。该权限包含供应商、账号及网关密钥管理，范围大于代理设置。
+- 本机管理页信任能够访问本机服务的用户和程序。仅在可信电脑上使用，不提供同机不可信程序之间的隔离。
+- 账号保存前后严格核对公开配置。Magpie 的整表保存接口仍存在外部客户端并发覆盖窗口，避免同时编辑同一供应商。
+- 插件代理失败时拒绝连接。Magpie 自身的账号池、路由与故障转移仍按其配置执行。测速成功不保证模型服务可用或出口 IP 固定。
+- 新版本或未知账号结构可能只能读取，写入会被拒绝。跨平台固定宿主验证与本机新版本实验分别记录。
 
-订阅与停用出口的管理页面已完成本机官方 Magpie Web 合成验证，使用独立管理配对与固定操作接口。未知写入结果须先核对，详情见[页面管理](docs/page-management.md)。此进展尚未完成正式发布条件。
+详情见[隐私与权限](docs/privacy-and-permissions.md)、[发布说明和已知限制](docs/release-notes-0.1.0.md)、[恢复与订阅变化](docs/runtime-recovery-and-subscription-changes.md)。
 
-本地分发校验使用 `.tools/bun-1.4.2/bun scripts/package-plugin.mjs`。候选结果标记为 `release-candidate`，不上传、不发布，也不包含 Mihomo 二进制。包清单继续保留 `private: true`，不发布到 npm。
+## 验证与开发
 
-本地路径的[安装、原路径升级与移除说明](docs/install-upgrade-remove.md)已补齐，并通过官方 Magpie 0.1.6758 的隔离 CLI 实验。正式支持范围仍以验收矩阵为准。
+```sh
+npm ci --prefix plugin --ignore-scripts --no-audit --no-fund
+.tools/bun-1.4.2/bun test --timeout 120000 ./test/*.test.mjs
+.tools/bun-1.4.2/bun scripts/package-plugin.mjs
+```
 
-Management API 适配器已连接加密绑定记录与[独立账号管理页面](docs/page-accounts.md)，具备预览确认、先持久化意图、完整读回、原代理恢复和未知结果只读核对。真实账号后台与 macOS ARM64 原生账号页面已有分别记录的验收证据，正式发布缺口见上文。
+构建只生成本地可复现归档、SHA-256 和包内文件摘要，不上传发行资产。`private: true` 关闭 npm 发布，本项目使用本地路径插件分发。
 
-[多类型账号矩阵](docs/account-types.md)已覆盖五类原生、自定义与预设 API Key、插件 OAuth/API 九个合成目标。丰富配置验收发现并修复了省略编辑字段会重置部分有效设置的问题，完整非目标持久设置比较已通过。
+- [发布检查表](docs/release-checklist.md)
+- [当前验收与历史证据](docs/acceptance-matrix.md)
+- [开发进度](PROGRESS.md)
+- [需求与设计](docs/requirements.md)
+- [平台支持](docs/platform-support.md)
+- [节点测速规则](docs/node-testing.md)
+- [许可证与来源](docs/release-license-audit.md)
 
-真实官方 Mihomo 的本机数据链已验证 HTTP CONNECT、绝对形式 GET 和 SOCKS5 入口，经两种认证节点转发，并验证双出口隔离、节点失败不直连和稳定入口切换。测试同时发现并修复 HTTP 方法首字节重复问题，详见[运行器验证](docs/core-runtime.md#官方内核真实数据传输)。
+## 许可
 
-官方网关现已通过[完整合成数据链验收](docs/gateway-forwarding-validation.md)。请求经正式账号映射、产品出口及官方内核到达本机模拟供应商，节点关闭后网关返回 502 且目标计数不增加，原设置与临时资源均恢复或清理。`192374e` 的六平台运行 `50557471664` 和候选提交 `71f5bf3` 的运行 `50558227921` 均已全部成功。
+原创代码和文档使用 [MIT License](LICENSE)，copyright © 2026 FelixAn。归档同时保留 YAML 的 ISC 许可与第三方来源说明。Mihomo 由用户单独下载或导入，保留其上游许可。项目未复制 Magpie 源码到插件包。

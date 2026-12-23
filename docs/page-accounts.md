@@ -1,5 +1,7 @@
 # 账号代理页面
 
+本文保留早期高级账号配对流程及其验收证据。`0.1.0-rc.2` 正常流程通过页面账号连接向导明确授权，由后台创建和保存插件专用密钥，选择账号与节点后自动准备代理。当前用法见[安装说明](install-upgrade-remove.md)和[权限说明](privacy-and-permissions.md)。
+
 本功能使用原版 Magpie 正式 Management API，不修改 Magpie。后台入口需要同时启用 `profileEnabled` 与 `accountsEnabled`。默认入口仍保持无副作用。
 
 ## 独立授权

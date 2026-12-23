@@ -1,101 +1,101 @@
-# 候选版安装、升级与移除
+# 安装、升级与移除
 
-当前候选归档标为 `release-candidate`，版本为 `0.1.0-rc.1`。本文给出已经验证的本地安装方式，不代表正式版本已发布。本机及候选提交六个平台的官方 Magpie `0.1.6758` 隔离安装、原路径升级及移除均已通过，当前状态见[验收矩阵](acceptance-matrix.md)。
+适用于 `0.1.0-rc.2`。公开发行状态和实际归档见[发布检查表](release-checklist.md)，验证范围见[发布验证记录](release-validation-rc.2.md)。旧 `rc.1` 手工配对流程保留在 Git 历史及高级配对文档中。
 
 ## 安装前
 
-- 使用可信来源的插件归档，核对对应 SHA-256。当前候选归档由 `scripts/package-plugin.mjs` 生成，不会自动上传，包内含独立使用说明。
-- 归档已包含固定 `yaml@2.9.1` 依赖及 ISC 声明，无须在解压目录运行 `npm install`。
-- 需要 Bun 1.4.2 执行配对 CLI。可以使用 Magpie 已下载的对应运行时。本机 macOS 路径为 `$HOME/.cache/magpie/bun/1.4.2/magpie-bun`，自定义缓存目录或 `MAGPIE_BUN` 环境下应使用实际路径。
-- 代理内核不随插件分发。只支持手动导入当前平台的固定官方 Mihomo v1.19.35 归档，页面会显示文件名、大小和 SHA-256 并重新验证。它不会自动下载、选择或启动。
-- 插件只使用本机回环端口，不设置系统代理或 TUN。固定本地入口不保证公网出口 IP 永久不变。
+- 取得可信来源的归档和完整 SHA-256，核对后解压。
+- 保留解压目录，Magpie 以完整路径识别插件。归档已含 YAML 依赖，不需要 `npm install`。
+- 正常页面使用 Magpie 自带的 Bun，无需自行运行 `pair.mjs`。
+- 内核不随包分发，可在页面下载固定 Mihomo `v1.19.35` 或离线导入。
+- Linux 需已解锁且可用的 Secret Service。已有系统凭据不可用时不能通过新建密钥或数据库掩盖故障。
+- 四个能力默认关闭，新安装不抓取订阅、不启动内核、不修改账号。
 
-## 首次本地安装
+## macOS 与 Linux
 
-将归档解压到一个长期保留的绝对路径。以下以新安装目录为例，已有安装应保留原路径并按升级步骤操作。
+先将计算出的完整 SHA-256 与可信来源给出的校验值比对，再解压。
 
 ```sh
+archive="/absolute/path/to/verified-plugin.tgz"
+shasum -a 256 "$archive"
 install_dir="$HOME/Applications/magpie-proxy-subscription"
 mkdir -p "$install_dir"
-tar -xzf /absolute/path/to/verified-plugin.tgz -C "$install_dir"
+tar -xzf "$archive" -C "$install_dir"
 plugin_dir="$install_dir/package"
 magpie plugin add "$plugin_dir"
-```
-
-Magpie 将本地路径插件按其完整路径识别。后续 options、on、off 和 rm 命令都使用相同的 `"$plugin_dir"`。在本机验证中，仅传包名 `magpie-proxy-subscription` 会提示找不到插件。
-
-新安装默认不创建 profile、不访问系统凭据、不启动服务或内核。需要使用功能时，在 Magpie 的插件 Options 中配置，或显式执行以下首次配置命令。
-
-```sh
 magpie plugin options "$plugin_dir" \
   '{"experimentalPageService":true,"profileEnabled":true,"runtimeEnabled":true,"accountsEnabled":true,"port":3477}'
 ```
 
-该命令设置本插件的整个 options 对象。已有配置应先读取并保留实际端口和所需开关，不要用示例覆盖自己的配置。开关仅开放后台能力，不能替代独立配对授权，不会自动启动出口或抓取订阅。
+Linux 没有 `shasum` 时可用 `sha256sum`。macOS CLI 不在 PATH 时，使用 `/Applications/magpie.app/Contents/MacOS/magpie`。其他安装位置使用实际官方可执行文件。
 
-## 使用与授权
+`plugin options` 整体替换 options，已有安装须保留实际端口与其他选项。也可以在 Magpie 插件选项中启用页面、配置、运行及账号四个开关。
 
-打开 Magpie 的代理订阅页面。配置数据位于 Magpie 当前 settings 目录下的 `magpie-proxy-subscription/default`，与安装包分开保存，敏感字段加密。系统凭据保存 profile 密钥，页面不取得该密钥。
+## Windows
 
-使用安装目录中的 `pair.mjs` 签发配对码。以下是 macOS 常见路径，XDG、自定义设置目录或其他端口应改为实际路径。
+PowerShell 新安装示例，替换实际归档和官方 `magpie.exe` 路径。
 
-```sh
-BUN="$HOME/.cache/magpie/bun/1.4.2/magpie-bun"
-handoff="${XDG_CONFIG_HOME:-$HOME/.config}/magpie/magpie-proxy-subscription/page-service-3477.json"
-"$BUN" "$plugin_dir/pair.mjs" "$handoff"
-"$BUN" "$plugin_dir/pair.mjs" --manage "$handoff"
-"$BUN" "$plugin_dir/pair.mjs" --operate "$handoff"
+```powershell
+$archive = 'C:\Downloads\verified-plugin.tgz'
+Get-FileHash -Algorithm SHA256 -LiteralPath $archive
+$installDir = Join-Path $HOME 'Applications\magpie-proxy-subscription'
+New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+tar.exe -xzf $archive -C $installDir
+$pluginDir = Join-Path $installDir 'package'
+magpie.exe plugin add $pluginDir
 ```
 
-三个命令分别签发只读、配置管理及运行配对码，按当次需要选择执行。码两分钟内有效，会话十五分钟。配置管理和运行流程见[页面管理说明](page-management.md)。
+核对 SHA-256 后再执行解压。随后在 Magpie 插件选项中启用 `experimentalPageService`、`profileEnabled`、`runtimeEnabled`、`accountsEnabled`，设置端口为 `3477` 或自己的空闲端口。PowerShell 7 也可用 `plugin options` 并传入上文 JSON。Windows PowerShell 5.1 的原生命令 JSON 引号处理不同，优先使用图形选项。
 
-账号代理另用[账号管理配对](page-accounts.md)。须先获得用户授予的原版 `admin local` 专用网关密钥，保存在私有目录中的独立私有文件，再由本机配对 CLI 读取。管理权限覆盖范围大于账号代理，插件不会自动创建该密钥。
+后续启用、停用、配置与移除使用同一个完整 `$pluginDir`，不要只传包名。
+
+## 首次配置
+
+1. 打开 Magpie「代理订阅」，自动连接，无需管理密码、初始化码或手工配对。
+2. 在「代理」中添加 HTTPS 订阅，名称可留空自动获取。查看导入详情与节点。
+3. 点击订阅区「测试连接」验证节点。测试结果不代表模型业务已验收。
+4. 在「账号配置」中连接账号管理，阅读并勾选授权，后台通过官方 CLI 创建专用 `admin local` 密钥，禁止模型和 MCP。
+5. 选择账号与节点后保存，首次按提示下载内核并继续分配。无法访问 GitHub 时展开离线导入。
+6. 如需默认代理，在「代理」页设置。已有独立账号和供应商代理保持优先。
+
+授权连接本身不绑定账号，选择节点保存才准备代理和保存账号。未知配置或身份不满足条件的账号只读。右上角设置可选择本机浏览器或内嵌页，问号内提供帮助。
 
 ## 原路径升级
 
-1. 阅读候选版迁移和兼容性说明。当前原路径升级实验只覆盖相同数据库格式的两个合成开发包，不代表所有未来版本都可以直接回退。
-2. 在运行配对页面停止调度器，再使用停止全部内核并释放持有权，等待完成。现有账号代理映射会保留，升级期间可能无法连接。需要恢复原代理时应另外预览和确认，原代理可能是继承或直连。
-3. 关闭相关页面并停用插件，避免替换仍在运行的代码。
+1. 阅读新版本说明，保留旧插件包和恢复材料，确认原系统凭据可用。配置数据位于 Magpie settings 下的 `magpie-proxy-subscription`，不得用新包覆盖。
+2. 停止调度器、全部内核并释放运行权。账号映射仍保留，维护期间可能无法连接。
+3. 关闭页面并执行 `magpie plugin off "$plugin_dir"`。
+4. 在独立目录校验和解压新包，保留旧包，将新 `package` 放回原插件路径。
+5. 执行 `magpie plugin on "$plugin_dir"`，重开页面核对账号、默认代理及运行状态。
 
-```sh
-magpie plugin off "$plugin_dir"
-```
+已确认且仍启用的账号出口及匹配默认代理会恢复，草稿、冲突、停用和未决结果不会自动启动。恢复不重放账号保存。
 
-4. 在另一个目录解压并校验新归档。保留旧包供核对，在插件停用后将新包移到原 `"$plugin_dir"` 路径。保留 Magpie settings 目录下的 profile、端口记录及系统凭据，不将其放入新包或覆盖。
-5. 再启用同一路径。
+当前 schema 为 10。安装升级实验覆盖相同 schema 的合成候选包。跨 schema 回退未全面验收，不能用 `rc.1` 直接打开新库。SQLite 副本不能替代原系统凭据，也不等同跨机器可恢复备份。
 
-```sh
-magpie plugin on "$plugin_dir"
-```
+旧 v1 运行记录无法仅凭新版系统锁证明旧进程已退出。出现 `RUNTIME_OWNER_UNAVAILABLE` 时保留目录，核对旧后台与内核退出情况后排查，不能删除锁绕过判断。
 
-6. 重新打开页面、配对并读取状态。重新选择或启动出口、启动调度器均需明确操作，不会自动恢复运行。账号记录要求核对时先读回，不重放未知操作。
+## 停用与卸载
 
-复制 `profile.sqlite` 不等同可迁移备份。已有后台加密备份恢复能力依赖原 profile 系统密钥，跨机器或丢失该密钥不能保证恢复。升级前应保留恢复材料，不删除系统凭据。未来 schema 已升级时，不要直接用旧包打开新数据库。
-
-## 停用与移除
-
-移除前先在账号页面读取实际状态。仍由插件托管的账号应预览并确认恢复原代理，再解除本地引用。外部修改或未知结果应保留现场并核对，不能强制覆盖。恢复可能重新跟随 Magpie 全局设置或直连，需用户明确接受。
-
-随后停止调度器、停止全部内核并释放持有权，再停用和移除注册。
+1. 读回账号配置，确认恢复所有托管账号的原代理并解除引用，原值可能为继承或直连。
+2. 在「代理」页恢复原默认代理并确认结果。外部更改或未知结果先核对，不强行覆盖。
+3. 在设置中断开账号管理，后台只撤销归属明确的插件专用密钥。有绑定或未决结果时先处理。
+4. 停止调度器、全部内核并释放运行权，停用并移除同一路径。
 
 ```sh
 magpie plugin off "$plugin_dir"
 magpie plugin rm "$plugin_dir"
 ```
 
-本机官方 CLI 实验确认，移除本地路径插件注册会保留用户拥有的包目录及 profile 恢复数据。它不会自动解绑账号、撤销用户的管理密钥或删除系统凭据。核对所有引用已恢复后，再按用户意图单独撤销专用管理密钥和清理其独立文件。
+移除注册会保留包目录、加密配置与系统凭据，不会自动恢复账号、撤销授权或删除数据。确认无引用后再单独决定数据清理，不能先删数据再恢复账号。
 
-## 失败与恢复
+## 失败恢复
 
-- 端口占用时先检查其他实例和本插件已有服务，不改用系统代理或任意地址。
-- 密钥丢失、profile 不完整或未知运行持有权时保留原目录，不重建数据库，不猜 PID 或删除未知锁。
-- 页面失联先查询同一回执，重启后没有回执时读取最新配置与加密未决记录，再明确决定下一步。
-- 缺少原 profile 系统凭据时停止恢复操作。不要通过新建密钥掩盖旧数据解密失败。
+- 页面加载失败时核对开关、端口与本机服务。重载期间相同端口占用最多等待五秒，不自动接入其他服务。
+- 订阅失败查看具体原因，上次成功目录与固定出口保留。
+- 结果未知时查原回执或读回未决记录，不重复提交。
+- 系统凭据、数据库或运行记录异常时保留现场，不重建数据库、不猜 PID、不删锁。
+- 反馈版本、系统架构、步骤和脱敏错误码，移除订阅令牌、服务器和凭据、账号标识、密钥与个人路径。
 
-## 本机证据
+## 验证方式
 
-`test/package-install-isolated.mjs` 使用官方已安装 Magpie、全新临时 HOME 和设置目录，OS 沙箱拒绝真实 HOME 访问及所有出站网络。三个检查分别覆盖解压包首次注册且默认入口保持静默、原路径升级保留 options 与加密 profile、停用和移除保留用户文件及恢复数据。
-
-首轮因误用包名设置本地路径插件而失败，修正为完整路径后重新完整通过。加入最终 manifest 选项示例后也已完整复跑。最终日志为 `runtime/package-install-isolated-final.log`，证据为 `runtime/package-install-proof.json`，原目录为临时目录 `mps-package-install-JCQpUq`。本实验未连接真实账号、真实订阅或内核，也没有验证迁移到不同 schema 的正式升级。
-
-2026-12-20，候选提交 `71f5bf3` 的六平台运行 `50558227921` 全部成功。每个平台以固定官方程序安装候选包、原路径升级至合成 `rc.2` 并移除，三项断言均通过。Windows 使用 runner 临时配置和私有 ACL，Linux 使用临时配置，macOS 另有 OS 沙箱。完整日志为 `runtime/ci-rc-50558227921.log`。跨平台 CI 不能扩大为每个用户环境都已验收。
+`test/package-install-isolated.mjs` 使用全新临时 HOME、设置目录和解压包运行官方 CLI，验证默认静默注册、同路径升级保留 options 与加密 profile、移除保留用户文件。macOS 另有 OS 沙箱拒绝日常 HOME 和出站网络。此实验不访问真实账号或订阅，不认证任意 schema 回退。

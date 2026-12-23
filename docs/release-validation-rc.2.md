@@ -41,6 +41,8 @@
 
 六平台原始结果保存于 `runtime/release-rc.2/evidence/candidate-ci-run.json` 和 `candidate-ci-jobs.json`，完整日志为 `candidate-ci.log`。macOS 15 补跑结果为 `macos15-ci-jobs.json` 和 `macos15-ci.log`。后续提交只补充文档、问题模板和手动 CI 入口，未改变候选包内文件，最终重建摘要保持一致。
 
+后续自动发布验证发现 gzip 头的 OS 字节导致不同系统构建摘要不同，已将新构建统一为平台中立字段。原先列出的准备包继续保留，包内文件未变，新自动构建的摘要与验证结果见[自动发布验证](automatic-release-validation.md)。
+
 ## 公开发布状态
 
 尚未创建 `v0.1.0-rc.2` 或 `v0.1.0` 标签、GitHub Release 或上传资产。随后增加的自动发布工作流已扩展稳定版构建支持。正式版本仍需同步 manifest、lockfile、包内说明和对应发布说明并重新验包。本次按发布准备范围生成候选包和说明。

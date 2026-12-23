@@ -10,6 +10,13 @@ import { distributionVersion } from './release-version.mjs';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 function requireValue(ok) { if (!ok) throw new Error('INVALID_PACKAGE_INPUT'); }
+export function compressDistribution(bytes) {
+  const archive = gzipSync(bytes, { level: 9 });
+  // RFC 1952 OS=255 (unknown). Bun otherwise embeds the build OS here,
+  // producing different archive digests for identical tar bytes.
+  archive[9] = 255;
+  return archive;
+}
 function tarFile(path, data) {
   const name = Buffer.from(path);
   requireValue(name.length < 100 && /^[A-Za-z0-9_./-]+$/.test(path) && !path.split('/').includes('..'));
@@ -57,7 +64,7 @@ export function buildPluginPackage({ root = repo, output } = {}) {
   const metadata = { name: manifest.name, version: manifest.version, stage,
     coreBundled: false, files: entries.map(({ path, bytes }) => ({ path, size: bytes.length, sha256: sha(bytes) })) };
   entries.push({ path: 'DISTRIBUTION.json', bytes: Buffer.from(JSON.stringify(metadata, null, 2) + '\n') });
-  const archive = gzipSync(Buffer.concat([...entries.map(row => tarFile(`package/${row.path}`, row.bytes)), Buffer.alloc(1024)]), { level: 9 });
+  const archive = compressDistribution(Buffer.concat([...entries.map(row => tarFile(`package/${row.path}`, row.bytes)), Buffer.alloc(1024)]));
   mkdirSync(output, { recursive: true });
   const name = `${manifest.name}-${manifest.version}-${sha(archive).slice(0, 12)}.tgz`;
   const path = join(output, name);

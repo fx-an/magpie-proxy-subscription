@@ -7,7 +7,7 @@ import { cpSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync } f
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { buildPluginPackage } from '../scripts/package-plugin.mjs';
+import { buildPluginPackage, compressDistribution } from '../scripts/package-plugin.mjs';
 import { distributionVersion } from '../scripts/release-version.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -38,6 +38,15 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
+
+test('distribution gzip is platform-neutral with a fixed compressed fixture across the pinned runtimes', () => {
+  const input = Buffer.from('Magpie reproducible distribution\n');
+  const archive = compressDistribution(input);
+  assert.equal(archive[9], 255);
+  assert.equal(archive.readUInt32LE(4), 0);
+  assert.deepEqual(gunzipSync(archive), input);
+  assert.equal(archive.toString('hex'), '1f8b08000000000002fff34d4c2fc84c55284a2d28ca4f294dce4cca495548c92c2e29ca4c2a2dc9cccfe30200ca50e3a321000000');
+});
 
 test('distribution is byte-reproducible, complete and excludes local runtime and cores', t => {
   const root = fixture(t);

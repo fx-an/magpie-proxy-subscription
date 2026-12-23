@@ -238,3 +238,32 @@ test('account list joins only matching local bindings and returns no stored prox
   assert.equal(list.accounts.find(row=>row.target===sibling).bindingState,null);
   for(const secret of ['private-password','private-test-admin-key','private-node'])assert(!JSON.stringify(list).includes(secret));
 });
+
+test('read-only future DTOs retain matching bindings and detect external proxy changes without exposing values', async t => {
+  const f = await fixture(t);
+  const preview = await f.operations.previewChange(f.draft.binding, 1, f.exitId, 1);
+  await f.operations.apply(preview.preview, true);
+  const writes = f.writes();
+  f.mutate(state => { state.futureSetting = 'private-future-setting'; });
+  let row = (await f.operations.list()).accounts.find(row => row.target === target);
+  assert.equal(row.readable, true); assert.equal(row.selectable, false);
+  assert.equal(row.currentKind, 'proxy'); assert.equal(row.bindingState.currentMatches, true);
+  assert.equal(row.bindingState.binding, f.draft.binding);
+  f.mutate(state => { state.accountProxies[target] = externalProxy; });
+  row = (await f.operations.list()).accounts.find(row => row.target === target);
+  assert.equal(row.currentKind, 'proxy'); assert.equal(row.bindingState.currentMatches, false);
+  assert.doesNotMatch(JSON.stringify(row), /private-password|private-future-setting|http:\/\/magpie:/);
+  f.mutate(state => { delete state.accountProxies[target]; });
+  row = (await f.operations.list()).accounts.find(row => row.target === target);
+  assert.equal(row.currentKind, 'inherit'); assert.equal(row.bindingState.currentMatches, false);
+  assert.equal(f.writes(), writes);
+});
+
+test('ambiguous identities never inherit a saved binding even when public names match', async t => {
+  const f = await fixture(t);
+  f.mutate(state => { state.account.logins.push({ ...state.account.logins[0], user: target.toUpperCase() }); });
+  const rows = (await f.operations.list()).accounts.filter(row => row.target.toLowerCase() === target);
+  assert.equal(rows.length, 2);
+  assert(rows.every(row => !row.readable && !row.selectable && row.bindingState === null));
+  assert.equal(f.writes(), 0);
+});

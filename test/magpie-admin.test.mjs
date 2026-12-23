@@ -251,7 +251,7 @@ test('account listing returns only public identities, preserves organization suf
   assert.equal(rows[0].selectable,true);assert.equal(rows[0].currentKind,'proxy');assert.equal(rows[1].selectable,false);
   assert.equal(f.calls.length,1);assert(f.calls[0].url.endsWith('/providers'));
   const text=JSON.stringify(rows);for(const canary of ['account-secret-canary','proxy-secret-canary','temporary-admin-key'])assert(!text.includes(canary));
-  assert.deepEqual(Object.keys(rows[0]).sort(),['provider','providerName','target','identityKind','identityKey','selectable','reason','currentKind','inheritsDefault'].sort());
+  assert.deepEqual(Object.keys(rows[0]).sort(),['provider','providerName','target','identityKind','identityKey','readable','selectable','reason','currentKind','inheritsDefault'].sort());
 });
 test('duplicate account identities are listed as unavailable and never collapsed into a writable row', async t=>{
   const state=structuredClone(provider);state.account.logins.push({...state.account.logins[0]});
@@ -270,4 +270,80 @@ test('account lists distinguish global inheritance from provider-specific and ac
   const ownAccount = fixture(t, state), rows = await ownAccount.admin.listAccounts();
   assert.equal(rows[0].currentKind, 'proxy'); assert.equal(rows[0].inheritsDefault, false);
   assert(!JSON.stringify(rows).includes('provider-secret')); assert(!JSON.stringify(rows).includes('account-secret'));
+});
+
+test('official 0.1.7053 streamOnly is preserved for both values and never echoed into save', async t => {
+  for (const streamOnly of [false, true]) {
+    const f = fixture(t, { ...structuredClone(provider), streamOnly });
+    const rows = await f.admin.listAccounts();
+    assert(rows.every(row => row.readable && row.selectable));
+    const before = await f.admin.observe(rows[0].target);
+    const after = await f.admin.saveProxy(before, { kind: 'proxy', value: proxyValue });
+    assert.equal(after.raw.streamOnly, streamOnly);
+    assert.equal(Object.hasOwn(f.calls.find(row => row.url.endsWith('/provider/save')).options.body, 'streamOnly'), false);
+    await f.admin.saveProxy(after, { kind: 'inherit' });
+    assert.equal(f.state().streamOnly, streamOnly);
+  }
+});
+
+test('additive provider fields restrict writes while preserving redacted current proxy reads', async t => {
+  for (const mutate of [
+    state => { state.futureSetting = { secret: 'future-secret-canary' }; },
+    state => { state.streamOnly = 'unsupported-type'; },
+    state => { state.chosen = ['existing-model']; },
+    state => { state.move = { id: 'migration' }; },
+  ]) {
+    const state = structuredClone(provider); mutate(state);
+    state.accountProxies['team-user@example.invalid · team'] = proxyValue;
+    const f = fixture(t, state), rows = await f.admin.listAccounts();
+    assert(rows.every(row => row.readable && !row.selectable && row.reason === 'ADMIN_UNSUPPORTED_DTO'));
+    assert.equal(rows[0].currentKind, 'proxy');
+    assert.equal(rows[0].identityKey, 'team-user@example.invalid · team');
+    assert.equal(rows[1].currentKind, 'inherit');
+    assert.equal(rows[1].inheritsDefault, true);
+    assert.doesNotMatch(JSON.stringify(rows), /future-secret-canary|unsupported-type|existing-model|http:\/\/magpie:/);
+    await assert.rejects(f.admin.observe(rows[0].target), { code: 'ADMIN_UNSUPPORTED_DTO' });
+    assert.equal(f.calls.some(row => row.url.endsWith('/provider/save')), false);
+  }
+});
+
+test('read capabilities remain independent of account activity and other provider versions', async () => {
+  const paused = structuredClone(provider);
+  paused.account.logins[0].paused = true;
+  const future = { ...structuredClone(provider), id: 'gemini', account: {
+    agent: 'gemini', logins: [{ user: 'future@example.invalid', agent: 'gemini', on: true }],
+  }, futureSetting: true };
+  const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'test',
+    fetcher: async () => ({ providers: [paused, future] }) });
+  const rows = await admin.listAccounts();
+  assert.equal(rows[0].readable, true); assert.equal(rows[0].selectable, false);
+  assert.equal(rows[0].reason, 'ADMIN_IDENTITY_UNKNOWN');
+  assert.equal(rows[1].selectable, true);
+  assert.equal(rows[2].readable, true); assert.equal(rows[2].selectable, false);
+});
+
+test('ambiguous identities and malformed proxy maps cannot acquire read or binding capabilities', async t => {
+  for (const mutate of [
+    state => { state.account.logins.push({ ...state.account.logins[0], user: 'TEAM-USER@EXAMPLE.INVALID · TEAM' }); },
+    state => { state.accountProxies = { 'team-user@example.invalid · team': { secret: 'private' } }; },
+    state => { state.proxy = { secret: 'private' }; },
+  ]) {
+    const state = structuredClone(provider); mutate(state);
+    const rows = await fixture(t, state).admin.listAccounts();
+    assert(rows.every(row => !row.readable && !row.selectable && row.currentKind === 'unknown'));
+    assert.doesNotMatch(JSON.stringify(rows), /private/);
+  }
+});
+
+test('streamOnly changes during a save are still caught by complete readback validation', async () => {
+  let state = { ...structuredClone(provider), streamOnly: true };
+  const admin = createMagpieAdmin({ baseUrl: 'http://127.0.0.1:3477', adminKey: 'test',
+    fetcher: async (url, options) => {
+      if (url.endsWith('/providers')) return { providers: structuredClone([state]) };
+      state = { ...state, ...options.body, streamOnly: false };
+      return { ok: true };
+    } });
+  const before = await admin.observe('team-user@example.invalid · Team');
+  await assert.rejects(admin.saveProxy(before, { kind: 'proxy', value: proxyValue }),
+    { code: 'ADMIN_READBACK_CONFLICT' });
 });

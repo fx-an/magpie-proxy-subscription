@@ -30,7 +30,7 @@ const accountConnector = process.env.MPS_AUTH_TEST_ACCOUNTS === '1' ? {
   async remove(intent) { if (readAccount()?.id !== intent.id) throw new Error('TEST_KEY_MISMATCH'); writeFileSync(accountFile, 'null', { mode: 0o600 }); },
 } : undefined;
 const stateFile=join(root,'synthetic-providers.json');
-if(!existsSync(stateFile))writeFileSync(stateFile,JSON.stringify({providers:[{id:'codex',name:'Codex',chosen:[],accountProxies:{},account:{agent:'codex',logins:[
+if(!existsSync(stateFile))writeFileSync(stateFile,JSON.stringify({providers:[{id:'codex',name:'Codex',chosen:[],streamOnly:true,accountProxies:{},account:{agent:'codex',logins:[
   {user:'browser-test@example.invalid · Team',agent:'codex',on:true,active:true},
   {user:'paused@example.invalid',agent:'codex',on:true,paused:true},
 ]}}],saves:0}),{mode:0o600});

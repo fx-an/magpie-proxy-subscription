@@ -14,7 +14,7 @@ const knownObserved = new Set([
   'unlisted', 'noModels', 'bestInFamily', 'freeOnly',
   'decide', 'catalog', 'website', 'keysUrl', 'headers', 'extraBody', 'replyHeaders',
   'passHeaders', 'baseAPI', 'hideWords', 'searches', 'cline', 'pinUpstream',
-  'unredacted', 'countFree', 'billing', 'billingKind', 'insecureTLS',
+  'unredacted', 'countFree', 'billing', 'billingKind', 'insecureTLS', 'streamOnly',
   'takesInsecureTLS', 'http1', 'takesHTTP1', 'clientCert', 'clientKey', 'serverCA',
   'takesClientCert', 'serverPin', 'resolve', 'takesResolve', 'addresses',
   'takesAddresses', 'takesServerPin', 'socket', 'takesSocket', 'limitRestOff',
@@ -142,24 +142,27 @@ function providerList(value) {
   return list;
 }
 
-function locateProvider(raw, email, id) {
+function locateProvider(raw, email, id, { readOnly = false } = {}) {
   if (!providerID(id)) throw error('ADMIN_PROVIDER_NOT_FOUND');
   const providers = providerList(raw);
   const matchesByProvider = providers.filter(row => row.id === id);
   if (matchesByProvider.length > 1) throw error('ADMIN_UNSUPPORTED_DTO');
   const provider = matchesByProvider[0];
   if (!provider || !record(provider)) throw error('ADMIN_PROVIDER_NOT_FOUND');
-  const unexpected = Object.keys(provider).filter(key => !knownObserved.has(key));
-  if (unexpected.length) throw error('ADMIN_UNSUPPORTED_DTO');
-  // Audited against official v0.1.6991 cb8b362b. ReplayReasoning is
-  // preserved when omitted from save. SocketDefault is derived read state.
-  for (const field of ['replayReasoning', 'socketDefault'])
-    if (Object.hasOwn(provider, field) && typeof provider[field] !== 'boolean')
-      throw error('ADMIN_UNSUPPORTED_DTO');
-  if (!Array.isArray(provider.chosen) || provider.chosen.length !== 0 ||
-      provider.move !== undefined) throw error('ADMIN_UNSUPPORTED_DTO');
-  if (id !== 'codex' && ['noModels', 'bestInFamily', 'freeOnly']
-    .some(key => provider[key] !== false)) throw error('ADMIN_UNSUPPORTED_DTO');
+  if (!readOnly) {
+    const unexpected = Object.keys(provider).filter(key => !knownObserved.has(key));
+    if (unexpected.length) throw error('ADMIN_UNSUPPORTED_DTO');
+    // ReplayReasoning is preserved when omitted from save (v0.1.6991).
+    // StreamOnly is also preserved by the pointer-based save handler in
+    // official v0.1.7053 internal/gui/providers.go. SocketDefault is derived.
+    for (const field of ['replayReasoning', 'socketDefault', 'streamOnly'])
+      if (Object.hasOwn(provider, field) && typeof provider[field] !== 'boolean')
+        throw error('ADMIN_UNSUPPORTED_DTO');
+    if (!Array.isArray(provider.chosen) || provider.chosen.length !== 0 ||
+        provider.move !== undefined) throw error('ADMIN_UNSUPPORTED_DTO');
+    if (id !== 'codex' && ['noModels', 'bestInFamily', 'freeOnly']
+      .some(key => provider[key] !== false)) throw error('ADMIN_UNSUPPORTED_DTO');
+  }
   const target = accountKey(email);
   if (Object.hasOwn(provider, 'account') && !record(provider.account))
     throw error('ADMIN_UNSUPPORTED_DTO');
@@ -171,7 +174,7 @@ function locateProvider(raw, email, id) {
     const identities = new Set(provider.keyList.map(row => row.id));
     if (identities.size !== provider.keyList.length) throw error('ADMIN_IDENTITY_AMBIGUOUS');
     const selected = provider.keyList.find(row => row.id === target);
-    if (!selected || selected.on !== true) throw error('ADMIN_IDENTITY_UNKNOWN');
+    if (!selected || !readOnly && selected.on !== true) throw error('ADMIN_IDENTITY_UNKNOWN');
     return located(provider, target, target, identities, 'key-id');
   }
   const account = provider.account;
@@ -190,8 +193,8 @@ function locateProvider(raw, email, id) {
   if (identities.size !== logins.length) throw error('ADMIN_IDENTITY_AMBIGUOUS');
   const expectedAgent = pluginProvider ? `plugin:${builtin}` : id;
   if (logins.some(login => login.agent && login.agent !== expectedAgent) ||
-      matches[0].token || matches[0].accessOnly || matches[0].paused ||
-      matches[0].lapsed || matches[0].on !== true ||
+      !readOnly && (matches[0].token || matches[0].accessOnly || matches[0].paused ||
+      matches[0].lapsed || matches[0].on !== true) ||
       pluginProvider && (target === 'signed in' || target.startsWith('api key …') || / \(\d+\)$/.test(target)))
     throw error('ADMIN_IDENTITY_UNKNOWN');
   const targetKey = matches[0].user;
@@ -199,6 +202,8 @@ function locateProvider(raw, email, id) {
 }
 
 function located(provider, target, targetKey, identities, identityKind) {
+  if (provider.proxy !== undefined && typeof provider.proxy !== 'string')
+    throw error('ADMIN_UNSUPPORTED_DTO');
   const proxies = Object.hasOwn(provider, 'accountProxies') ? provider.accountProxies : {};
   if (!record(proxies) || Object.entries(proxies).some(([key, value]) =>
       !identities.has(accountKey(key)) || accountKey(key) !== key ||
@@ -305,30 +310,42 @@ export function createMagpieAdmin({ baseUrl, adminKey, request = requestJSON, fe
     const url = new URL(path, root).href;
     return fetcher ? fetcher(url, { ...options, token: adminKey }) : request(url, { ...options, token: adminKey });
   }
-  return Object.freeze({
-    async listAccounts(signal) {
-      const raw = await call('providers', { signal }), rows = [];
-      for (const provider of providerList(raw)) {
-        if (!providerID(provider.id)) continue;
-        const identities = provider.account?.logins ?? provider.keyList ?? [];
-        if (!Array.isArray(identities)) continue;
-        for (const identity of identities) {
-          if (rows.length >= 4096) throw error('ADMIN_BAD_RESPONSE');
-          const target = provider.account ? identity?.user : identity?.id;
-          if (typeof target !== 'string' || !target.trim() || target.length > 512 || /[\u0000-\u001f\u007f]/.test(target)) continue;
-          let located, reason;
-          try { located = locateProvider(raw, target, provider.id); }
-          catch (failure) { reason = ERROR_CODES.has(failure.code) ? failure.code : 'ADMIN_IDENTITY_UNKNOWN'; }
-          rows.push(Object.freeze({
-            provider: provider.id, providerName: typeof provider.name === 'string' && provider.name.length <= 120 && provider.name ? provider.name : provider.id,
-            target, identityKind: located?.identityKind ?? (provider.account ? 'account-user' : 'key-id'),
-            identityKey: located?.email ?? target, selectable: Boolean(located), reason: reason ?? null,
-            currentKind: located?.current.kind ?? 'unknown',
-            inheritsDefault: located?.current.kind === 'inherit' && !provider.proxy,
-          }));
+  async function listAccountStates(signal) {
+    const raw = await call('providers', { signal }), rows = [];
+    for (const provider of providerList(raw)) {
+      if (!providerID(provider.id)) continue;
+      const identities = provider.account?.logins ?? provider.keyList ?? [];
+      if (!Array.isArray(identities)) continue;
+      for (const identity of identities) {
+        if (rows.length >= 4096) throw error('ADMIN_BAD_RESPONSE');
+        const target = provider.account ? identity?.user : identity?.id;
+        if (typeof target !== 'string' || !target.trim() || target.length > 512 || /[\u0000-\u001f\u007f]/.test(target)) continue;
+        let readable, writable, reason;
+        try {
+          readable = locateProvider(raw, target, provider.id, { readOnly: true });
+          writable = locateProvider(raw, target, provider.id);
+        } catch (failure) {
+          reason = ERROR_CODES.has(failure.code) ? failure.code : 'ADMIN_IDENTITY_UNKNOWN';
         }
+        const account = Object.freeze({
+          provider: provider.id, providerName: typeof provider.name === 'string' && provider.name.length <= 120 && provider.name ? provider.name : provider.id,
+          target, identityKind: readable?.identityKind ?? (provider.account ? 'account-user' : 'key-id'),
+          identityKey: readable?.email ?? target, readable: Boolean(readable),
+          selectable: Boolean(writable), reason: reason ?? null,
+          currentKind: readable?.current.kind ?? 'unknown',
+          inheritsDefault: readable?.current.kind === 'inherit' && !provider.proxy,
+        });
+        // Backend-only material for comparing a stored binding with the actual
+        // account proxy. Public lists never include proxy values or raw DTOs.
+        rows.push(Object.freeze({ account, currentValue: readable?.current }));
       }
-      return Object.freeze(rows);
+    }
+    return Object.freeze(rows);
+  }
+  return Object.freeze({
+    listAccountStates,
+    async listAccounts(signal) {
+      return Object.freeze((await listAccountStates(signal)).map(row => row.account));
     },
     previewProxy(observation, proxy) {
       const { expectedScope, expectedValue } = proxyPlan(observation, proxy);

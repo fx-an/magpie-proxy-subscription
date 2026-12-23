@@ -57,11 +57,14 @@ export function createBindingOperations({ store, admin, now = Date.now } = {}) {
     inspect(id) { return project(store.getBinding(id)); },
     async list(signal) {
       if (typeof admin.listAccounts !== 'function') fail('ACCOUNTS_UNAVAILABLE');
-      const rows = await admin.listAccounts(signal);
-      return { accounts: rows.map(row => {
-        const binding = row.selectable ? store.findBinding({ provider: row.provider,
+      const states = typeof admin.listAccountStates === 'function'
+        ? await admin.listAccountStates(signal)
+        : (await admin.listAccounts(signal)).map(account => ({ account }));
+      return { accounts: states.map(({ account: row, currentValue }) => {
+        const binding = (row.readable ?? row.selectable) ? store.findBinding({ provider: row.provider,
           identityKind: row.identityKind, identityKey: row.identityKey }) : null;
-        return { ...row, bindingState: binding ? project(binding) : null };
+        return { ...row, bindingState: binding ? { ...project(binding),
+          currentMatches: currentValue ? same(binding.acceptedValue, currentValue) : null } : null };
       }) };
     },
     async observe(target, signal, provider = 'codex') {

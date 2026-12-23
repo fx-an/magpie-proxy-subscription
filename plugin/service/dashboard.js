@@ -311,7 +311,7 @@
   function proxyLabel(row) {
     const binding = row.bindingState;
     if (binding?.pending || binding?.needsReview) return '配置待核对';
-    if (binding && binding.phase !== 'restored' && binding.phase !== 'draft') return view?.exits.find(exit => exit.id === binding.exit)?.name ?? '已分配代理';
+    if (binding?.currentMatches === true && binding.phase !== 'restored' && binding.phase !== 'draft') return view?.exits.find(exit => exit.id === binding.exit)?.name ?? '已分配代理';
     if (row.currentKind === 'inherit' && row.inheritsDefault === false) return '供应商专用代理';
     const defaults = view?.backend?.defaultProxy;
     return row.currentKind === 'inherit' ? row.inheritsDefault && defaults?.phase === 'active'
@@ -398,14 +398,21 @@
       const identity = el('div'), current = el('div','account-proxy'); identity.setAttribute('role','cell'); current.setAttribute('role','cell');
       const label=el('span','',proxyLabel(row)),binding=row.bindingState,exit=view?.exits.find(exit=>exit.id===binding?.exit);
       current.append(label);
-      if(binding&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview){
+      if(binding?.currentMatches===true&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview){
         const status=el('div','account-connection');
         status.append(el('small',running(exit)?'runtime-ready':'',running(exit)?'运行中':'代理未运行'));
         if(running(exit)){status.append(testStatus(measurement(undefined,exit),true));const test=actionButton('验证账号代理',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
         current.append(status);
       }
       identity.append(el('strong','',row.target),el('small','',`${row.providerName}${row.identityKind === 'key-id' ? ' · API Key' : ''}`));
-      if (!row.selectable) current.append(el('small','','此账号状态暂不支持安全修改'));
+      if(binding?.currentMatches===false)current.append(el('small','','当前配置与已保存绑定不同'));
+      if (!row.selectable) {
+        const readonly=el('small','',row.readable?'仅查看':'状态待核对');
+        readonly.title=row.reason==='ADMIN_UNSUPPORTED_DTO'
+          ? '当前 Magpie 配置含尚未验证的保存格式，暂时保留查看能力。'
+          : '账号身份、启用状态或配置尚未满足修改条件。请先在 Magpie 中检查。';
+        current.append(readonly);
+      }
       const needsReview = row.bindingState?.pending || row.bindingState?.needsReview;
       const change = actionButton(needsReview ? '核对' : '更改', () => needsReview ? reconcile(row) : openAssignment(row),'quiet');
       const action=el('div');action.setAttribute('role','cell');action.append(change);

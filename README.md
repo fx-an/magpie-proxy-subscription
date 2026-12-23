@@ -33,7 +33,7 @@ A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy
 
 ## 当前版本
 
-正在准备 `0.1.0-rc.2` 候选包，尚未创建公开发行版。当前验证结果及发布条件见[发布检查表](docs/release-checklist.md)。早期 `rc.1` 的归档和验收记录保留为历史证据，不代表新包已通过相同验证。
+`0.1.0-rc.2` 候选包和发布材料已准备完成，尚未创建公开发行版。当前验证结果及发布条件见[发布检查表](docs/release-checklist.md)。早期 `rc.1` 的归档和验收记录保留为历史证据，不代表新包已通过相同验证。
 
 ## 功能
 

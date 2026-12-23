@@ -62,7 +62,8 @@ export const probeProxy = proxyProbe();
 // Direct authenticated loopback HTTP only. Environment proxies, redirects,
 // controller paths and response text are never delegated to the page.
 export function controllerProbe({ requestFor = http.request, timeoutMs = 8500 } = {}) {
-  return function measure({ controllerPort, controllerSecret, url, signal }) {
+  return function measure({ controllerPort, controllerSecret, url, signal, tag = 'selected' }) {
+    if (typeof tag !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(tag)) throw new Error('INVALID_OPERATION');
     const target = latencyURL(url);
     return new Promise((resolve, reject) => {
       let request, response, timer, retry, done = false;
@@ -79,7 +80,7 @@ export function controllerProbe({ requestFor = http.request, timeoutMs = 8500 } 
         if (done) return;
         request = requestFor({
           host: '127.0.0.1', port: controllerPort, method: 'GET', agent: false, maxHeaderSize: 8192,
-          path: `/proxies/selected/delay?${new URLSearchParams({ url: target, timeout: '8000' })}`,
+          path: `/proxies/${tag}/delay?${new URLSearchParams({ url: target, timeout: '8000' })}`,
           headers: { Authorization: `Bearer ${controllerSecret}` },
         }, incoming => {
           response = incoming;
@@ -180,4 +181,107 @@ export function nodeTester({ runtimeFor = openExitRuntime, attach = attachHostRu
   };
 }
 
-export const testNode = nodeTester();
+export const testNode = async options => {
+  const batch = await testNodes({ ...options, selected: [options.selected] });
+  if (batch.cancelled) throw new Error('TEST_CANCELLED');
+  const result = batch.results[0];
+  if (result.error) throw new Error(result.error);
+  return result.latencyMs;
+};
+
+// Trusted scheduler shared with deterministic adapters. A free worker takes
+// the next item immediately, without waiting for its slower neighbours.
+export async function runNodeWorkers(targets, work, { signal, concurrency = 10, onResult = () => {} } = {}) {
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 10) throw new Error('INVALID_OPERATION');
+  let cursor = 0, fatal;
+  const results = [];
+  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, async () => {
+    while (!signal?.aborted && !fatal && cursor < targets.length) {
+      const target = targets[cursor++];
+      try {
+        const result = await work(target);
+        if (result !== undefined) { results.push(result); onResult(result); }
+      } catch (error) { fatal ??= error; }
+    }
+  }));
+  if (fatal) throw fatal;
+  return { results, cancelled: Boolean(signal?.aborted) };
+}
+
+export function nodeBatchTester({ runtimeFor = openExitRuntime, attach = attachHostRuntime,
+  probe = measureDelay, startupMs = 10000, nodeMs = 10000 } = {}) {
+  return async function testNodes({ directory, store, registry, selected, group, signal, onResult }) {
+    if (signal?.aborted) return { results: [], cancelled: true };
+    const stage = temporaryPrivateDirectory(directory, 'node-test-'), controller = new AbortController();
+    let runtime, closing, targets, startupExpired = false;
+    const stop = () => {
+      controller.abort();
+      closing ??= runtime?.close();
+      closing?.catch(() => {});
+    };
+    signal?.addEventListener('abort', stop, { once: true });
+    const startup = setTimeout(() => { startupExpired = true; stop(); }, startupMs);
+    try {
+      const [port, controllerPort] = await freePorts();
+      const auth = randomBytes(32).toString('base64url'), controllerSecret = randomBytes(32).toString('base64url');
+      if (signal?.aborted) stop();
+      if (controller.signal.aborted) {
+        if (startupExpired) throw new Error('TEST_TIMEOUT');
+        return { results: [], cancelled: true };
+      }
+      const isolated = {
+        view: () => ({ exits: [{ id: 'probe', generation: 1, port, enabled: true }] }),
+        prepareCoreConfig(_id, _generation, options) {
+          const prepared = store.prepareNodeTestBatchConfig(selected, { ...options, controllerPort, controllerSecret, group });
+          targets = prepared.targets;
+          return { proxyAuth: auth, plan: prepared.plan };
+        },
+      };
+      runtime = attach(runtimeFor({ directory: stage, store: isolated, registry }));
+      await runtime.start('probe', 1);
+      clearTimeout(startup);
+      if (controller.signal.aborted) {
+        if (startupExpired) throw new Error('TEST_TIMEOUT');
+        return { results: [], cancelled: true };
+      }
+      if (!targets?.length) throw new Error('INVALID_NODE_MATERIAL');
+      const alive = () => runtime.status().some(row => row.exit === 'probe' && row.state === 'running' && row.ingress === 'forwarding');
+      return await runNodeWorkers(targets, async target => {
+        if (!alive()) { stop(); throw new Error('RUNTIME_NOT_RUNNING'); }
+        const own = new AbortController(), abort = () => own.abort();
+        controller.signal.addEventListener('abort', abort, { once: true });
+        let expired = false;
+        const timer = setTimeout(() => { expired = true; own.abort(); }, nodeMs);
+        if (controller.signal.aborted) own.abort();
+        const result = { selected: target.selected, latencyMs: null, error: null };
+        try {
+          result.latencyMs = await probe({ port, auth, controllerPort, controllerSecret,
+            url: target.url, tag: target.tag, signal: own.signal });
+          if (expired) throw new Error('TEST_TIMEOUT');
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          result.latencyMs = null;
+          result.error = expired ? 'TEST_TIMEOUT' : ['TEST_TIMEOUT', 'TEST_TLS_FAILED', 'TEST_RESPONSE_INVALID'].includes(error?.message)
+            ? error.message : 'TEST_CONNECTION_FAILED';
+        } finally {
+          clearTimeout(timer); controller.signal.removeEventListener('abort', abort);
+        }
+        if (controller.signal.aborted) return;
+        if (!alive()) { stop(); throw new Error('RUNTIME_NOT_RUNNING'); }
+        return result;
+      }, { signal: controller.signal, onResult });
+    } catch (error) {
+      if (startupExpired) throw new Error('TEST_TIMEOUT');
+      if (signal?.aborted) return { results: [], cancelled: true };
+      if (['CORE_CHECK_FAILED', 'INVALID_NODE_MATERIAL'].includes(error?.message)) throw new Error('TEST_CONFIG_FAILED');
+      throw error;
+    } finally {
+      clearTimeout(startup);
+      signal?.removeEventListener('abort', stop);
+      if (runtime) await (closing ?? runtime.close());
+      rmSync(stage, { recursive: true });
+    }
+  };
+}
+
+export const testNodes = nodeBatchTester();

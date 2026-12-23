@@ -710,3 +710,43 @@ test('download acknowledges before completion, survives that response closing an
   assert.equal(result.outcome,'completed');assert.deepEqual(result.result,{id:'artifact'});
   assert.equal(writes,1);assert.equal(signalSeen.aborted,false);
 });
+
+test('node batch receipts expose incremental results and only the owning operating session can stop them',timeout,async t=>{
+  let publish, signalSeen, release, calls=0;
+  const entered=new Promise(resolve=>{release=resolve;});
+  const row={id:'node/s/1/n',status:'passed',latencyMs:72,checkedAt:123,error:null};
+  const store={view:()=>({sources:[],nodes:[],groups:[],exits:[]}),close(){}};
+  const f=await fixture(t,{profileManager:{open:()=>store},backendFactory:()=>({
+    status:()=>[],view:()=>({safe:true}),close(){},
+    async execute(action,_data,signal,progress){
+      assert.equal(action,'node.batch');calls++;signalSeen=signal;publish=progress;release();
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+      return {id:'node-batch',results:[row],cancelled:true};
+    },
+  })});
+  // This adapter has no process to clean up. Closing must remain idempotent.
+  const owner=(await f.pair((await f.issue('operate')).code)).json().token;
+  const other=(await f.pair((await f.issue('operate')).code)).json().token;
+  const manage=(await f.pair((await f.issue('manage')).code)).json().token;
+  const command={operation:'b'.repeat(32),action:'node.batch',data:{selected:[{source:'s',revision:1,node:'n'}]}};
+  const call=(path,token,body)=>f.call(path,{method:'POST',token,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await call('/api/operations',owner,command)).status,202);
+  await entered;publish(row);
+  assert.equal(signalSeen.aborted,false);
+  const first=await call('/api/operations/status',owner,{operation:command.operation,after:0});
+  assert.deepEqual(first.json().progress,{total:1,after:0,completed:1,results:[row]});
+  assert.deepEqual((await call('/api/operations/status',owner,{operation:command.operation,after:1})).json().progress.results,[]);
+  assert.equal((await call('/api/operations/status',owner,{operation:command.operation,after:2})).status,400);
+  assert.equal((await call('/api/operations/cancel',other,{operation:command.operation})).status,403);
+  assert.equal((await call('/api/operations/cancel',manage,{operation:command.operation})).status,403);
+  assert.equal(signalSeen.aborted,false);
+  assert.equal((await call('/api/operations',owner,command)).status,202);assert.equal(calls,1);
+  await call('/api/operations/cancel',owner,{operation:command.operation});
+  assert.equal(signalSeen.aborted,true);
+  let result;
+  for(let count=0;count<20;count++){
+    result=(await call('/api/operations/status',owner,{operation:command.operation,after:1})).json();
+    if(result.outcome!=='pending')break;
+  }
+  assert.equal(result.outcome,'completed');assert.equal(result.result.cancelled,true);assert.equal(calls,1);
+});

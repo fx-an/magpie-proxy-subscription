@@ -530,3 +530,84 @@ test('download polling reads the original receipt until completion and never res
   assert.deepEqual(await job,{id:'artifact'});assert.equal(posts,1);assert.equal(polls,2);
   assert.equal(f.api.blocked,false);
 });
+
+async function advance(f, delay) {
+  const timer=[...f.delays].find(([,value])=>value===delay);
+  assert(timer,`missing ${delay}ms timer`);
+  const [id]=timer,callback=f.timers.get(id);
+  f.timers.delete(id);f.delays.delete(id);callback();await flush();
+}
+const batchSelected=[{source:'s',revision:1,node:'a'},{source:'s',revision:1,node:'b'}];
+const batchRows=batchSelected.map(row=>({id:`node/${row.source}/${row.revision}/${row.node}`,
+  status:'passed',latencyMs:51,checkedAt:123,error:null}));
+const batchView=()=>({...view('S'),backend:{tests:[],core:{version:'test',active:{artifact:null},archive:{},artifacts:[]},scheduler:{running:false}}});
+test('node polling merges incremental results before completion and uses one receipt without replay',async()=>{
+  let posts=0,polls=0,command;const progress=[];
+  const f=fixture(async(path,options)=>{
+    if(path==='api/pair')return json({token,scope:'operate'});
+    if(path==='api/state')return json({status:'paired',profileConnected:true});
+    if(path==='api/profile')return json(batchView());
+    if(path==='api/operations'){
+      posts++;command=JSON.parse(options.body);
+      return json({operation:command.operation,action:command.action,outcome:'pending'});
+    }
+    assert.equal(path,'api/operations/status');polls++;
+    assert.deepEqual(JSON.parse(options.body),{operation:command.operation,after:polls-1});
+    return json(polls===1?{operation:command.operation,action:command.action,outcome:'pending',
+      progress:{total:2,after:0,completed:1,results:[batchRows[0]]}}:
+      {operation:command.operation,action:command.action,outcome:'completed',
+        result:{id:'node-batch',results:batchRows,cancelled:false}});
+  });
+  await f.connect();
+  const job=f.api.run('node.batch',{selected:batchSelected},value=>progress.push(value));await flush();
+  await advance(f,200);
+  assert.equal(f.api.snapshot.backend.tests[0].id,batchRows[0].id);
+  assert.equal(progress[0].completed,1);assert.equal(f.api.busy,true);
+  await advance(f,200);
+  assert.deepEqual(await job,{id:'node-batch',results:batchRows,cancelled:false});
+  assert.equal(posts,1);assert.equal(polls,2);assert.equal(progress.at(-1).completed,2);assert.equal(f.api.blocked,false);
+});
+
+test('stop waits for the original batch acknowledgement so a fast click cannot miss its task',async()=>{
+  const accepted=deferred();let command,cancels=0;
+  const f=fixture(async(path,options)=>{
+    if(path==='api/pair')return json({token,scope:'operate'});
+    if(path==='api/state')return json({status:'paired',profileConnected:true});
+    if(path==='api/profile')return json(batchView());
+    if(path==='api/operations'){
+      command=JSON.parse(options.body);await accepted.promise;
+      return json({operation:command.operation,action:command.action,outcome:'pending'});
+    }
+    if(path==='api/operations/cancel'){
+      cancels++;assert.deepEqual(JSON.parse(options.body),{operation:command.operation});
+      return json({operation:command.operation,action:command.action,outcome:'pending'});
+    }
+    assert.equal(path,'api/operations/status');
+    return json({operation:command.operation,action:command.action,outcome:'completed',
+      result:{id:'node-batch',results:[],cancelled:true}});
+  });
+  await f.connect();const job=f.api.run('node.batch',{selected:batchSelected});await flush();
+  const stopping=f.api.cancelTest();await flush();assert.equal(cancels,0);
+  accepted.resolve();await flush();await stopping;assert.equal(cancels,1);
+  await advance(f,200);assert.equal((await job).cancelled,true);assert.equal(f.api.blocked,false);
+});
+
+test('lost progress status preserves uncertainty and completed results without resubmitting a batch',async()=>{
+  let command,posts=0,polls=0;
+  const f=fixture(async(path,options)=>{
+    if(path==='api/pair')return json({token,scope:'operate'});
+    if(path==='api/state')return json({status:'paired',profileConnected:true});
+    if(path==='api/profile')return json(batchView());
+    if(path==='api/operations'){
+      posts++;command=JSON.parse(options.body);
+      return json({operation:command.operation,action:command.action,outcome:'pending'});
+    }
+    polls++;if(polls>1)throw Error('connection lost');
+    return json({operation:command.operation,action:command.action,outcome:'pending',
+      progress:{total:2,after:0,completed:1,results:[batchRows[0]]}});
+  });
+  await f.connect();const job=f.api.run('node.batch',{selected:batchSelected});
+  const failed=assert.rejects(job,/OPERATION_UNKNOWN/);await flush();
+  await advance(f,200);await advance(f,200);await failed;
+  assert.equal(posts,1);assert.equal(f.api.blocked,true);assert.equal(f.api.snapshot.backend.tests.length,1);
+});

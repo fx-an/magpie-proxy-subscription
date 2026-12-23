@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pageBackend, createPageBackend } from '../plugin/src/page-backend.mjs';
 import { openProfile } from '../plugin/index.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
+import { runNodeWorkers } from '../plugin/src/node-test.mjs';
 
 const catalog = JSON.stringify({ proxies: [{ name: 'N', type: 'socks5', server: 'proxy.invalid', port: 1080 }] });
 async function fixture(t, overrides = {}) {
@@ -37,7 +38,11 @@ async function fixture(t, overrides = {}) {
   const backend = pageBackend({ runtimeFor: () => runtime, registryFor: () => registry, attach: value => value,
     releaseFor: () => ({ version: '1.19.35', platform: process.platform, arch: process.arch,
       archive: { name: 'pinned.gz', size: 4, url: 'https://example.invalid/pinned', sha256: '1'.repeat(64) } }),
-    ...overrides })({ root, store, defaultConnector: overrides.defaultConnector });
+    ...overrides,
+    ...(overrides.nodeTest && !overrides.nodeBatch ? {nodeBatch:options=>runNodeWorkers(options.selected,async selected=>({
+      selected,latencyMs:await overrides.nodeTest({...options,selected}),error:null,
+    }),options)} : {}),
+  })({ root, store, defaultConnector: overrides.defaultConnector });
   t.after(async () => { await backend.close(); store.close(); rmSync(root, { recursive: true, force: true }); });
   return { root, store, source, exit, node, backend, calls, runtime };
 }
@@ -216,7 +221,7 @@ test('backend shutdown cancels node tests and waits for their cleanup before clo
   assert.deepEqual(f.calls,['close-runtime','close-registry']);
 });
 
-test('node batches and simultaneous callers share at most three running tests and retain group result identities', async t => {
+test('simultaneous node callers serialize their cores and retain group result identities', async t => {
   let active=0,maximum=0;
   const calls=[];
   const f=await fixture(t,{nodeTest:async({selected,group})=>{
@@ -226,7 +231,7 @@ test('node batches and simultaneous callers share at most three running tests an
   const selected={source:f.source,revision:f.node.revision,node:f.node.id};
   const jobs=Array.from({length:8},(_,group)=>f.backend.execute('node.test',{selected,group}));
   await Promise.all(jobs);
-  assert.equal(maximum,3);assert.equal(active,0);assert.equal(calls.length,8);
+  assert.equal(maximum,1);assert.equal(active,0);assert.equal(calls.length,8);
   assert.equal(f.backend.view().tests.length,8);
   assert(f.backend.view().tests.every(row=>row.id.includes('/group/')));
   const batch=await f.backend.execute('node.batch',{selected:[selected]});
@@ -244,6 +249,38 @@ test('a rejected batch waits for its other running tests to finish cleanup befor
   const selected={source:f.source,revision:f.node.revision,node:f.node.id};
   await assert.rejects(f.backend.execute('node.batch',{selected:[{...selected,node:'stale'},selected]}),/STALE_CATALOG/);
   assert.equal(completed,1);
+});
+
+test('multiple batches share one core slot while each batch fills ten measurement workers',async t=>{
+  let cores=0,maxCores=0,workers=0,maxWorkers=0,starts=0;
+  const f=await fixture(t,{nodeBatch:async options=>{
+    cores++;starts++;maxCores=Math.max(maxCores,cores);
+    try{return await runNodeWorkers(options.selected,async selected=>{
+      workers++;maxWorkers=Math.max(maxWorkers,workers);
+      await new Promise(resolve=>setTimeout(resolve,3));workers--;
+      return {selected,latencyMs:44,error:null};
+    },options);}finally{cores--;}
+  }});
+  const selected=Array.from({length:15},(_,i)=>({source:f.source,revision:f.node.revision,node:`n${i}`}));
+  const progress=[];
+  const [first,second]=await Promise.all([
+    f.backend.execute('node.batch',{selected},undefined,row=>progress.push(row)),
+    f.backend.execute('node.batch',{selected,group:1}),
+  ]);
+  assert.equal(starts,2);assert.equal(maxCores,1);assert.equal(maxWorkers,10);
+  assert.equal(first.results.length,15);assert.equal(second.results.length,15);assert.equal(progress.length,15);
+  assert.equal(f.backend.view().tests.length,30);assert.deepEqual(f.calls,[]);
+});
+
+test('shutdown aborts a shared batch and waits for its cleanup before closing the registry',async t=>{
+  let entered,cleaned=false;const started=new Promise(resolve=>{entered=resolve;});
+  const f=await fixture(t,{nodeBatch:async({signal})=>{
+    entered();await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+    await new Promise(resolve=>setImmediate(resolve));cleaned=true;return {results:[],cancelled:true};
+  }});
+  const job=f.backend.execute('node.batch',{selected:[{source:f.source,revision:f.node.revision,node:f.node.id}]});
+  await started;await f.backend.close();
+  assert.equal((await job).cancelled,true);assert.equal(cleaned,true);assert.deepEqual(f.calls,['close-runtime','close-registry']);
 });
 
 test('default proxy operations use the runtime queue, protect stop and resume after graceful runtime reset', async t => {

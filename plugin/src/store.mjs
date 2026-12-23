@@ -1,4 +1,4 @@
-import { buildCoreConfig, buildNodeTestConfig } from './core-config.mjs';
+import { buildCoreConfig, buildNodeTestConfig, buildNodeBatchTestConfig } from './core-config.mjs';
 import { defaultLatencyURL, latencyURL } from './latency-policy.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { evaluateBindingChange, evaluateBindingRestore } from './binding-policy.mjs';
@@ -868,6 +868,43 @@ export function openStore(directory, key, existing = false) {
         const { protocol, connection } = nodeMaterial(selected);
         return controllerPort === undefined ? buildCoreConfig(protocol, connection, { port, auth }) :
           buildNodeTestConfig(protocol, connection, { port, auth, controllerPort, controllerSecret });
+      })();
+    },
+    prepareNodeTestBatchConfig(selections, { group, ...options } = {}) {
+      return db.transaction(() => {
+        requireState(Array.isArray(selections) && selections.length > 0 && selections.length <= 5000, 'INVALID_OPERATION');
+        const first = selections[0];
+        requireState(selections.every(row => row.source === first.source && row.revision === first.revision) &&
+          new Set(selections.map(row => row.node)).size === selections.length, 'INVALID_OPERATION');
+        selection(first);
+        requireState(!one('SELECT 1 FROM exits WHERE port=? UNION ALL SELECT 1 FROM retired_ports WHERE port=?',
+          options.port, options.port), 'PORT_RESERVED');
+        const rows = db.query('SELECT * FROM nodes WHERE source=? AND revision=? ORDER BY rowid').all(first.source, first.revision);
+        const nodes = new Set(rows.map(row => row.id));
+        let url = defaultLatencyURL, allowed = nodes;
+        if (group !== undefined) {
+          requireState(Number.isInteger(group) && group >= 0 && group < 256, 'INVALID_OPERATION');
+          const revision = one('SELECT * FROM revisions WHERE source=? AND revision=?', first.source, first.revision);
+          const { groups } = readCatalogDetails(secrets, revision, rows);
+          requireState(groups[group], 'UNKNOWN_GROUP');
+          url = latencyURL(groups[group].testURL);
+          allowed = new Set();
+          const visited = new Set(), collect = index => {
+            if (visited.has(index)) return;
+            visited.add(index);
+            for (const member of groups[index].members) {
+              if (member.node !== undefined) allowed.add(member.node);
+              else collect(member.group);
+            }
+          };
+          collect(group);
+        }
+        const targets = selections.map((row, index) => {
+          requireState(nodes.has(row.node) && allowed.has(row.node), 'UNKNOWN_NODE');
+          return Object.freeze({ selected: Object.freeze({ ...row }), tag: `probe-${index}`, url });
+        });
+        const plan = buildNodeBatchTestConfig(selections.map(nodeMaterial), options);
+        return Object.freeze({ plan, targets: Object.freeze(targets) });
       })();
     },
     prepareCoreConfig(id, generation, { port, auth } = {}) {

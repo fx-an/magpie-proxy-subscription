@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openProfile, coreBackend } from '../plugin/index.mjs';
 import { temporaryPrivateDirectory, createPrivateDirectory } from '../plugin/src/filesystem.mjs';
-import { nodeTester } from '../plugin/src/node-test.mjs';
+import { nodeTester, nodeBatchTester } from '../plugin/src/node-test.mjs';
 
 const [registryDirectory] = process.argv.slice(2);
 assert(registryDirectory && process.argv.length === 3);
@@ -226,9 +226,32 @@ try {
   }
   assert.equal(headRequests,4);
   console.log('PASS real Mihomo unified delay uses private authenticated controllers and two HEAD requests per node without changing active exits');
+  let batchStarts=0,batchStops=0;
+  const batchLatency=nodeBatchTester({runtimeFor:options=>{
+    const owned=openExitRuntime(options);
+    return {...owned,start(...args){batchStarts++;return owned.start(...args);},
+      async close(){batchStops++;return owned.close();}};
+  }});
+  const batchSelected=store.view().nodes.filter(row=>row.source===delaySource)
+    .map(row=>({source:delaySource,revision:row.revision,node:row.id}));
+  const batchResults=[],beforeBatchHEAD=headRequests;
+  const measured=await batchLatency({directory,store,registry,selected:batchSelected,group:0,onResult:row=>batchResults.push(row)});
+  assert.equal(measured.cancelled,false);assert.equal(measured.results.length,2);assert.equal(batchResults.length,2);
+  assert(measured.results.every(row=>row.error===null&&Number.isInteger(row.latencyMs)&&row.latencyMs>0));
+  assert.equal(headRequests-beforeBatchHEAD,4);assert.equal(batchStarts,1);assert.equal(batchStops,1);
+  assert.deepEqual(store.view(),latencyBefore);assert.deepEqual(runtime.status(),statuses);
+  console.log('PASS one real isolated Mihomo core tests two named nodes concurrently with four HEAD requests and leaves account runtimes unchanged');
   await close(httpProxy);
+  const beforeFailedBatch=headRequests;
+  const partial=await batchLatency({directory,store,registry,selected:batchSelected,group:0});
+  assert.equal(partial.results.filter(row=>row.error!==null).length,1);
+  assert.equal(partial.results.filter(row=>row.error===null).length,1);
+  assert.equal(headRequests-beforeFailedBatch,2,'failed node must not reach the target directly');
+  assert.equal(batchStarts,2);assert.equal(batchStops,2);
+  assert.deepEqual(store.view(),latencyBefore);assert.deepEqual(runtime.status(),statuses);
+  console.log('PASS one failed node stays failed while its peer succeeds in the same shared core without a direct fallback');
   assert.equal((await transfer(exits.http, 'http', 'must-not-bypass')).failed, true);
-  assert.equal(delivered, 12, 'unavailable node must never become a direct origin request');
+  assert.equal(delivered, 18, 'unavailable node must never become a direct origin request');
   assert.equal((await transfer(exits.socks5, 'http', 'independent-exit')).failed, false);
   console.log('PASS unavailable HTTP node fails closed while the separate SOCKS5 exit keeps transferring');
   const next = store.view().nodes.find(row => row.name === 'socks5');
@@ -248,8 +271,8 @@ try {
     await close(reservation);
   }
   console.log('PASS real-core live snapshot switch retains the public port and credentials, then owned ports release');
-  assert.equal(delivered, 14);
-  assert.deepEqual(hits, { http: 5, socks5: 7 });
+  assert.equal(delivered, 20);
+  assert.deepEqual(hits, { http: 6, socks5: 9 });
 } catch (error) {
   console.error(JSON.stringify({ hits, delivered, fixtureErrors: errors, runtime: runtime?.status() }));
   throw error;

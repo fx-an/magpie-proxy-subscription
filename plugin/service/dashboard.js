@@ -19,6 +19,7 @@
       NO_ACTIVE_CORE: '请先安装代理内核，再测试连接。', RUNTIME_NOT_RUNNING: '代理尚未运行，请先为账号启用代理。',
       TEST_CANCELLED: '测试已停止。', TEST_TIMEOUT: '连接超时', TEST_TLS_FAILED: '安全连接失败',
       TEST_CONNECTION_FAILED: '连接失败', TEST_RESPONSE_INVALID: '测试站点响应异常',
+      TEST_CONFIG_FAILED: '测速配置未通过内核检查，请单独测试节点定位问题。原有代理保持不变。',
       INVALID_TEST_URL: '分组测试地址无效，请更新订阅。', UNKNOWN_GROUP: '分组已变化，请重新选择。',
       CORE_DOWNLOAD_FAILED: '内核下载失败，请检查能否访问 GitHub 后重试，也可使用离线导入。',
       CORE_DOWNLOAD_TIMEOUT: '内核下载超时，请稍后重试，或使用离线导入。',
@@ -160,19 +161,21 @@
       testRun = { cancelled: false, done: 0, total: exit ? 1 : nodes.length, keys: new Set(), source: source?.id };
       let passed = 0;
       try {
-        for (let offset = 0; offset < (exit ? 1 : nodes.length); offset += 3) {
-          if (testRun.cancelled || !page.connected) break;
-          const chunk = nodes.slice(offset, offset + 3);
-          testRun.keys = new Set(exit ? [`exit/${exit.id}/${exit.generation}`] : chunk.map(node => `node/${nodeKey(node)}`));
-          render();
-          const selected = chunk.map(node => ({source:node.source,revision:node.revision,node:node.id}));
-          const result = await page.run(exit ? 'exit.test' : chunk.length === 1 ? 'node.test' : 'node.batch', exit
-            ? {exit:exit.id,generation:exit.generation}
-            : {selected:chunk.length === 1 ? selected[0] : selected, ...context});
-          const results = result.results ?? [result];
-          passed += results.filter(row => row.status === 'passed').length;
-          testRun.done += results.length; testRun.keys.clear(); render();
-        }
+        testRun.keys = new Set(exit ? [`exit/${exit.id}/${exit.generation}`] : nodes.map(node => `node/${nodeKey(node)}`));
+        render();
+        const selected = nodes.map(node => ({source:node.source,revision:node.revision,node:node.id}));
+        const result = await page.run(exit ? 'exit.test' : 'node.batch', exit
+          ? {exit:exit.id,generation:exit.generation} : {selected, ...context}, progress => {
+            if (!testRun) return;
+            testRun.done = progress.completed;
+            passed += progress.results.filter(row => row.status === 'passed').length;
+            for (const row of progress.results) testRun.keys.delete(row.id.replace(/\/group\/\d+$/, ''));
+            render();
+          });
+        const results = result.results ?? [result];
+        passed = results.filter(row => row.status === 'passed').length;
+        testRun.done = results.length; testRun.cancelled ||= result.cancelled === true;
+        testRun.keys.clear(); render();
         notice(`${testRun.cancelled ? '已停止后续测速。' : `${scope}连接测试完成。`}已测 ${testRun.done} 项，通过 ${passed} 项${testRun.done > passed ? `，未通过 ${testRun.done - passed} 项` : ''}。`);
       } finally { testRun = undefined; }
     });
@@ -279,8 +282,12 @@
     const batch=actionButton('测试筛选节点',()=>runTests([...sourceNodes]),'quiet');
     batch.setAttribute('aria-label','测速当前筛选节点');batch.disabled ||= !sourceNodes.length||!coreReady()||!page.operates;tools.append(batch);
     if(testRun?.source === current.id){
-      const cancel=el('button','quiet',testRun.cancelled?'正在结束…':'停止后续测速');cancel.type='button';cancel.disabled=testRun.cancelled;
-      cancel.addEventListener('click',()=>{testRun.cancelled=true;renderProxies();});
+      const cancel=el('button','quiet',testRun.cancelled?'正在结束…':'停止测速');cancel.type='button';cancel.disabled=testRun.cancelled;
+      cancel.addEventListener('click',async()=>{
+        testRun.cancelled=true;renderProxies();
+        try { await page.cancelTest(); }
+        catch { if(testRun){testRun.cancelled=false;renderProxies();notice('停止请求尚未确认，请重试。');} }
+      });
       tools.append(el('span','test-progress',`已测 ${testRun.done} / ${testRun.total}`),cancel);
     }
     nodeHeader.append(el('span','node-count',`${sourceNodes.length} / ${totalNodes} 节点`),tools);card.append(nodeHeader);

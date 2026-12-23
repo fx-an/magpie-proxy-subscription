@@ -141,6 +141,14 @@ test('node latency returns the core measurement and uses only the private authen
   assert.equal(url.searchParams.get('url'), defaultLatencyURL);
   assert.equal(f.calls, 1); assert.equal(f.destroyed, 2);
 });
+test('batch controller selects the fixed internal node tag directly and rejects paths or externally supplied names',async()=>{
+  const f=controllerFixture();
+  assert.equal(await f.probe({...controllerInput,tag:'probe-17'}),87);
+  assert.equal(new URL(f.options.path,'http://127.0.0.1').pathname,'/proxies/probe-17/delay');
+  for(const tag of ['../selected','probe/17','proxy?secret=x','', 'x'.repeat(81)])
+    assert.throws(()=>f.probe({...controllerInput,tag}),/INVALID_OPERATION/);
+  assert.equal(f.calls,1);
+});
 test('core errors, redirects, malformed or oversized results never retry a node or expose upstream data', async () => {
   for (const [options, code] of [
     [{status:504}, 'TEST_TIMEOUT'], [{status:408}, 'TEST_TIMEOUT'],
@@ -201,10 +209,11 @@ test('ten-second node deadline cancels startup and drains its runtime before rem
   await assert.rejects(run({directory:root,store:{nodeTestURL:()=>defaultLatencyURL},selected}),/TEST_TIMEOUT/);
   assert(closed);assert.deepEqual(readdirSync(root),[]);
 });
-test('node batch command is bounded to three unique nodes from one revision and optional group context', () => {
+test('node batch command is bounded to 5000 unique nodes from one revision and optional group context', () => {
   const command={operation:'a'.repeat(32),action:'node.batch',data:{selected:[selected,{...selected,node:'n2'}],group:0}};
   assert.equal(validatePageOperation(command),command);assert(requiresOperatingScope(command.action));
-  for(const data of [{selected:[]},{selected:Array(4).fill(selected)},{selected:[selected,selected]},
+  assert.equal(validatePageOperation({...command,data:{selected:Array.from({length:5000},(_,i)=>({...selected,node:`n${i}`}))}}).action,'node.batch');
+  for(const data of [{selected:[]},{selected:Array.from({length:5001},(_,i)=>({...selected,node:`n${i}`}))},{selected:[selected,selected]},
     {selected:[selected,{...selected,node:'n2',revision:2}]},{...command.data,group:-1},{...command.data,url:'http://evil.invalid'}])
     assert.throws(()=>validatePageOperation({...command,data}),/INVALID_OPERATION/);
 });

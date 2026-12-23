@@ -370,7 +370,7 @@
     if (await readState()) status.textContent = message;
     updateControls();
   }
-  async function operate(action, supplied) {
+  async function operate(action, supplied, onProgress) {
     if (!token || !writes() || writing || unresolved || !snapshot) return;
     if (isAccountAction(action) ? !accounts() : !manages() && !operates()) return;
     if ((runtimeActionIds.includes(action.replace('.', '-')) || ['core.download','node.test','node.batch','exit.test'].includes(action)) && !operates()) return;
@@ -384,6 +384,8 @@
     if (token !== current) { writing = false; updateControls(); return; }
     generation++;
     const receipt = { operation: operationId(), action };
+    let acknowledge;
+    Object.defineProperty(receipt, 'accepted', { value: new Promise(resolve => { acknowledge = resolve; }) });
     unresolved = receipt;
     writing = true;
     clearInputs();
@@ -396,6 +398,7 @@
         method: 'POST', headers: { Authorization: `Bearer ${current}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...receipt, data }),
       }, action === 'core.download' ? 195000 : 60000);
+      acknowledge(reply.operation === receipt.operation && ['pending', 'completed', 'failed'].includes(reply.outcome));
       if (action === 'core.download') {
         const deadline = Date.now() + 195000;
         while (reply.operation === receipt.operation && reply.outcome === 'pending') {
@@ -407,6 +410,49 @@
             body: JSON.stringify({ operation: receipt.operation }),
           });
         }
+      }
+      if (action === 'node.batch') {
+        const expected = new Set(data.selected.map(row =>
+          `node/${row.source}/${row.revision}/${row.node}${data.group === undefined ? '' : `/group/${data.group}`}`));
+        const seen = new Set();
+        const accept = results => {
+          if (!Array.isArray(results) || results.length > data.selected.length) throw new Error('INVALID_RECEIPT');
+          for (const row of results) {
+            if (!expected.has(row.id) || !['passed', 'failed'].includes(row.status) ||
+                !Number.isSafeInteger(row.checkedAt) ||
+                (row.status === 'passed' ? !Number.isInteger(row.latencyMs) || row.latencyMs < 1 || row.latencyMs > 65535 || row.error !== null
+                  : row.latencyMs !== null || !['TEST_TIMEOUT', 'TEST_TLS_FAILED', 'TEST_RESPONSE_INVALID', 'TEST_CONNECTION_FAILED'].includes(row.error)))
+              throw new Error('INVALID_RECEIPT');
+          }
+          const fresh = results.filter(row => !seen.has(row.id));
+          for (const row of fresh) seen.add(row.id);
+          if (snapshot?.backend) {
+            const measurements = new Map(snapshot.backend.tests?.map(row => [row.id, row]) ?? []);
+            for (const row of fresh) measurements.set(row.id, row);
+            snapshot = { ...snapshot, backend: { ...snapshot.backend, tests: [...measurements.values()] } };
+          }
+          onProgress?.({ completed: seen.size, results: fresh });
+          updateControls();
+        };
+        while (reply.operation === receipt.operation && reply.outcome === 'pending') {
+          await new Promise(resolve => setTimeout(resolve, 200));
+          if (token !== current || unresolved !== receipt) return;
+          reply = await call('api/operations/status', {
+            method: 'POST', headers: { Authorization: `Bearer ${current}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ operation: receipt.operation, after: seen.size }),
+          });
+          if (token !== current || unresolved !== receipt) return;
+          if (reply.operation !== receipt.operation) throw new Error('INVALID_RECEIPT');
+          if (reply.outcome === 'pending' && reply.progress) {
+            const progress = reply.progress;
+            if (progress.total !== data.selected.length || progress.after !== seen.size ||
+                !Array.isArray(progress.results) || progress.completed !== seen.size + progress.results.length ||
+                progress.completed > progress.total || new Set(progress.results.map(row => row.id)).size !== progress.results.length ||
+                progress.results.some(row => seen.has(row.id))) throw new Error('INVALID_RECEIPT');
+            accept(progress.results);
+          }
+        }
+        if (reply.outcome === 'completed') accept(reply.result?.results);
       }
       if (token !== current) return;
       await finishOperation(reply);
@@ -422,7 +468,7 @@
           status.textContent = '操作结果未知，不会自动重试。';
         }
       }
-    } finally { writing = false; updateControls(); }
+    } finally { acknowledge(false); writing = false; updateControls(); }
   }
   for (const id of [...actionIds, ...runtimeActionIds]) element(id).addEventListener('click', () => operate(id.replace('-', '.')));
   for (const [id, action] of accountActions) element(id).addEventListener('click', () => operate(action));
@@ -515,8 +561,19 @@
       accountObservation = accountBinding = accountPreview = undefined;
       renderAccount(); updateControls();
     },
-    async run(action, data) {
-      const reply = await operate(action, data);
+    async cancelTest() {
+      if (!token || !operates() || unresolved?.action !== 'node.batch') throw new Error('OPERATION_UNAVAILABLE');
+      const receipt = unresolved, current = token;
+      if (!await receipt.accepted) throw new Error('OPERATION_UNKNOWN');
+      if (token !== current || unresolved !== receipt) return;
+      const reply = await call('api/operations/cancel', {
+        method: 'POST', headers: { Authorization: `Bearer ${current}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation: receipt.operation }),
+      });
+      if (token !== current || reply.operation !== receipt.operation) throw new Error('INVALID_RECEIPT');
+    },
+    async run(action, data, onProgress) {
+      const reply = await operate(action, data, onProgress);
       if (!reply) throw new Error(unresolved ? 'OPERATION_UNKNOWN' : 'OPERATION_UNAVAILABLE');
       if (reply.outcome !== 'completed') throw new Error(reply.error ?? 'OPERATION_FAILED');
       if (['partial', 'not_applied', 'unknown', 'conflict'].includes(reply.result?.outcome)) throw new Error('OPERATION_UNKNOWN');

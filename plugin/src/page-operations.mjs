@@ -57,7 +57,8 @@ const knownErrors = new Set([
   'FETCH_FAILED', 'FETCH_TIMEOUT', 'FETCH_CANCELLED', 'DESTINATION_BLOCKED',
   'REDIRECT_BLOCKED', 'REDIRECT_LIMIT', 'RESPONSE_TOO_LARGE', 'UNSUPPORTED_ENCODING', 'HTTP_FAILED',
   'INVALID_OPERATION', 'OPERATION_CANCELLED',
-  'TEST_CANCELLED', 'TEST_TIMEOUT', 'TEST_CONNECTION_FAILED', 'TEST_TLS_FAILED', 'TEST_RESPONSE_INVALID',
+  'TEST_CANCELLED', 'TEST_TIMEOUT', 'TEST_CONNECTION_FAILED', 'TEST_TLS_FAILED', 'TEST_RESPONSE_INVALID', 'TEST_CONFIG_FAILED',
+  'RUNTIME_CLEANUP_FAILED',
   'RUNTIME_NOT_RUNNING', 'NO_ACTIVE_CORE',
   'RUNTIME_UNAVAILABLE', 'INVALID_CORE_ARCHIVE', 'CORE_IMPORT_FAILED', 'CORE_INSTALLATION_DAMAGED',
   'CORE_DOWNLOAD_FAILED', 'CORE_DOWNLOAD_TIMEOUT', 'CORE_DOWNLOAD_CANCELLED', 'CORE_DOWNLOAD_BLOCKED',
@@ -107,7 +108,7 @@ export function validatePageOperation(command) {
     Buffer.byteLength(data.input) > 0 && Buffer.byteLength(data.input) <= 4 * 1024 * 1024);
   if (Object.hasOwn(data, 'selected')) {
     const selections = action === 'node.batch' ? data.selected : [data.selected];
-    requireValue(Array.isArray(selections) && selections.length >= 1 && selections.length <= 3);
+    requireValue(Array.isArray(selections) && selections.length >= 1 && selections.length <= (action === 'node.batch' ? 5000 : 1));
     for (const selected of selections) requireValue(exact(selected, ['source', 'revision', 'node']) &&
       identifier(selected.source) && identifier(selected.node) && generation(selected.revision));
     if (action === 'node.batch') requireValue(new Set(selections.map(row => row.node)).size === selections.length &&
@@ -138,7 +139,7 @@ export function createPageOperations({ store, fetcher, backend, bindings } = {})
   if (!store || typeof store.view !== 'function' || (fetcher !== undefined && typeof fetcher !== 'function'))
     throw new Error('INVALID_PAGE_OPERATIONS');
   return Object.freeze({
-    async execute(command, signal) {
+    async execute(command, signal, publish) {
       validatePageOperation(command);
       if (signal?.aborted) throw new Error('OPERATION_CANCELLED');
       const { action, data } = command;
@@ -162,7 +163,7 @@ export function createPageOperations({ store, fetcher, backend, bindings } = {})
       }
       if (requiresOperatingScope(action)) {
         if (!backend) throw new Error('RUNTIME_UNAVAILABLE');
-        return backend.execute(action, data, signal);
+        return backend.execute(action, data, signal, publish);
       }
       switch (action) {
         case 'source.add':

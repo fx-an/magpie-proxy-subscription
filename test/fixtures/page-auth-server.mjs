@@ -7,6 +7,7 @@ import { createMagpieProfileManager } from '../../plugin/src/magpie-profile.mjs'
 import { startMagpiePageHost } from '../../plugin/src/page-host.mjs';
 import { createBindingOperations } from '../../plugin/src/binding-operations.mjs';
 import { pageBackend } from '../../plugin/src/page-backend.mjs';
+import { runNodeWorkers } from '../../plugin/src/node-test.mjs';
 import { createMagpieAdmin } from '../../plugin/src/magpie-admin.mjs';
 import { modernSubscription, vlessNode, hysteria2Node, anytlsNode } from './modern-subscription.mjs';
 const [root, port = '0'] = process.argv.slice(2);
@@ -37,9 +38,7 @@ const coreStateFile=join(root,'synthetic-core.json');
 const coreState=()=>existsSync(coreStateFile)?JSON.parse(readFileSync(coreStateFile,'utf8')):{generation:0,artifact:null,imported:false};
 const downloadFile=join(root,'synthetic-download.json');
 let activeTests=0,maxActiveTests=0;
-const backendFactory=pageBackend({
-  attach:value=>value,
-  nodeTest:async({store,selected,group,signal})=>{
+const syntheticNodeTest=async({store,selected,group,signal})=>{
     store.nodeTestURL(selected,group);
     activeTests++;maxActiveTests=Math.max(maxActiveTests,activeTests);
     const saveStats=()=>writeFileSync(join(root,'synthetic-test-concurrency.json'),JSON.stringify({active:activeTests,max:maxActiveTests}),{mode:0o600});
@@ -47,14 +46,33 @@ const backendFactory=pageBackend({
     try {
     const traceFile=join(root,'synthetic-node-tests.json');
     const trace=existsSync(traceFile)?JSON.parse(readFileSync(traceFile,'utf8')):[];
-    trace.push({...selected,...(group===undefined?{}:{group})});writeFileSync(traceFile,JSON.stringify(trace),{mode:0o600});
+    trace.push({...selected,...(group===undefined?{}:{group}),startedAt:Date.now()});writeFileSync(traceFile,JSON.stringify(trace),{mode:0o600});
     const delayFile=join(root,'synthetic-node-delay.json');
-    await new Promise(resolve=>setTimeout(resolve,existsSync(delayFile)?JSON.parse(readFileSync(delayFile,'utf8')).delay:180));
-    if(signal.aborted)throw Error('TEST_CANCELLED');
+    const delays=existsSync(delayFile)?JSON.parse(readFileSync(delayFile,'utf8')):{delay:180};
     const node=store.view().nodes.find(row=>row.id===selected.node);
+    await new Promise(resolve=>{
+      const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
+      const timer=setTimeout(done,delays.byName?.[node?.name]??delays.delay);signal.addEventListener('abort',done,{once:true});
+      if(signal.aborted)done();
+    });
+    if(signal.aborted)throw Error('TEST_CANCELLED');
     if(node?.name.includes('Tokyo'))throw Error('TEST_TIMEOUT');
     return node?.name.includes('Node 119')?31:127;
     } finally {activeTests--;saveStats();}
+  };
+const backendFactory=pageBackend({
+  attach:value=>value,
+  nodeTest:syntheticNodeTest,
+  nodeBatch:async options=>{
+    options.store.prepareNodeTestBatchConfig(options.selected,{group:options.group,port:31111,auth:Buffer.alloc(32,1).toString('base64url'),
+      controllerPort:31112,controllerSecret:Buffer.alloc(32,2).toString('base64url')});
+    const file=join(root,'synthetic-test-cores.json');
+    const stats=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{starts:0,stops:0,active:0,maxActive:0};
+    stats.starts++;stats.active++;stats.maxActive=Math.max(stats.maxActive,stats.active);writeFileSync(file,JSON.stringify(stats),{mode:0o600});
+    try{return await runNodeWorkers(options.selected,async selected=>{
+      try{return {selected,latencyMs:await syntheticNodeTest({...options,selected}),error:null};}
+      catch(error){if(options.signal.aborted)return;return {selected,latencyMs:null,error:error.message};}
+    },options);}finally{stats.active--;stats.stops++;writeFileSync(file,JSON.stringify(stats),{mode:0o600});}
   },
   exitProbe:async()=>82,
   download:async()=>{

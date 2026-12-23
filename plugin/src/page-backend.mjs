@@ -7,7 +7,7 @@ import { openExitRuntime } from './core-runtime.mjs';
 import { attachHostRuntime } from './host-lifecycle.mjs';
 import { createExitOperations } from './profile-operations.mjs';
 import { downloadCoreArchive } from './core-download.mjs';
-import { testNode, probeProxy } from './node-test.mjs';
+import { testNode, testNodes, probeProxy } from './node-test.mjs';
 import { nodeTestId } from './latency-policy.mjs';
 import { createDefaultProxy } from './default-proxy.mjs';
 
@@ -20,6 +20,7 @@ export function pageBackend({
   releaseFor = coreRelease,
   download = downloadCoreArchive,
   nodeTest = testNode,
+  nodeBatch = testNodes,
   exitProbe = probeProxy,
 } = {}) {
   return function createPageBackend({ root, store, defaultConnector }) {
@@ -41,7 +42,12 @@ export function pageBackend({
     const defaults = createDefaultProxy({ store, connector: defaultConnector,
       enable: (id, generation) => exits.enable(id, generation), status: () => runtime.status() });
     const queues = new Map(), jobs = new Set(), shutdown = new AbortController(), tests = new Map();
-    let scheduler, closing, closed = false, testLane = 0;
+    let scheduler, closing, closed = false;
+    function remember(result) {
+      if (tests.size >= 2048 && !tests.has(result.id)) tests.delete(tests.keys().next().value);
+      tests.set(result.id, Object.freeze(result));
+      return result;
+    }
     function serialize(key, signal, work) {
       const previous = queues.get(key) ?? Promise.resolve();
       const job = previous.catch(() => {}).then(() => {
@@ -89,8 +95,8 @@ export function pageBackend({
           defaultProxy: defaults.view(),
         };
       },
-      execute(action, data, signal) {
-        const key = action === 'node.test' ? `node/${testLane++ % 3}` :
+      execute(action, data, signal, publish = () => {}) {
+        const key = action.startsWith('node.') ? 'node' :
           action.startsWith('exit.') || action.startsWith('runtime.') || action.startsWith('default.') ? 'execution'
           : action.startsWith('source.') ? `source/${data.source}` : action.split('.')[0];
         return serialize(key, signal, async () => {
@@ -101,15 +107,28 @@ export function pageBackend({
             case 'default.reconcile': return defaults.reconcile(data.generation);
             case 'default.release': return defaults.release(data.generation);
             case 'node.batch': {
-              if (!Array.isArray(data.selected) || !data.selected.length || data.selected.length > 3)
+              if (!Array.isArray(data.selected) || !data.selected.length || data.selected.length > 5000 ||
+                new Set(data.selected.map(row => row.node)).size !== data.selected.length ||
+                !data.selected.every(row => row.source === data.selected[0].source && row.revision === data.selected[0].revision))
                 throw new Error('INVALID_OPERATION');
-              const results = await Promise.all(data.selected.map(selected =>
-                backend.execute('node.test', { selected, ...(data.group === undefined ? {} : { group: data.group }) }, signal)
-                  .then(result => ({ result }), error => ({ error }))));
-              // Wait for every owned core to drain before releasing the receipt.
-              const failed = results.find(row => row.error);
-              if (failed) throw failed.error;
-              return { id: 'node-batch', results: results.map(row => row.result) };
+              const controller = new AbortController(), abort = () => controller.abort(), results = [];
+              signal?.addEventListener('abort', abort, { once: true });
+              shutdown.signal.addEventListener('abort', abort, { once: true });
+              if (signal?.aborted || shutdown.signal.aborted) abort();
+              try {
+                const batch = await nodeBatch({ directory: directories.execution, store, registry, selected: data.selected,
+                  group: data.group, signal: controller.signal, onResult(row) {
+                    const result = remember({ id: nodeTestId(row.selected, data.group), status: row.error ? 'failed' : 'passed',
+                      latencyMs: row.error ? null : row.latencyMs, checkedAt: Date.now(),
+                      error: row.error ? ['TEST_TIMEOUT', 'TEST_TLS_FAILED', 'TEST_RESPONSE_INVALID'].includes(row.error)
+                        ? row.error : 'TEST_CONNECTION_FAILED' : null });
+                    results.push(result); publish(result);
+                  } });
+                return { id: 'node-batch', results, cancelled: batch.cancelled };
+              } finally {
+                signal?.removeEventListener('abort', abort);
+                shutdown.signal.removeEventListener('abort', abort);
+              }
             }
             case 'node.test':
             case 'exit.test': {
@@ -153,9 +172,7 @@ export function pageBackend({
                 shutdown.signal.removeEventListener('abort', abort);
               }
               result.checkedAt = Date.now();
-              if (tests.size >= 2048 && !tests.has(id)) tests.delete(tests.keys().next().value);
-              tests.set(id, Object.freeze(result));
-              return result;
+              return remember(result);
             }
             case 'core.import': {
               // Base64 transports one already selected file. It never names a

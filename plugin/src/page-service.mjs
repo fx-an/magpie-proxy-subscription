@@ -165,7 +165,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
       if (path.startsWith('/api/auth/')) {
         if (await authHTTP.publicRoute(req, res, path, browser)) { prune(); return; }
       }
-      const operationPath = ['/api/operations', '/api/operations/status'].includes(path);
+      const operationPath = ['/api/operations', '/api/operations/status', '/api/operations/cancel'].includes(path);
       if (!files.has(path) && !['/internal/pairing', '/api/pair', '/api/state', '/api/profile', '/api/session'].includes(path) &&
           !operationPath && !['/api/auth/session', '/api/auth/preferences', '/api/auth/logout-all', '/api/auth/accounts', '/api/auth/accounts/connect', '/api/auth/accounts/reconcile', '/api/auth/accounts/clear-pending', '/api/auth/accounts/disconnect'].includes(path))
         throw fail(404, 'not_found');
@@ -283,14 +283,32 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         const command = await bodyJSON(req, { pairing: false, limit: 32 * 1024 * 1024 });
         prune();
         if (!sessions.has(token)) throw fail(401, 'unauthorized');
-        if (path === '/api/operations/status') {
-          if (Object.keys(command).join(',') !== 'operation' ||
+        if (path === '/api/operations/status' || path === '/api/operations/cancel') {
+          const cancelling = path === '/api/operations/cancel', hasOffset = Object.hasOwn(command, 'after');
+          if (Object.keys(command).sort().join(',') !== (hasOffset && !cancelling ? 'after,operation' : 'operation') ||
+              hasOffset && (!Number.isInteger(command.after) || command.after < 0 || command.after > 5000) ||
               typeof command.operation !== 'string' ||
               !/^[a-f0-9]{32}$/.test(command.operation)) throw fail(400, 'invalid_operation');
           const found = operations.get(command.operation);
           if (found && (found.owner || sessions.get(token).authId) && found.owner !== sessions.get(token).authId) throw fail(403, 'operation_owner_required');
           if (found && !sessions.get(token).authId && (found.scope === 'accounts') !== (sessions.get(token).scope === 'accounts'))
             throw fail(403, 'account_session_required');
+          if (cancelling) {
+            const current = sessions.get(token);
+            if (current.authId ? !can(current, 'runtime.operate') : current.scope !== 'operate')
+              throw fail(403, 'operating_session_required');
+            if (!found) throw fail(404, 'operation_unknown');
+            if (found && !current.authId && found.session !== token) throw fail(403, 'operation_owner_required');
+            if (found && found.action !== 'node.batch') throw fail(400, 'invalid_operation');
+            found?.controller?.abort();
+          }
+          if (hasOffset && found?.action !== 'node.batch') throw fail(400, 'invalid_operation');
+          if (found?.progress && !found.response) {
+            const after = command.after ?? 0;
+            if (after > found.progress.length) throw fail(400, 'invalid_operation');
+            return send(200, { operation: command.operation, action: found.action, outcome: 'pending',
+              progress: { total: found.total, after, completed: found.progress.length, results: found.progress.slice(after) } });
+          }
           return send(200, found?.response ?? { operation: command.operation,
             outcome: found ? 'pending' : 'unknown' });
         }
@@ -321,6 +339,8 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             Math.min(2147483647, Math.max(1, sessions.get(token).expires - now())));
           timeout.unref?.();
           operation = { digest, outcome: 'pending', scope: sessions.get(token).scope, owner: current.authId,
+            action: command.action, session: token, controller,
+            ...(command.action === 'node.batch' ? { progress: [], total: command.data.selected.length } : {}),
             expires: sessions.get(token).expires + SESSION_TTL };
           operations.set(command.operation, operation);
           const owned = operation;
@@ -358,7 +378,9 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             }
             if (closing || !sessions.has(token) || res.destroyed && !res.writableEnded || controller.signal.aborted)
               throw new Error('OPERATION_CANCELLED');
-            const result = await createPageOperations({ store, backend, bindings }).execute(command, controller.signal);
+            const result = await createPageOperations({ store, backend, bindings }).execute(command, controller.signal, row => {
+              if (owned.progress && owned.progress.length < owned.total) owned.progress.push(row);
+            });
             return { operation: command.operation, action: command.action, outcome: 'completed', result };
           };
           owned.promise = (requiresAccountScope(command.action) && authorization
@@ -370,6 +392,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
             owned.response = response;
             return response;
           }).finally(() => {
+            owned.controller = undefined;
             clearTimeout(timeout);
             res.removeListener('close', abort);
             const active = jobs.get(token);
@@ -379,7 +402,7 @@ export async function startPageService({ port = 0, now = Date.now, profileManage
         }
         // Downloads outlive short HTTP connections on some native WebViews.
         // Acknowledge once and keep the same owned receipt for read-only polls.
-        if (command.action === 'core.download' && operation.outcome === 'pending')
+        if (['core.download', 'node.batch'].includes(command.action) && operation.outcome === 'pending')
           return send(202, { operation: command.operation, action: command.action, outcome: 'pending' });
         const response = await operation.promise;
         prune();

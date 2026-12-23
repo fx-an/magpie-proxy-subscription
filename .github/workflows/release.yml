@@ -3,6 +3,14 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      macos_arm64_runner:
+        description: Official macOS ARM64 image
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
 permissions:
   contents: read
 concurrency:
@@ -46,9 +54,9 @@ jobs:
       contents: read
     uses: ./.github/workflows/platforms.yml
     with:
-      macos_arm64_runner: macos-15
+      macos_arm64_runner: ${{ inputs.macos_arm64_runner || 'macos-26' }}
   build:
-    needs: [plan, validate]
+    needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:

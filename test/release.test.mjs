@@ -216,7 +216,10 @@ test('workflow publishes only tag pushes after the reused six-platform validatio
   assert('workflow_call' in platforms.on);
   assert.deepEqual(workflow.jobs.publish.needs, ['plan', 'validate', 'build']);
   assert.match(workflow.jobs.publish.if, /github.event_name == 'push'/);
-  assert.deepEqual(workflow.jobs.build.needs, ['plan', 'validate']);
+  assert.deepEqual(workflow.jobs.build.needs, ['plan']);
+  assert.equal(workflow.on.workflow_dispatch.inputs.macos_arm64_runner.default, 'macos-26');
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.macos_arm64_runner.options, ['macos-26', 'macos-15']);
+  assert(platforms.on.push.paths.includes('.github/workflows/release.yml'));
   assert.equal(workflow.jobs.build.outputs.artifact_id, '${{ steps.distribution.outputs.artifact-id }}');
   const upload = workflow.jobs.build.steps.find(step => step.id === 'distribution');
   assert.match(upload.with.name, /github.run_attempt/);

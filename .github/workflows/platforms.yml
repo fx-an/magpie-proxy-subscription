@@ -1,9 +1,9 @@
 name: Platform backend and core checks
 on:
   push:
-    paths: ['plugin/**', 'test/**', 'scripts/**', '.gitattributes', '.github/workflows/platforms.yml']
+    paths: ['plugin/**', 'test/**', 'scripts/**', '.gitattributes', '.github/workflows/platforms.yml', '.github/workflows/release.yml']
   pull_request:
-    paths: ['plugin/**', 'test/**', 'scripts/**', '.gitattributes', '.github/workflows/platforms.yml']
+    paths: ['plugin/**', 'test/**', 'scripts/**', '.gitattributes', '.github/workflows/platforms.yml', '.github/workflows/release.yml']
   workflow_dispatch:
   workflow_call:
     inputs:

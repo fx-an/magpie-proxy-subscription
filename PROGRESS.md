@@ -1294,3 +1294,9 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 本机官方 Magpie **0.1.7053** 原生窗口已加载新实现，五个账号均能读取。Codex 与 Gemini 可更改，其余三个账号因既有状态或迁移限制保持只读。实际绑定匹配「美西2」，运行与 forwarding 均为 1，默认代理继续 active。HTTPS 检测 **819 ms** 通过，账号绑定、供应商文件、原生默认设置及出口配置摘要前后相同。账号保存和模型请求均为 0，未修改系统代理或 TUN。证明 `/private/tmp/mps-compat-installed-proof.json`。
 - 本机重载前存在 `RUNTIME_OWNER_UNAVAILABLE`，完整保留旧 execution 目录后重开。宿主随后再次替换并出现旧占用，未将首次窗口状态作为持续恢复证明。确认没有插件内核后再次完整保留运行材料，通过正式 `runtime.reset` 恢复同一出口，恢复证据 `/private/tmp/mps-compat-recovery.json`。本批没有实现异常退出的租约自动接管，也没有创建正式发行版。
 - 策略与边界记录于 `docs/account-compatibility.md`。完成实现后推送并核对精确提交的 CI，结果另行追加。
+
+#### 账号兼容优化交付核对
+
+- 实现提交 `360656b10fe9fc5ae11bee0bac56b2a362719655` 已推送。本机后续两次独立复核继续确认五个账号可读、原绑定匹配、唯一出口 forwarding、默认代理 running，HTTPS 检测分别 **434 ms** 与 **428 ms**。供应商、绑定、原生设置与出口配置均保持原值。`/private/tmp/mps-compat-installed-proof.json` 当前保留最后一轮结果。
+- 精确提交运行 `51280616576` 首轮 Linux x64/ARM64、Windows x64/ARM64 全部通过。两个 macOS 任务在测试开始前被取消，GitHub 注解为未获取托管运行器，并提示 macOS ARM64 容量限制。该轮整体 failure，没有计为六平台通过。
+- 仅重跑未完成任务后，macOS x64 已通过。第二轮最新状态为五个平台通过、macOS ARM64 仍在排队，不能计为六平台最终通过。运行与逐任务元数据分别保存在 `/private/tmp/mps-compat-ci-run.json`、`/private/tmp/mps-compat-ci-jobs.json`。本机 macOS ARM64 回归和原生验证单独记录，未替代远端尚未执行的项目。

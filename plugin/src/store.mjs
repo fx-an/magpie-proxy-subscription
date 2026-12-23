@@ -15,6 +15,7 @@ import { refreshOwner, recoverRefreshes } from './refresh.mjs';
 import { vault } from './vault.mjs';
 import { supportedProtocols } from './connection.mjs';
 import { defaultProxyRecord, readDefaultProxyRow } from './default-proxy-record.mjs';
+import { subscriptionChange } from './subscription-changes.mjs';
 
 function requireState(ok, code) { if (!ok) throw new Error(code); }
 function label(value) {
@@ -968,9 +969,19 @@ export function openStore(directory, key, existing = false) {
             .map(row => reports.has(row.id) ? { ...row, importReport: reports.get(row.id) } : row),
           nodes, groups,
           exits: db.query(`SELECT e.id,e.name,e.source,e.revision,e.node,e.generation,e.port,e.enabled,n.name AS nodeName,
+            s.revision AS latestRevision,
             NOT EXISTS(SELECT 1 FROM nodes cur WHERE cur.source=e.source AND cur.revision=s.revision AND cur.id=e.node) AS needsReview
             FROM exits e JOIN sources s ON s.id=e.source JOIN nodes n ON n.source=e.source AND n.revision=e.revision AND n.id=e.node
-            WHERE e.retired=0 ORDER BY e.rowid`).all().map(row => ({ ...row, host: '127.0.0.1', enabled: !!row.enabled, needsReview: !!row.needsReview })),
+            WHERE e.retired=0 ORDER BY e.rowid`).all().map(({ latestRevision, ...row }) => {
+              const change = subscriptionChange(row, latestRevision, bySource.get(row.source) ?? []);
+              return { ...row, host: '127.0.0.1', enabled: !!row.enabled, needsReview: !!row.needsReview,
+                ...(change ? { subscriptionChange: { ...change,
+                  accounts: one(`SELECT count(*) AS n FROM account_bindings WHERE
+                    (exit_id=? AND phase NOT IN ('draft','restored')) OR pending_exit_id=?`, row.id, row.id).n,
+                  defaultProxy: Boolean(defaultReference(row.id)),
+                } } : {}),
+              };
+            }),
         };
       })();
     },

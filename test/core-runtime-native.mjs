@@ -79,7 +79,7 @@ try {
     assert.equal(readdirSync(directory).filter(name => name.startsWith('core-runtime-')).length, 0);
     await assert.rejects(reserve(port), error => error.code === 'EADDRINUSE');
   }
-  await runtime.close(); assert.deepEqual(readdirSync(directory), []);
+  await runtime.close(); assert.deepEqual(readdirSync(directory), ['runtime.lock.sqlite']);
   assert.equal(process.listenerCount('exit'), exitListeners);
   const available = await reserve(port); await new Promise(yes => available.close(yes));
   process.stdout.write(`native ${process.platform}/${process.arch} runtime: authenticated starts, one live snapshot switch, unauthenticated ingress refusal, stop and close passed; host attachment released\n`);

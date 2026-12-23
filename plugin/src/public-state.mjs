@@ -37,6 +37,14 @@ export function publicState(store, runtime) {
     id: row.id, name: row.name, source: row.source, revision: row.revision, node: row.node,
     generation: row.generation, port: row.port, host: '127.0.0.1', enabled: Boolean(row.enabled),
     needsReview: Boolean(row.needsReview), nodeName: row.nodeName,
+    ...(row.subscriptionChange ? { subscriptionChange: {
+      kind: row.subscriptionChange.kind, revision: row.subscriptionChange.revision,
+      accounts: row.subscriptionChange.accounts, defaultProxy: row.subscriptionChange.defaultProxy,
+      candidate: row.subscriptionChange.candidate && {
+        source: row.subscriptionChange.candidate.source, revision: row.subscriptionChange.candidate.revision,
+        node: row.subscriptionChange.candidate.node, name: row.subscriptionChange.candidate.name,
+      },
+    } } : {}),
   }));
   const statuses = runtime.status().map(row => ({
     exit: row.exit, generation: row.generation, state: row.state,

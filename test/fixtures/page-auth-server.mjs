@@ -109,6 +109,14 @@ const host = await startMagpiePageHost({ configDirectory: root, port: Number(por
   profileManager: {async open(){const store=await manager.open();return {...store,async refreshSource(source,options){
     const modeFile=join(root,'synthetic-subscription-mode.json');
     const mode=existsSync(modeFile)?JSON.parse(readFileSync(modeFile,'utf8')).mode:'legacy';
+    if(mode.startsWith('revision-')){
+      const original={name:'West Coast renamed',type:'socks5',server:'proxy.invalid',port:1080,username:'user',password:'node-private-canary'};
+      const other={name:'Tokyo 01',type:'http',server:'tokyo.invalid',port:8080};
+      return store.publishSubscription(store.beginRefresh(source,options.generation),JSON.stringify({proxies:
+        mode==='revision-removed'?[other]:
+        mode==='revision-ambiguous'?[{...original,port:1082},{...original,port:1083},other]:
+        [{...original,...(mode==='revision-changed'?{port:1081}:{})},other]}));
+    }
     if(mode==='title')return store.refreshSource(source,options,async()=>({bytes:'socks5://proxy.invalid:1080#West%20Coast%2002\nhttp://tokyo.invalid:8080#Tokyo%2001',title:'自动机场名称'}));
     if(mode==='anytls')return store.publishSubscription(store.beginRefresh(source,options.generation),Buffer.from(
       Array.from({length:83},(_,i)=>`anytls://synthetic-anytls-canary@node${i}.invalid:443?type=tcp&insecure=0&fp=chrome#AnyTLS%20${i}`).join('\n')).toString('base64'));

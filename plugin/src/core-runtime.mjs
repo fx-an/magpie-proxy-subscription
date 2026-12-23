@@ -322,6 +322,10 @@ export function coreRuntime({ check = checkCoreConfig, launch = spawn, startupMs
           }
           if (entry.server?.listening) entry.server.close();
         }
+        // Old private core stages may still contain unconfirmed child state.
+        // Recovery never deletes them or signals a PID found on disk. Only the
+        // new runtime can own the stable ingress and fresh internal secrets.
+        lease?.abandon();
       },
       close() {
         if (interrupted) return Promise.reject(new Error('RUNTIME_INTERRUPTED'));

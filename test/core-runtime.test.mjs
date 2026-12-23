@@ -120,7 +120,7 @@ test('start is single-flight, stop retains a rejecting port and close releases i
   assert.equal(readdirSync(f.directory).filter(x => x.startsWith('core-runtime-')).length, 0);
   assert.equal((await runtime.start(f.id, 2)).state, 'running'); assert.equal(f.children.length, 2);
   await runtime.close(); assert.equal(await occupied(f.port), false);
-  assert.deepEqual(readdirSync(f.directory), []);
+  assert.deepEqual(readdirSync(f.directory), ['runtime.lock.sqlite']);
 });
 
 test('profile operations disable through the runtime monitor and confirm the local stopped state', { timeout: 120000 }, async t => {
@@ -324,9 +324,10 @@ test('unexpected lease contents are preserved and never recursively deleted', { 
   assert.equal(existsSync(join(f.directory, 'runtime.owner', 'owner.json')), true);
   assert.equal(readFileSync(join(f.directory, 'runtime.owner', 'unknown'), 'utf8'), 'preserve me');
   await assert.rejects(f.open().start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
+  owner.abandon();
 });
 
-test('an independent owner blocks startup both while alive and after a crash', { timeout: 120000 }, async t => {
+test('a live independent owner blocks startup and a crashed v2 owner is recovered without deleting its record', { timeout: 120000 }, async t => {
   const f = await fixture(t);
   const worker = spawn(process.execPath, [fileURLToPath(new URL('./runtime-owner-worker.mjs', import.meta.url)), f.directory],
     { env: { ...process.env, BUN_INSTALL_AUTO: 'disable' }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
@@ -338,8 +339,11 @@ test('an independent owner blocks startup both while alive and after a crash', {
   const runtime = f.open();
   await assert.rejects(runtime.start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
   worker.kill('SIGKILL'); await done;
-  await assert.rejects(runtime.start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
-  assert.deepEqual(readFileSync(record), before); assert.equal(f.children.length, 0);
+  assert.equal((await runtime.start(f.id, 2)).state, 'running');
+  assert.notDeepEqual(readFileSync(record), before); assert.equal(f.children.length, 1);
+  const history = readdirSync(f.directory).filter(name => name.startsWith('recovered-owner-'));
+  assert.equal(history.length, 1);
+  assert.deepEqual(readFileSync(join(f.directory, history[0], 'owner.json')), before);
 });
 
 test('five exits use independent children and one selected executable', { timeout: 120000 }, async t => {
@@ -372,7 +376,7 @@ test('closing during startup cancels publication and cleans its temporary state'
   const outcome = assert.rejects(start, /RUNTIME_STOPPED/);
   await until(() => f.children.length === 1);
   await runtime.close(); await outcome;
-  assert.deepEqual(readdirSync(f.directory), []); assert.equal(await occupied(f.port), false);
+  assert.deepEqual(readdirSync(f.directory), ['runtime.lock.sqlite']); assert.equal(await occupied(f.port), false);
 });
 
 test('host exit interrupts owned children and keeps its lease and private material for review', { timeout: 120000 }, async t => {
@@ -387,8 +391,9 @@ test('host exit interrupts owned children and keeps its lease and private materi
   assert.equal(readdirSync(f.directory).filter(x => x.startsWith('core-runtime-')).length, 1);
   await assert.rejects(session.close(), /RUNTIME_INTERRUPTED/);
   await assert.rejects(session.start(f.id, 2), /RUNTIME_CLOSED/);
-  await assert.rejects(f.open().start(f.id, 2), /RUNTIME_OWNER_UNAVAILABLE/);
-  assert.equal(f.children.length, 1);
+  const replacement = f.open();
+  assert.equal((await replacement.start(f.id, 2)).state, 'running');
+  assert.equal(f.children.length, 2);
 });
 
 test('an interruption during graceful close never releases the lease after the child exits', { timeout: 120000 }, async t => {

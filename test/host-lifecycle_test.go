@@ -245,11 +245,12 @@ func TestProductHostLifecycle(t *testing.T) {
 				f.ask(t, "/close", 200)
 				t.Log("explicit close reaped the core and released the lease; replacement stayed idle until explicit start")
 			} else {
-				if f.ask(t, "/start", 409)["error"] != "RUNTIME_OWNER_UNAVAILABLE" {
-					t.Fatal("replacement took over an unconfirmed lease")
+				f.start(t)
+				if bytes.Equal(f.lease(t), before) {
+					t.Fatal("replacement reused the old owner record")
 				}
-				f.preserved(t, before)
-				t.Log("stock replacement reaped the core; unchanged lease refused a new explicit start")
+				f.ask(t, "/close", 200)
+				t.Log("stock replacement reaped the core and recovered the released OS lock with a fresh owner")
 			}
 		})
 	}

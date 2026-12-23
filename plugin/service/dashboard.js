@@ -1,7 +1,7 @@
 // Normal product workflow. Fixed commands and durable receipts stay in app.js.
 (() => {
   const get = id => document.getElementById(id), page = globalThis.mpsPage;
-  let selectedSource, editingSource;
+  let selectedSource, editingSource, updatingSnapshot;
   let view, rows = [], loadingAccounts = false, flowBusy = false, hadAccountAccess = false, pendingNode, confirmAction, returnToAssignment=false;
   const nodeKey = row => `${row.source}/${row.revision}/${row.id}`;
   let testRun, testSort = 'original', testFilter = '', groupFilter = '', displayedSource, expiryTimer;
@@ -193,6 +193,82 @@
       await page.run('exit.disable',{exit:exit.id,generation:exit.generation,confirm:true}); notice('代理已停用。');
     });
   }
+  const changeLabels = {
+    renamed: '节点已改名', changed: '同名节点的连接参数已变化', removed: '原节点已从订阅移除',
+    ambiguous: '存在多个同名节点', pending: '订阅地址已变化，等待更新',
+  };
+  function openSnapshot(exit) {
+    updatingSnapshot = { ...exit };
+    const change = exit.subscriptionChange;
+    get('snapshot-description').textContent = `${exit.name} · 当前保留 ${exit.nodeName}。${changeLabels[change?.kind] ?? '选择最新订阅中的节点'}。`;
+    const nodes = (view?.nodes ?? []).filter(node => node.source === exit.source);
+    const select = get('snapshot-node');
+    select.replaceChildren(new Option('请选择节点', ''), ...nodes.map(node =>
+      new Option(`${node.name} · ${node.protocol.toUpperCase()}`, node.id)));
+    select.value = change?.candidate?.node ?? '';
+    get('snapshot-status').textContent = '';
+    get('snapshot-confirm').checked = false;
+    get('save-snapshot').disabled = true;
+    globalThis.mpsDialogs.open('snapshot-dialog'); select.focus();
+  }
+  function changeDetails(source) {
+    const changed = (view?.exits ?? []).filter(exit => exit.source === source.id && exit.subscriptionChange);
+    if (!changed.length) return;
+    const details = el('details', 'subscription-changes'), summary = el('summary', '', `${changed.length} 个已保存代理有订阅变化`);
+    details.append(summary);
+    for (const exit of changed) {
+      const change = exit.subscriptionChange, item = el('div', 'subscription-change-row'), info = el('div');
+      info.append(el('strong', '', exit.name), el('p', '', changeLabels[change.kind]));
+      const affected = [
+        ...(change.accounts ? [`${change.accounts} 个账号绑定`] : []),
+        ...(change.defaultProxy ? ['默认代理'] : []),
+      ];
+      info.append(el('small', 'muted', affected.length ? `涉及${affected.join('、')}，当前配置保持不变。` : '当前保存的节点保持不变。'));
+      const update = actionButton('查看并更新', () => openSnapshot(exit), 'quiet');
+      update.disabled ||= !page.operates || !change.revision;
+      item.append(info, update); details.append(item);
+    }
+    return details;
+  }
+  const snapshotReady = () => {
+    get('save-snapshot').disabled = busy() || !page.operates || !get('snapshot-node').value || !get('snapshot-confirm').checked;
+  };
+  get('snapshot-node').addEventListener('change', () => { get('snapshot-confirm').checked = false; snapshotReady(); });
+  get('snapshot-confirm').addEventListener('change', snapshotReady);
+  get('save-snapshot').addEventListener('click', () => task(async () => {
+    if (!updatingSnapshot || !get('snapshot-confirm').checked) return;
+    const before = updatingSnapshot;
+    try {
+      const exit = view?.exits.find(row => row.id === before.id);
+      if (!exit || exit.generation !== before.generation) throw new Error('STALE_EXIT');
+      // A refresh while this dialog is open requires a fresh review.
+      const revision = before.subscriptionChange?.revision;
+      const node = view.nodes.find(row => row.source === before.source &&
+        row.revision === revision && row.id === get('snapshot-node').value);
+      if (!node) throw new Error('STALE_CATALOG');
+      const selected = { source: node.source, revision: node.revision, node: node.id };
+      if (exit.enabled && !running(exit)) await page.run('exit.enable', { exit: exit.id, generation: exit.generation, confirm: true });
+      await page.run(exit.enabled ? 'exit.switch' : 'exit.replace', {
+        exit: exit.id, generation: exit.generation, selected, confirm: true,
+      });
+      updatingSnapshot = undefined; get('snapshot-dialog').close();
+      notice('代理节点已更新，原端口、账号绑定和默认代理设置保持不变。');
+    } catch (error) {
+      if (['STALE_EXIT', 'STALE_CATALOG'].includes(error.message) && !page.blocked) {
+        await page.refresh();
+        const latest = view?.exits.find(row => row.id === before.id);
+        if (latest?.subscriptionChange) {
+          openSnapshot(latest);
+          get('snapshot-status').textContent = '订阅或代理已变化，请重新选择并确认。';
+        } else {
+          updatingSnapshot = undefined; get('snapshot-dialog').close();
+          notice('代理状态已变化，请查看最新配置。');
+        }
+        return;
+      }
+      throw error;
+    }
+  }, 'snapshot-status'));
   function renderRunning() {
     const exits = view?.exits.filter(exit => exit.enabled || running(exit)) ?? [];
     get('running-section').hidden = !exits.length;
@@ -271,6 +347,7 @@
       actionButton('编辑',()=>openSource(current),'quiet'),
       actionButton('删除',()=>confirm('删除订阅',`删除“${current.name}”及其目录。仍被代理使用的订阅会保留。`,async()=>{await page.run('source.delete',{source:current.id,generation:current.generation,confirm:true});notice('订阅已删除。');}),'quiet danger'));
     heading.append(info,actions);card.append(heading);
+    const changes = changeDetails(current); if (changes) card.append(changes);
     if (current.importReport) card.append(importDetails(current.importReport));
     const nodeHeader=el('div','node-header'),tools=el('div','node-tools');
     const selector=(label,options,value,change)=>{
@@ -418,6 +495,14 @@
       }
       identity.append(el('strong','',row.target),el('small','',`${row.providerName}${row.identityKind === 'key-id' ? ' · API Key' : ''}`));
       if(binding?.currentMatches===false)current.append(el('small','','当前配置与已保存绑定不同'));
+      if (binding?.currentMatches === true && exit?.subscriptionChange && !['draft','restored'].includes(binding.phase)) {
+        const changed = actionButton(changeLabels[exit.subscriptionChange.kind], () => {
+          selectedSource = exit.source; get('proxy-search').value = ''; switchTab('proxies'); renderProxies();
+          const details = get('proxy-list').querySelector('.subscription-changes');
+          if (details) { details.open = true; details.querySelector('summary').focus(); }
+        }, 'quiet subscription-change-link');
+        current.append(changed);
+      }
       if (!row.selectable) {
         const readonly=el('small','',row.readable?'仅查看':'状态待核对');
         readonly.title=row.reason==='ADMIN_UNSUPPORTED_DTO'
@@ -452,6 +537,7 @@
     get('save-source').disabled = !page.manages || busy(); get('install-core').disabled = !page.operates || !view?.backend || busy();
     get('reload-accounts').disabled = busy();
     get('open-settings').disabled = busy();
+    snapshotReady();
     renderProxies(); renderDefaultProxy(); renderAccounts(); updateAssignment();
     if (page.accounts && page.snapshot?.accountsAvailable && !page.busy && !page.blocked && !hadAccountAccess) {
       hadAccountAccess = true;

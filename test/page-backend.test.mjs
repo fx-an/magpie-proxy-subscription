@@ -407,3 +407,30 @@ test('default proxy operations use the runtime queue, protect stop and resume af
   await f.backend.execute('default.restore', { generation: f.backend.view().defaultProxy.generation, confirm: true });
   assert.equal(native, 'direct'); assert.equal(f.backend.view().defaultProxy.phase, 'unset');
 });
+
+test('reviewed subscription snapshot updates keep the active default proxy and never write native settings', async t => {
+  let native = 'direct'; const writes = [];
+  const f = await fixture(t, { defaultConnector: {
+    async readDefaultProxy() { return native; }, async writeDefaultProxy(value) { writes.push(value); native = value; },
+  } });
+  await f.backend.execute('default.set', { generation: 0, exit: f.exit, exitGeneration: 1, confirm: true });
+  const before = f.store.view().exits[0], auth = f.store.material(f.exit, before.generation).auth;
+  const defaults = f.store.readDefaultProxy(), setting = native;
+  f.store.publishSubscription(f.store.beginRefresh(f.source), JSON.stringify({
+    proxies: [{ name: 'N', type: 'socks5', server: 'changed.invalid', port: 1081 }],
+  }));
+  const change = f.store.view().exits[0].subscriptionChange;
+  assert.equal(change.kind, 'changed'); assert.equal(change.defaultProxy, true);
+  assert.equal(f.runtime.status()[0].generation, before.generation);
+  const { source, revision, node } = change.candidate;
+  const updated = await f.backend.execute('exit.switch', { exit: f.exit, generation: before.generation,
+    selected: { source, revision, node }, confirm: true });
+  assert.equal(updated.outcome, 'completed');
+  const after = f.store.view().exits[0];
+  assert.equal(after.subscriptionChange, undefined);
+  assert.equal(after.port, before.port); assert.equal(after.id, before.id);
+  assert.equal(f.store.material(f.exit, after.generation).auth, auth);
+  assert.deepEqual(f.store.readDefaultProxy(), defaults);
+  assert.equal(native, setting); assert.equal(writes.length, 1);
+  assert.equal(f.backend.view().defaultProxy.running, true);
+});

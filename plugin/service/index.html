@@ -16,6 +16,18 @@
     <button type="button" id="tab-accounts" role="tab" aria-selected="false" aria-controls="panel-accounts" tabindex="-1">账号配置</button>
   </nav>
   <p id="dashboard-notice" role="status" aria-live="polite" hidden></p>
+  <dialog id="snapshot-dialog" aria-labelledby="snapshot-title">
+    <header class="dialog-header"><h2 id="snapshot-title">更新代理节点</h2><button type="button" data-close-dialog aria-label="关闭节点更新">×</button></header>
+    <div class="form-stack">
+      <p id="snapshot-description"></p>
+      <label for="snapshot-node">更新为订阅中的节点</label>
+      <select id="snapshot-node"></select>
+      <p class="muted">原端口、账号绑定及默认代理设置保持不变。运行中的连接会短暂中断，切换失败时尝试恢复原节点。</p>
+      <label><input id="snapshot-confirm" type="checkbox">已确认所选节点，更新此代理</label>
+      <p id="snapshot-status" role="status"></p>
+      <div class="dialog-actions"><button id="save-snapshot" type="button" class="primary" disabled>更新代理</button></div>
+    </div>
+  </dialog>
   <section id="panel-proxies" role="tabpanel" aria-labelledby="tab-proxies">
     <section id="running-section" class="running-section" aria-labelledby="running-title" hidden><div class="section-heading"><h2 id="running-title">代理运行</h2><span id="running-count" class="muted"></span></div><div id="running-list"></div></section>
     <section class="default-proxy-card" aria-labelledby="default-proxy-title">
@@ -228,10 +240,12 @@
     <dialog id="help-dialog" aria-labelledby="help-title">
       <div class="dialog-header"><h2 id="help-title">使用帮助</h2><button id="close-help" type="button" aria-label="关闭帮助" autofocus>关闭</button></div>
       <section>
+        <h3>订阅变化</h3>
+        <p>订阅更新不会自动改变已保存代理。改名、同名连接参数变化、多个同名节点及节点移除会显示在订阅详情与对应账号行。点击“查看并更新”，确认所选节点后保留原端口、账号绑定和默认代理设置更新。切换会短暂关闭旧连接，失败时尝试恢复原节点。同名只作为待确认候选，不会静默替换。</p>
         <h3>默认代理与订阅名称</h3>
         <p>“核对”会重新读取 Magpie 默认代理，确认保存结果与插件记录是否一致，配置匹配时尝试恢复内核运行。账号行的“核对”用于确认上次保存结果。核对操作不会重复保存代理设置。</p>
         <p>在“代理”页的运行区下方设置默认代理，“账号配置”页可查看各账号的实际代理。默认代理保存到 Magpie 的全局代理设置。账号独立配置优先，其次为供应商专用代理，其余跟随默认代理。以后新增的账号也遵循此顺序。继承全局设置的 Magpie 插件下载、更新等请求也会受影响，局域网和回环请求继续按 Magpie 的原生规则处理，不修改系统代理或 TUN。</p>
-        <p>恢复原设置会还原启用前的 Magpie 默认值，保留各账号独立配置及已运行代理。检测到外部更改时先核对，可选择保留外部设置并解除管理。应用重新加载时，设置匹配则尝试恢复内核。宿主异常退出或强制重载留下无法核对的占用时，会停止自动恢复并提示核对，暂不自动接管。连通性请使用“验证账号代理”单独检查。</p>
+        <p>恢复原设置会还原启用前的 Magpie 默认值，保留各账号独立配置及已运行代理。检测到外部更改时先核对，可选择保留外部设置并解除管理。应用重新加载时，设置匹配则尝试恢复内核。宿主异常退出后，系统释放新版运行锁，新后台可恢复原出口。旧版或未知占用、端口冲突及权限异常会保留并提示核对。连通性请使用“验证账号代理”单独检查。</p>
         <p>订阅名称留空时自动读取服务方标题，没有有效标题时使用域名。手动填写的名称不会随刷新覆盖，旧名称保持不变。编辑时清空名称并更新订阅可恢复自动获取。</p>
         <h3>连接测试与测速</h3>
         <p>测速结果按延迟分色。小于 250 ms 为绿色，250–399 ms 为主题色，400 ms 起为橙色，失败或超时为红色。灰色表示未测试或测试中，具体状态同时用文字显示。</p>

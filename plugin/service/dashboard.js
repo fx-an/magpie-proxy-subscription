@@ -147,9 +147,17 @@
     const expired = Date.now() - result.checkedAt > 10 * 60000;
     return `${expired ? '上次 ' : ''}${result.status === 'passed' ? `${result.latencyMs} ms` : errorText({message:result.error})}`;
   }
-  function testStatus(result, exit = false) {
-    const label = el('span', `test-result${result?.status === 'passed' ? ' passed' : result ? ' failed' : ''}`, testLabel(result));
-    label.title = result ? `${result.status === 'passed' ? exit ? '账号代理 HTTPS 连接测试通过' : '节点统一延迟测试通过' : '本次连接测试未通过'} · ${new Date(result.checkedAt).toLocaleString()}。${exit ? '目标为 Google HTTPS 检测站点。' : '使用分组地址或默认 Google HTTP 检测站点。'}结果仅代表测试时的连接情况。` : '尚未验证实际网络连接';
+  function testClasses(result, testing = false) {
+    if (testing) return ' testing';
+    if (!result) return '';
+    if (result.status !== 'passed') return ' failed';
+    // Follow Clash Verge 2.6.0's display thresholds while keeping Magpie's palette.
+    return ` passed ${result.latencyMs >= 400 ? 'latency-slow' : result.latencyMs >= 250 ? 'latency-medium' : 'latency-fast'}`;
+  }
+  function testStatus(result, exit = false, testing = false) {
+    const label = el('span', `test-result${testClasses(result, testing)}`, testing ? '测试中…' : testLabel(result));
+    label.setAttribute('aria-busy', String(testing));
+    label.title = testing ? '正在验证账号代理的 HTTPS 连接' : result ? `${result.status === 'passed' ? exit ? '账号代理 HTTPS 连接测试通过' : '节点统一延迟测试通过' : '本次连接测试未通过'} · ${new Date(result.checkedAt).toLocaleString()}。${exit ? '目标为 Google HTTPS 检测站点。' : '使用分组地址或默认 Google HTTP 检测站点。'}结果仅代表测试时的连接情况。` : '尚未验证实际网络连接';
     return label;
   }
   async function runTests(nodes, exit, group = groupFilter) {
@@ -299,7 +307,8 @@
       info.append(name);
       if(active||exit?.enabled)info.append(el('small',active?'runtime-ready':'',active?'运行中':'待核对'));
       const result=measurement(node),testing=testRun?.keys.has(`node/${nodeKey(node)}`);
-      const test=actionButton(testing?'测试中…':testLabel(result),()=>runTests([node]),`node-test${result?.status==='passed'?' passed':result?' failed':''}`);
+      const test=actionButton(testing?'测试中…':testLabel(result),()=>runTests([node]),`node-test${testClasses(result,testing)}`);
+      test.setAttribute('aria-busy',String(Boolean(testing)));
       test.setAttribute('aria-label',`测速 ${node.name}`);test.title=testing?'正在测量节点统一延迟':`${testStatus(result).title.replace(/。$/,'')}。点击重新测速`;
       test.disabled ||= !coreReady()||!page.operates;
       row.append(protocol,info,test,actionButton('分配',()=>openAssignment(undefined,node),'assign-button'));list.append(row);
@@ -348,6 +357,9 @@
     get('restore-default-proxy').disabled = busy() || !page.operates;
     get('reconcile-default-proxy').hidden = !defaults || !defaults.exit && defaults.available;
     get('reconcile-default-proxy').textContent = defaults?.exit ? '核对' : '重新检测';
+    get('reconcile-default-proxy').title = defaults?.exit
+      ? '重新读取 Magpie 默认代理并核对保存结果，配置匹配时尝试恢复内核运行。'
+      : '重新检测本机 Magpie 默认代理设置接口。';
     get('reconcile-default-proxy').disabled = busy() || !page.operates;
     get('release-default-proxy').hidden = defaults?.phase !== 'conflict';
     get('release-default-proxy').disabled = busy() || !page.operates;
@@ -401,7 +413,7 @@
       if(binding?.currentMatches===true&&binding.phase!=='restored'&&binding.phase!=='draft'&&!binding.pending&&!binding.needsReview){
         const status=el('div','account-connection');
         status.append(el('small',running(exit)?'runtime-ready':'',running(exit)?'运行中':'代理未运行'));
-        if(running(exit)){status.append(testStatus(measurement(undefined,exit),true));const test=actionButton('验证账号代理',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
+        if(running(exit)){status.append(testStatus(measurement(undefined,exit),true,testRun?.keys.has(`exit/${exit.id}/${exit.generation}`)));const test=actionButton('验证账号代理',()=>runTests([],exit),'quiet');test.disabled ||= !page.operates;status.append(test);}
         current.append(status);
       }
       identity.append(el('strong','',row.target),el('small','',`${row.providerName}${row.identityKind === 'key-id' ? ' · API Key' : ''}`));
@@ -415,6 +427,7 @@
       }
       const needsReview = row.bindingState?.pending || row.bindingState?.needsReview;
       const change = actionButton(needsReview ? '核对' : '更改', () => needsReview ? reconcile(row) : openAssignment(row),'quiet');
+      if(needsReview)change.title='重新读取此账号代理，确认上次保存结果，不会重复保存。';
       const action=el('div');action.setAttribute('role','cell');action.append(change);
       change.disabled ||= !row.selectable; line.append(identity,current,action); return line;
     });

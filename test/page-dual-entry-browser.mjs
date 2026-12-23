@@ -250,6 +250,57 @@ try {
   assert.equal(await list.evaluate(element=>element.scrollTop>0),true);
   await page.getByRole('combobox',{name:'节点排序',exact:true}).selectOption('latency');
   assert.match(await page.locator('.node-row').first().innerText(),/Node 119/);
+  const colorNodes=[249,250,399,400,1200,null].map((latency,index)=>({
+    name:`Node ${String(index).padStart(3,'0')} 长名称测试`,latency,
+    grade:latency===null?'failed':latency>=400?'latency-slow':latency>=250?'latency-medium':'latency-fast',
+  }));
+  const colorFixture=join(config,'synthetic-node-delay.json');
+  writeFileSync(colorFixture,JSON.stringify({delay:40,byName:{[colorNodes[0].name]:500},
+    latencyByName:Object.fromEntries(colorNodes.filter(row=>row.latency!==null).map(row=>[row.name,row.latency])),
+    errorsByName:{[colorNodes[5].name]:'TEST_TIMEOUT'}}),{mode:0o600});
+  const colorButton=name=>page.getByRole('button',{name:`测速 ${name}`,exact:true});
+  assert.equal(await colorButton(colorNodes[0].name).innerText(),'未测试');
+  assert.equal(await colorButton(colorNodes[0].name).evaluate(button=>button.matches('.passed,.failed,.testing')),false);
+  for(const row of colorNodes){
+    await colorButton(row.name).click();
+    if(row===colorNodes[0]){
+      await colorButton(row.name).filter({hasText:'测试中…'}).waitFor();
+      assert.equal(await colorButton(row.name).getAttribute('aria-busy'),'true');
+      assert.equal(await colorButton(row.name).evaluate(button=>button.matches('.passed,.failed,.latency-fast,.latency-medium,.latency-slow')),false);
+    }
+    await colorButton(row.name).filter({hasText:row.latency===null?'连接超时':`${row.latency} ms`}).waitFor();
+    assert.equal(await colorButton(row.name).evaluate((button,grade)=>button.classList.contains(grade),row.grade),true);
+    assert.equal(await colorButton(row.name).getAttribute('aria-busy'),'false');
+  }
+  // A retest clears the previous success colour until the next result arrives.
+  await colorButton(colorNodes[0].name).click();
+  await colorButton(colorNodes[0].name).filter({hasText:'测试中…'}).waitFor();
+  assert.equal(await colorButton(colorNodes[0].name).evaluate(button=>button.classList.contains('latency-fast')),false);
+  assert.equal(await colorButton(colorNodes[1].name).evaluate(button=>button.disabled&&getComputedStyle(button).opacity==='1'),true);
+  await colorButton(colorNodes[0].name).filter({hasText:'249 ms'}).waitFor();
+  record('latency colours follow 249/250/399/400 ms boundaries, retain slow successes, mark failures red and clear old colours during retests');
+  for(const scheme of ['light','dark']){
+    await page.emulateMedia({colorScheme:scheme});
+    const palette=await page.locator('.source-nodes').evaluate(list=>{
+      const background=getComputedStyle(list.closest('.proxy-workspace')).backgroundColor;
+      return {background,colors:['latency-fast','latency-medium','latency-slow','failed'].map(grade=>
+        getComputedStyle(list.querySelector(`.node-test.${grade}`)).color)};
+    });
+    assert.equal(new Set(palette.colors).size,4);
+    const luminance=color=>{
+      const channels=color.match(/[\d.]+/g).slice(0,3).map(Number).map(value=>value/255);
+      const linear=channels.map(value=>value<=0.04045?value/12.92:((value+0.055)/1.055)**2.4);
+      return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
+    };
+    for(const color of palette.colors){
+      const values=[luminance(color),luminance(palette.background)].sort((a,b)=>a-b);
+      assert((values[1]+0.05)/(values[0]+0.05)>=4.5,`${scheme} result text must meet 4.5:1 contrast`);
+    }
+    await screenshot(page,`latency-colours-${scheme}.png`);
+  }
+  await page.emulateMedia({colorScheme:'dark'});
+  writeFileSync(colorFixture,JSON.stringify({delay:180}),{mode:0o600});
+  record('all four result colours remain distinct and readable with at least 4.5:1 contrast in light and dark themes');
   await page.getByRole('combobox',{name:'订阅分组',exact:true}).selectOption('0');
   assert.equal(await page.locator('.node-row').count(),60);
   await page.locator('#proxy-search').fill('Node 00');
@@ -339,6 +390,7 @@ try {
   await page.locator('#tab-accounts').click();await page.locator('#account-list .account-row').filter({hasText:'West Coast 02'}).waitFor();
   await page.locator('#account-list .account-row').filter({hasText:'browser-test@example.invalid · Team'}).getByRole('button',{name:'验证账号代理',exact:true}).click();
   await page.locator('#account-list .account-row').filter({hasText:'browser-test@example.invalid · Team'}).locator('.test-result').filter({hasText:'82 ms'}).waitFor();
+  assert.equal(await page.locator('#account-list .account-row').filter({hasText:'browser-test@example.invalid · Team'}).locator('.test-result').evaluate(result=>result.classList.contains('latency-fast')),true);
   assert.equal(JSON.parse(readFileSync(join(config,'synthetic-providers.json'),'utf8')).saves,1);
   record('account proxy verification remains explicitly separate from subscription tests and performs no new account write');
   await page.screenshot({path:join(work,'two-tabs-accounts.png'),fullPage:true});

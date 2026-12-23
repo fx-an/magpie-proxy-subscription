@@ -11,6 +11,8 @@
   --accent-text: light-dark(#fff, #14142a);
   --accent-soft: light-dark(#eeedfc, #303045);
   --good: light-dark(#167247, #64d39a);
+  --test-warning: light-dark(#946000, #f6bf62);
+  --test-error: light-dark(#ad3847, #ffa5ad);
   background: var(--page); color: var(--text);
 }
 * { box-sizing: border-box; }
@@ -83,8 +85,13 @@ button.danger:hover:enabled { color: light-dark(#ae2938, #ff9ca9); }
 .assign-button { color: var(--accent); background: var(--accent-soft); border-color: transparent; padding: 3px 8px; font-size: 11px; }
 .node-test { flex: 0 0 78px; background: transparent; border-color: transparent; color: var(--muted); padding: 3px 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .test-result { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.passed { color: var(--good); }
-.failed { color: light-dark(#ad3847, #ffa5ad); }
+.node-test.passed, .test-result.passed { font-weight: 600; }
+.node-test.latency-fast, .test-result.latency-fast { color: var(--good); }
+.node-test.latency-medium, .test-result.latency-medium { color: var(--accent); }
+.node-test.latency-slow, .test-result.latency-slow { color: var(--test-warning); }
+.node-test.failed, .test-result.failed { color: var(--test-error); }
+.node-test.testing, .test-result.testing { color: var(--muted); }
+.node-test:is(.passed, .failed):disabled { opacity: 1; }
 .account-connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .account-connection small { margin: 0; }
 .account-connection button { padding: 0 3px; font-size: 11px; }

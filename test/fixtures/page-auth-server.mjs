@@ -56,8 +56,8 @@ const syntheticNodeTest=async({store,selected,group,signal})=>{
       if(signal.aborted)done();
     });
     if(signal.aborted)throw Error('TEST_CANCELLED');
-    if(node?.name.includes('Tokyo'))throw Error('TEST_TIMEOUT');
-    return node?.name.includes('Node 119')?31:127;
+    if(node?.name.includes('Tokyo')||delays.errorsByName?.[node?.name]==='TEST_TIMEOUT')throw Error('TEST_TIMEOUT');
+    return delays.latencyByName?.[node?.name]??(node?.name.includes('Node 119')?31:127);
     } finally {activeTests--;saveStats();}
   };
 const backendFactory=pageBackend({

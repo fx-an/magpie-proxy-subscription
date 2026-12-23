@@ -82,7 +82,7 @@ npm ci --prefix plugin --ignore-scripts --no-audit --no-fund
 .tools/bun-1.4.2/bun scripts/package-plugin.mjs
 ```
 
-构建只生成本地可复现归档、SHA-256 和包内文件摘要，不上传发行资产。`private: true` 关闭 npm 发布，本项目使用本地路径插件分发。
+本地构建只生成可复现归档、SHA-256 和包内文件摘要。[自动发布工作流](docs/automatic-release.md)在推送版本标签后验证六个平台并创建 GitHub Release，手动运行仅做演练。`private: true` 关闭 npm 发布，本项目使用本地路径插件分发。
 
 - [发布检查表](docs/release-checklist.md)
 - [当前验收与历史证据](docs/acceptance-matrix.md)

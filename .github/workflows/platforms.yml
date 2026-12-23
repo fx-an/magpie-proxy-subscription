@@ -5,6 +5,11 @@ on:
   pull_request:
     paths: ['plugin/**', 'test/**', 'scripts/**', '.gitattributes', '.github/workflows/platforms.yml']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      macos_arm64_runner:
+        type: string
+        default: macos-26
 permissions:
   contents: read
 jobs:
@@ -14,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-26, bun_asset: bun-darwin-aarch64.zip, platform: darwin, arch: arm64 }
+          - { runner: "${{ inputs.macos_arm64_runner || 'macos-26' }}", bun_asset: bun-darwin-aarch64.zip, platform: darwin, arch: arm64 }
           - { runner: macos-15-intel, bun_asset: bun-darwin-x64-baseline.zip, platform: darwin, arch: x64 }
           - { runner: ubuntu-24.04, bun_asset: bun-linux-x64-baseline.zip, platform: linux, arch: x64 }
           - { runner: ubuntu-24.04-arm, bun_asset: bun-linux-aarch64.zip, platform: linux, arch: arm64 }
@@ -32,6 +37,8 @@ jobs:
           bun-version: '1.4.2'
           bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/${{ matrix.bun_asset }}
       - run: npm ci --prefix plugin --ignore-scripts --no-audit --no-fund
+      - name: Release automation tests
+        run: bun test --timeout 120000 ./test/release.test.mjs
       - name: Cross-platform profile, owner lock and schedule tests
         run: bun test --timeout 120000 ./test/package.test.mjs ./test/magpie-admin.test.mjs ./test/magpie-accounts.test.mjs ./test/platform.test.mjs ./test/profile.test.mjs ./test/recovery.test.mjs ./test/subscription.test.mjs ./test/modern-subscription.test.mjs ./test/fetch.test.mjs ./test/subscription-title.test.mjs ./test/default-proxy.test.mjs ./test/scheduler.test.mjs ./test/core-config.test.mjs ./test/core-install.test.mjs ./test/core-download.test.mjs ./test/core-runtime.test.mjs ./test/runtime-owner-recovery.test.mjs ./test/subscription-changes.test.mjs ./test/host-lifecycle.test.mjs ./test/proxy-ingress.test.mjs ./test/control-service.test.mjs ./test/profile-operations.test.mjs ./test/binding-policy.test.mjs ./test/binding-store.test.mjs ./test/binding-operations.test.mjs ./test/page-backend.test.mjs ./test/page-operations.test.mjs ./test/page-service.test.mjs ./test/page-listener.test.mjs ./test/page-authorization.test.mjs ./test/page-local-access.test.mjs ./test/page-account-connection.test.mjs ./test/page-auth-http.test.mjs ./test/page-auth-client.test.mjs ./test/page-account-service.test.mjs ./test/page-bootstrap.test.mjs ./test/page-app.test.mjs
         if: matrix.platform != 'win32'

@@ -8,6 +8,7 @@ import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { buildPluginPackage } from '../scripts/package-plugin.mjs';
+import { distributionVersion } from '../scripts/release-version.mjs';
 import { temporaryPrivateDirectory } from '../plugin/src/filesystem.mjs';
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -46,8 +47,7 @@ test('distribution is byte-reproducible, complete and excludes local runtime and
   assert.equal(digest(readFileSync(a.archive)), a.sha256);
   const manifest = JSON.parse(readFileSync(join(repo, 'plugin/package.json'), 'utf8'));
   assert.equal(manifest.magpie.name, '代理订阅');
-  assert.equal(a.stage, manifest.version.startsWith('0.1.0-rc.')
-    ? 'release-candidate' : 'development-validation-only');
+  assert.equal(a.stage, distributionVersion(manifest.version).stage);
   const files = extract(a.archive);
   assert.equal(files.size, a.files);
   assert.equal(files.has('package/LICENSE'), true);
@@ -67,7 +67,7 @@ test('distribution is byte-reproducible, complete and excludes local runtime and
   assert.equal([...files.keys()].some(path => /(?:^|\/)(?:runtime|test|spikes|\.cache|\.git)(?:\/|$)/.test(path)), false);
 });
 
-test('candidate metadata requires a consistent private prerelease and never claims publication', t => {
+test('distribution metadata requires a consistent version and never claims publication', t => {
   const root = fixture(t), source = join(root, 'source');
   mkdirSync(source);
   cpSync(join(repo, 'plugin'), join(source, 'plugin'), { recursive: true });
@@ -83,6 +83,7 @@ test('candidate metadata requires a consistent private prerelease and never clai
   }
   for (const [version, stage] of [
     ['0.1.0-dev.2', 'development-validation-only'], ['0.1.0-rc.2', 'release-candidate'],
+    ['0.1.0', 'stable'], ['0.2.0-rc.1', 'release-candidate'], ['1.2.3', 'stable'],
   ]) {
     setVersion(version);
     const artifact = buildPluginPackage({ root: source, output: join(root, 'out') });
@@ -92,7 +93,7 @@ test('candidate metadata requires a consistent private prerelease and never clai
     assert.equal(metadata.version, version);
     assert.equal(metadata.published, undefined);
   }
-  for (const version of ['0.1.0', '0.1.0-rc.0', '0.1.0-rc.01', '0.2.0-rc.1']) {
+  for (const version of ['v0.1.0', '0.1.0-rc.0', '0.1.0-rc.01', '01.2.3', '0.1.0-beta.1', '1.2.3+metadata']) {
     setVersion(version);
     assert.throws(() => buildPluginPackage({ root: source, output: join(root, 'out') }), /INVALID_PACKAGE_INPUT/);
   }

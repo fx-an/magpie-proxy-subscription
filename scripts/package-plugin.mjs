@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { readFileSync, lstatSync, readdirSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { distributionVersion } from './release-version.mjs';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 function requireValue(ok) { if (!ok) throw new Error('INVALID_PACKAGE_INPUT'); }
@@ -27,9 +28,8 @@ export function buildPluginPackage({ root = repo, output } = {}) {
   requireValue(typeof output === 'string' && isAbsolute(output));
   const plugin = join(root, 'plugin');
   const manifest = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
-  requireValue(manifest.name === 'magpie-proxy-subscription' &&
-    /^0\.1\.0-(?:dev|rc)\.[1-9]\d*$/.test(manifest.version) && manifest.private === true);
-  const stage = manifest.version.startsWith('0.1.0-rc.') ? 'release-candidate' : 'development-validation-only';
+  requireValue(manifest.name === 'magpie-proxy-subscription' && manifest.private === true);
+  const { stage } = distributionVersion(manifest.version);
   const lock = JSON.parse(readFileSync(join(plugin, 'package-lock.json'), 'utf8'));
   requireValue(lock.name === manifest.name && lock.version === manifest.version &&
     lock.packages?.['']?.name === manifest.name && lock.packages[''].version === manifest.version);

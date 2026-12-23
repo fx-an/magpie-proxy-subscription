@@ -20,13 +20,13 @@ function fixture(t, extra = {}) {
   return {root, provider, open, own(close) {closers.push(close);}, advance(ms) {time += ms;}, get creates() {return creates;}};
 }
 const openPage = (auth, transport = 'embedded') => auth.openPage(auth.issuePage(transport).code, transport);
-function request(base, path, {method='GET', headers={}, json}={}) {
+function request(base, path, {method='GET', headers={}, json, deadline=10000}={}) {
   const body = json === undefined ? undefined : JSON.stringify(json);
   return new Promise((resolve, reject) => {
     const req = http.request(new URL(path, base), {method, headers:{...headers, ...(body === undefined ? {} : {'Content-Type':'application/json', 'Content-Length':Buffer.byteLength(body)})}}, res => {
       let text=''; res.on('data', data => {text+=data;}); res.on('end', () => resolve({status:res.statusCode, headers:res.headers, text, json:()=>JSON.parse(text)})); res.on('error',reject);
     });
-    req.on('error', reject); req.setTimeout(10000,()=>req.destroy(new Error('test_timeout'))); req.end(body);
+    req.on('error', reject); req.setTimeout(deadline,()=>req.destroy(new Error('test_timeout'))); req.end(body);
   });
 }
 async function serverFixture(t, extra = {}) {
@@ -149,7 +149,9 @@ test('retired page sessions cannot receive a profile that was still opening duri
   const service=await startPageService({authorization:auth,profileManager:{async open(){entered();await gate;return store;}}});
   f.own(()=>{release();return service.close();});
   const first=await openPage(auth);
-  const pending=request(service.url,'/api/profile',{headers:{Origin:'null',Authorization:`Bearer ${first.token}`}});
+  // This response is intentionally held while 64 authenticated requests each
+  // perform Windows ACL checks. Its deadline must cover that whole sequence.
+  const pending=request(service.url,'/api/profile',{headers:{Origin:'null',Authorization:`Bearer ${first.token}`},deadline:120000});
   await started;
   for(let i=0;i<64;i++) {
     const result=await request(service.url,'/api/auth/open',{method:'POST',headers:{Origin:'null'},json:{ticket:auth.issuePage('embedded').code}});

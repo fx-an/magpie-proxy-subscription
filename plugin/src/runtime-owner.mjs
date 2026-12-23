@@ -7,7 +7,10 @@ import { assertPrivateDirectory, assertPrivateFile, createPrivateDirectory } fro
 
 const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const application = 0x4d505352;
-const held = new Set();
+// Keep the connection strongly reachable until explicit release, even if a
+// caller drops its lease handle. Losing a JS handle must not release ownership
+// while the process can still have running cores.
+const held = new Map();
 
 // Keep this database at a stable inode, including after a graceful close.
 // SQLite releases its OS locks on process death. PID reuse, timestamps and
@@ -32,12 +35,14 @@ function acquireLock(root) {
         !db.query('SELECT 1 FROM sqlite_master LIMIT 1').get()) {
       db.exec(`CREATE TABLE runtime_lock(id INTEGER PRIMARY KEY CHECK(id=1));
         INSERT INTO runtime_lock VALUES(1); PRAGMA application_id=${application};`);
-      db.exec('COMMIT; BEGIN IMMEDIATE;');
+      db.exec('COMMIT');
+      db.exec('BEGIN IMMEDIATE');
     }
     if (db.query('PRAGMA application_id').get().application_id !== application ||
         !db.query('SELECT 1 FROM runtime_lock WHERE id=1').get() ||
         !same(stat, lstatSync(path))) throw new Error();
-    held.add(path);
+    if (!db.inTransaction) throw new Error();
+    held.set(path, db);
     let closed = false;
     return () => {
       if (closed) return;

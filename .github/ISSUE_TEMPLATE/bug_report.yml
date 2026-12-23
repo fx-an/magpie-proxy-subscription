@@ -1,0 +1,56 @@
+name: 问题反馈
+description: 提供版本、步骤和脱敏错误，帮助定位插件问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿提交真实订阅地址或令牌、节点服务器与密码、账号邮箱或标识、管理密钥、带认证的代理地址、数据库或完整 runtime 目录。
+        截图前请遮盖个人信息。测速成功不代表模型服务可用，请说明出现问题的具体操作。
+  - type: input
+    id: plugin_version
+    attributes:
+      label: 插件版本
+      placeholder: 例如 0.1.0-rc.2
+    validations:
+      required: true
+  - type: input
+    id: magpie_version
+    attributes:
+      label: Magpie 版本
+      description: 填写应用显示的完整版本号
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 系统和架构
+      options:
+        - macOS ARM64
+        - macOS x64
+        - Linux ARM64
+        - Linux x64
+        - Windows ARM64
+        - Windows x64
+        - 其他，请在下方说明
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤和实际结果
+      description: 说明操作入口、预期结果及实际结果，避免粘贴私人配置
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏错误码与补充信息
+      description: 可提供发生时间、页面错误码、系统版本和已脱敏截图。不要上传数据库或完整日志目录。
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 提交前检查
+      options:
+        - label: 已移除订阅令牌、账号标识、节点凭据、管理密钥及个人路径
+          required: true

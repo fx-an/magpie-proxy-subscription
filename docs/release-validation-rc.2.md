@@ -19,6 +19,9 @@
 | 新候选打包 | 5 通过，0 失败 | `runtime/release-rc.2/evidence/package-tests.log` |
 | 官方 Magpie 隔离 CLI | 三项通过，版本 `0.1.7178` | `runtime/release-rc.2/evidence/install.log` |
 | 内容审计 | 296 文件逐项摘要一致，两次归档字节相同，未检出已知个人数据与私钥标记 | `runtime/release-rc.2/evidence/content-audit.json` |
+| 双入口浏览器 | 49 项通过，隔离 Chrome 与合成后台 | `runtime/release-rc.2/evidence/browser-proof.json` |
+| 真实内核 | HTTP/SOCKS5 六条传输、共享测速、故障拒绝、同端口切换通过 | `runtime/release-rc.2/evidence/native.log` |
+| 官方固定宿主 | 正常关闭、替换、SIGKILL 及 EndHosts 通过，455 个缓存源码和模块文件摘要未变 | `runtime/release-rc.2/evidence/host-lifecycle.log` |
 | 已有截图 | 三张逐图检查，虚构账号、演示节点及模拟标识保留 | `docs/images/` 与 `docs/screenshots.md` |
 
 打包测试含独立解压后运行，无仓库依赖和网络安装。CLI 实验使用全新配置、合成 profile 和 OS 沙箱，拒绝日常 HOME 及出站网络。宿主尝试拉取 partners 的请求被沙箱拒绝，该请求未成功。没有改动日常账号、订阅、默认代理或系统代理。
@@ -34,7 +37,7 @@
 
 ## 最终候选提交
 
-版本、锁文件和随包说明已更新，待推送后记录最终候选提交的六平台 CI。修复提交通过仅证明其代码范围，不代替最终版本和包的验证。
+最终候选提交为 `4c8722e6c1312f687b97524f2b6f063ce4f3c187`，CI 为 `51345141715`。版本、锁文件、随包说明与归档一致，本机 516 项产品测试已在该提交重跑通过。最终六平台结果仍在等待。
 
 ## 公开发布状态
 
@@ -42,4 +45,4 @@
 
 ## 边界
 
-固定六平台原生宿主仍为 Magpie `0.1.6758`。本机 `0.1.7178` 在本轮只重新执行隔离 CLI 包生命周期，不能扩大为该新版本的所有页面、真实账号及业务流量都已验收。以前的浏览器、真实内核和本机恢复证据见 `PROGRESS.md`，本次不把它们冒充全新执行。当前包的已知限制见[发布说明](release-notes-0.1.0.md)。
+固定六平台原生宿主仍为 Magpie `0.1.6758`。本机 `0.1.7178` 在本轮只重新执行隔离 CLI 包生命周期，不能扩大为该新版本的所有页面、真实账号及业务流量都已验收。本轮已重新执行上表列出的浏览器、真实内核和固定宿主实验。已安装应用中的真实绑定恢复记录属于前一批证据，见 `PROGRESS.md`，本轮未重复强杀用户本机后台或改写账号。当前包的已知限制见[发布说明](release-notes-0.1.0.md)。

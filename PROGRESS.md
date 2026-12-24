@@ -1362,3 +1362,11 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - Linux Actions 规范化归档下载到 macOS 并对照同一源重新构建成功。新归档 `magpie-proxy-subscription-0.1.0-rc.2-4aa6f8a0b0c5.tgz`，315621 字节，SHA-256 `4aa6f8a0b0c5e0077f3a66410b4b0957bc2d006fb4a5bd614623552e343d4530`。旧准备包保留，包内文件未变。
 - 未推送版本标签、未创建真实草稿或公开 Release。演练前后标签集未变，实际发行版仍为 0。写入路径用模拟适配器测试，首次真实公开发版尚未执行。
 - 完整操作与边界见 `docs/automatic-release.md`，执行证据与中间失败记录见 `docs/automatic-release-validation.md`，原始日志位于 `runtime/automatic-release-validation/`。
+
+## 2026-12-24 · rc.2 已预发布与 npm 接入方案
+
+- 用户明确允许创建标签。已在 `2243a9019ce50492a0782ee1f35fe6ad503ce5b0` 创建并推送注释标签 `v0.1.0-rc.2`，触发首次真实发布。
+- 工作流 `51465120258` 的版本预检、构建、六平台校验和 publish job 全部成功。GitHub Release 已公开为 prerelease，未设 Latest，未升级为稳定版。
+- 从公开 Release 再下载 `.tgz` 与 `.sha256`，核对归档 315621 字节，SHA-256 `4aa6f8a0b0c5e0077f3a66410b4b0957bc2d006fb4a5bd614623552e343d4530`，与演练产物一致。远程标签解引用仍指向上述提交。
+- npm 仅做官方文档、包名 registry 和本机安装命令调查，执行 dry-run 打包。当前包名查询返回 404，本机 Magpie 支持 npm 安装入口。尚未登录或发布 npm，保留 `private: true`。
+- 新增 `docs/npm-publishing.md`，建议一次 npm 账号配置后，通过 OIDC 让版本标签自动发布，rc 使用 next，稳定版使用 latest。需要同步修改包元数据、构建私有断言并完成 npm 包的隔离安装验收。当前标签内容保持不变。

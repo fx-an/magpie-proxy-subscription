@@ -1,6 +1,6 @@
 # 自动发布验证记录
 
-本轮增加自动发布能力，未创建或推送版本标签，未创建草稿或公开 GitHub Release。
+自动发布能力先通过无发布演练，随后按用户明确授权发布 `v0.1.0-rc.2`。下文保留演练过程与首次真实发布的独立记录。
 
 ## 实现范围
 
@@ -37,6 +37,18 @@
 - 对照演练前后确认远程标签未变、发行版列表仍为空，0 个实际发行版。完整结论为 `proof.json`。
 - 证据为 `final-main-ci-run.json`、`final-main-ci-jobs.json`、`final-rehearsal-run.json`、`final-rehearsal-jobs.json`、`github-download-final-verified.json`。旧头差异的证据保留为 `gzip-os-before-fix.json`。
 
-## 验证边界
+## 演练验证边界
 
-实际公开发布分支未执行，不通过发布一个测试版本来冒充演练。草稿创建、上传、公开、重复运行及未知响应的写入路径使用模拟 GitHub 适配器覆盖。真实演练验证版本预检、六平台复用、构建、上传及下载 Actions 产物、同源复核和发布 job 跳过。组织权限或 GitHub 发布服务在首次真实发布时仍可能返回错误，应保留现场并按文档核对。
+上述无发布演练没有执行实际公开发布分支。草稿创建、上传、公开、重复运行及未知响应的写入路径使用模拟 GitHub 适配器覆盖。真实演练验证版本预检、六平台复用、构建、上传及下载 Actions 产物、同源复核和发布 job 跳过。
+
+## 2026-12-24 · 首次真实预发布
+
+- 按用户「可以创建标签了」的明确授权，在 `2243a9019ce50492a0782ee1f35fe6ad503ce5b0` 创建并推送注释标签 `v0.1.0-rc.2`。该提交只在此前已验证实现上增加验证记录，产品与发布脚本保持一致。
+- 标签触发的 [Release plugin 51465120258](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/51465120258) 整体 success。版本预检、构建、六个平台和真实 publish job 全部成功。
+- [v0.1.0-rc.2](https://github.com/fx-an/magpie-proxy-subscription/releases/tag/v0.1.0-rc.2) 已公开，`isDraft=false`、`isPrerelease=true`、`isLatest=false`。发布时间为北京时间 2026-12-24 07:55:06，GitHub 原始 UTC 时间为 `2026-12-23T23:55:06Z`。这次发行保留候选版本号。
+- 公开资产共两项，归档与配套 SHA-256 文件。重新从公开 Release 下载核对，归档仍为 315621 字节，SHA-256 `4aa6f8a0b0c5e0077f3a66410b4b0957bc2d006fb4a5bd614623552e343d4530`，与规范化演练产物一致，校验文件内容匹配。
+- 再次读取远端注释标签，解引用仍指向上述提交。没有移动标签，也没有覆盖已有发行资产。
+- 本机 `gh run watch` 曾因读取 annotations 的网络超时退出。随后重新读取 run 与所有 jobs，确认已全部成功，并独立完成公开下载校验。监控命令退出没有作为发布失败结论。
+- 原始记录位于 `runtime/automatic-release-validation/`，包括 `tag-release-run.json`、`published-release.json`、`published-release-list.json`、`public-release-verified.json` 和 `public-release-download/`。
+
+首次真实发布覆盖了正常草稿创建、上传、下载校验和公开读回。真实发布中断恢复及重复公开没有主动制造，相关分支继续以专项测试为证。npm 发布尚未接入，方案见 [npm 自动发布接入方案](npm-publishing.md)。

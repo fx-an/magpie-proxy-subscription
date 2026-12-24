@@ -99,6 +99,85 @@ jobs:
           printf '## %s\n\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
           cat runtime/automatic-release/assets/*.sha256 >> "$GITHUB_STEP_SUMMARY"
           printf '\nManual runs produce artifacts only. Tag pushes publish after verification.\n' >> "$GITHUB_STEP_SUMMARY"
+  npm-package:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact_id: ${{ steps.npm_artifact.outputs.artifact-id }}
+    env:
+      BUN_INSTALL_AUTO: disable
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.15.0'
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.2'
+      - run: test "$(npm --version)" = "11.12.1"
+      - run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - run: npm ci --prefix plugin --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - run: bun test --timeout 120000 ./test/npm-release.test.mjs
+      - name: Build and reproduce npm package
+        run: |
+          node scripts/npm-release.mjs build runtime/npm-release
+          node scripts/npm-release.mjs verify runtime/npm-release
+      - name: Install actual npm tarball and test the page in isolation
+        run: bun test/npm-install-isolated.mjs runtime/npm-release/assets/magpie-proxy-subscription-*.tgz
+      - id: npm_artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-release-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            runtime/npm-release/assets/
+            runtime/npm-release/npm-release.json
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          artifact-ids: ${{ steps.npm_artifact.outputs.artifact-id }}
+          path: runtime/npm-download-check
+      - run: node scripts/npm-release.mjs verify runtime/npm-download-check
+  npm-publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [plan, validate, build, npm-package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: npm-magpie-proxy-subscription
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.15.0'
+          registry-url: https://registry.npmjs.org/
+          package-manager-cache: false
+      - run: test "$(npm --version)" = "11.12.1"
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          artifact-ids: ${{ needs.npm-package.outputs.artifact_id }}
+          path: runtime/npm-release
+      - name: Verify artifact, publish with OIDC and read back from npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/npm-release.mjs publish runtime/npm-release
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [plan, validate, build]

@@ -1,0 +1,55 @@
+{
+  "name": "magpie-proxy-subscription",
+  "version": "0.1.0-rc.3",
+  "description": "Magpie proxy subscriptions, node testing and per-account proxy management",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "main": "./plugin/index.mjs",
+  "files": [
+    "plugin/index.mjs",
+    "plugin/package.json",
+    "plugin/src",
+    "plugin/page",
+    "plugin/service",
+    "plugin/third-party",
+    "plugin/LICENSE",
+    "plugin/THIRD_PARTY_NOTICES.md",
+    "plugin/README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fx-an/magpie-proxy-subscription.git"
+  },
+  "homepage": "https://github.com/fx-an/magpie-proxy-subscription#readme",
+  "bugs": {
+    "url": "https://github.com/fx-an/magpie-proxy-subscription/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "keywords": ["magpie", "magpie-plugin", "magpie-page", "proxy", "mihomo"],
+  "magpie": {
+    "name": "代理订阅",
+    "options": {
+      "experimentalPageService": true,
+      "profileEnabled": true,
+      "runtimeEnabled": true,
+      "accountsEnabled": true,
+      "port": 3477
+    },
+    "page": {
+      "title": "代理订阅",
+      "file": "plugin/page/index.html",
+      "service": {
+        "port": 3477,
+        "option": "port"
+      },
+      "keepAlive": true
+    }
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
+}

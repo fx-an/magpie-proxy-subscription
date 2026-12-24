@@ -31,8 +31,8 @@ async function fixture(t) {
   return { root, open, store, source, publish, select, file: join(root, 'profile.sqlite') };
 }
 
-test('host starts inert and the private manifest references real assets', async () => {
-  assert.deepEqual(await initialize.server(), {});
+test('explicitly disabled host stays inert and the private manifest references real assets', async () => {
+  assert.deepEqual(await initialize.server({}, { experimentalPageService: false }), {});
   const manifest = JSON.parse(readFileSync(new URL('../plugin/package.json', import.meta.url)));
   assert.equal(manifest.private, true);
   assert.equal(manifest.magpie.page.service.option, 'port');

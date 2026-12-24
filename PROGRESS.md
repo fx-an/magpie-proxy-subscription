@@ -1370,3 +1370,23 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 从公开 Release 再下载 `.tgz` 与 `.sha256`，核对归档 315621 字节，SHA-256 `4aa6f8a0b0c5e0077f3a66410b4b0957bc2d006fb4a5bd614623552e343d4530`，与演练产物一致。远程标签解引用仍指向上述提交。
 - npm 仅做官方文档、包名 registry 和本机安装命令调查，执行 dry-run 打包。当前包名查询返回 404，本机 Magpie 支持 npm 安装入口。尚未登录或发布 npm，保留 `private: true`。
 - 新增 `docs/npm-publishing.md`，建议一次 npm 账号配置后，通过 OIDC 让版本标签自动发布，rc 使用 next，稳定版使用 latest。需要同步修改包元数据、构建私有断言并完成 npm 包的隔离安装验收。当前标签内容保持不变。
+
+## 2026-12-24 · 快捷安装与说明顺序
+
+- 用户指定对照 Mihomo Proxy（`tja414312570/magpie-mihomo-proxy`）与出口卫士（`yzd05/magpie-egress-guard`）。只读核对两者当前 README：前者提供 npm 与 GitHub 单命令安装，后者推荐 GitHub 单命令安装。采用 Magpie 已有 GitHub 来源入口，不依赖另行完成 npm 账号配置。参考 README 的 blob 分别为 `e515948ab619f92008b6ca74fc18a13fb2d2b56a`、`4a2cc38e7bd008d93382768ad014d87b8da53aff`。
+- 新增根目录 `package.json`，指向现有 `plugin/index.mjs` 与嵌套页面，声明固定 YAML 依赖和产品文件白名单，不增加安装脚本。根目录与离线包保持相同包名、版本与依赖，继续 `private: true`。源码合入后可在「插件 → 添加插件」输入 GitHub 来源，或运行 `magpie plugin add github:fx-an/magpie-proxy-subscription`。
+- 新安装缺省开启四个页面能力，前后端一致处理空选项；旧配置明确设置的关闭值继续保留。账号授权和内核下载仍由用户触发，没有既有配置时打开页面不启动出口。根目录清单变更纳入 CI 路径过滤，实际打包回归检查两份清单一致。
+- 两份 README 的免责声明移至最后，保留原有内容与截图脱敏说明。首页改为图形安装和单命令安装，解压、校验与旧 rc.2 的四个开关放入离线安装说明。同时根据真实 Release 读回修正「尚未发布」的过期首页与检查表状态；已发布 rc.2 归档、标签和 npm 状态保持不变。
+- 最终本机产品回归 **535/535**，41 文件，日志 `/private/tmp/mps-simple-install-suite.log`。根目录经过实际 Bun 打包并解压，测试依赖放在安装根目录，验证嵌套模块加载、无保存能力选项的管理页面响应、启动阶段系统凭据访问为 0、未创建业务 profile。初轮修正了旧测试对缺省停用的依赖，以及空 options 的端口访问。
+- 本机官方 Magpie CLI 的隔离安装、同路径升级、移除保留恢复数据与仓库根目录免选项注册 **4/4**，日志 `/private/tmp/mps-simple-install-cli.log`，证据位于该日志给出的临时目录 `proof.json`。OS 沙箱禁止日常 HOME 与全部出站网络；宿主尝试读取 partners 列表被按预期阻止。固定上游页面解析器同时验证根目录与离线目录通过，日志 `/private/tmp/mps-simple-install-manifest.log`。
+- 此批仅修改本地源码，未提交、推送或重新发布；远程 GitHub 来源的新安装尚未执行，不能用本地打包和目录注册替代该验收。未安装到用户日常 Magpie 配置，未访问真实账号、订阅或运行内核。
+
+## 2026-12-24 · npm 分发接入与首次发包准备
+
+- 用户要求完成项目接入及首次发布，并完成本机 npm 官方源登录。保留已有快捷安装改造，版本统一推进至 `0.1.0-rc.3`，已发布 rc.2 标签及归档不变。
+- 根目录清单用于 npm 与 GitHub 安装，改为 public，增加固定官方 registry、包元数据和许可证白名单。新增根目录锁文件，YAML 与离线包使用相同固定版本和完整性值。离线 plugin 清单继续 private，已有离线构建器与安全断言保留。
+- 新增 `scripts/npm-release.mjs` 和 13 项专项，覆盖临时目录统一权限后的真实 npm 打包、同源重建、上传后下载核对、版本与锁一致、内容篡改、固定仓库及标签事件、同版本冲突、丢失响应读回和分发渠道降级拒绝。
+- release.yml 增加 npm-package 与 npm-publish。前者固定 Node.js 24.15.0 / npm 11.12.1，安装实际 tarball 验证页面并按不可变 ID 复核产物。后者等待六平台与两类构建成功，采用 OIDC，rc 用 next、稳定版用 latest，发布前后核对远程标签并下载 registry 字节比对。手动演练跳过两个公开发布 job，GitHub 和 npm 失败渠道可独立重跑。
+- 本机完整产品 **548/548**，42 文件。最终 npm、打包和发布专项 **36/36**，actionlint 1.7.12 和固定官方清单解析通过。真实 npm tarball 安装后能解析根目录 YAML、打开页面，系统凭据调用为 0，未创建业务 profile，官方 Magpie 能注册关闭移除该目录。
+- 临时测试隔离日常 HOME 和账号配置。回环检测改用 Node HTTP，避免 Bun 环境代理影响；宿主外部请求使用不可达代理阻止。未连接真实订阅、运行真实代理或发模型请求。
+- 原始证据位于 `runtime/npm-release-validation/`。六平台与无发布演练、首次实际 npm 上传及 registry 来源安装将在提交后继续，完成后补充 `docs/npm-release-validation.md`。

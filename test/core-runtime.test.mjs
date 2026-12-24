@@ -88,7 +88,7 @@ function publishNewSelection(f) {
 
 test('loading and opening a runtime acquires no lease and starts no listener', { timeout: 120000 }, async t => {
   const f = await fixture(t);
-  assert.deepEqual(await initialize.server(), {});
+  assert.deepEqual(await initialize.server({}, { experimentalPageService: false }), {});
   assert.equal(typeof (await coreBackend()).openExitRuntime, 'function');
   assert.equal(typeof (await coreBackend()).createExitOperations, 'function');
   const runtime = f.open(); assert.deepEqual(runtime.status(), []);

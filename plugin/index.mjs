@@ -1,7 +1,9 @@
-// Experimental page transport is opt-in. Loading the default plugin must not
-// open a profile, access the keychain, or start a proxy.
+// A new install can open its page immediately. Explicitly disabled capabilities
+// stay disabled; account authorization and core downloads remain user actions.
 let pageHost;
 async function initialize(_input, options) {
+  options = { experimentalPageService: true, profileEnabled: true,
+    runtimeEnabled: true, accountsEnabled: true, port: 3477, ...options };
   if (options?.experimentalPageService !== true) return {};
   if (!pageHost) {
     pageHost = import('./src/page-host.mjs')

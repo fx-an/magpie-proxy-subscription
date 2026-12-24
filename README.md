@@ -1,17 +1,8 @@
 # Magpie Proxy Subscription
 
-A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy exits, currently preparing its first release candidate.
+A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy exits.
 
 一个面向 Magpie 的第三方插件项目：管理代理订阅、选择节点，并为账号提供可复用的独立代理入口。
-
-## Disclaimer / 免责声明
-
-- 本项目由社区独立维护，与 Magpie、Mihomo 及任何订阅或模型服务提供方不存在隶属、合作或背书关系，相关名称和商标归各自权利人所有。
-- 本项目仅提供本地代理配置和订阅管理工具，不提供代理节点、订阅服务、AI 账号或访问授权。请仅使用有权使用的订阅和账号，并遵守适用法律法规、所在网络的使用规则及相关服务条款。
-- 当前仍处于候选版本阶段，软件按 MIT 许可证「按原样」提供。请自行评估使用风险；项目不保证网络连通、出口地区、匿名性、账号安全或第三方服务持续可用，完整担保与责任限制以 [LICENSE](LICENSE) 为准。
-- 订阅和代理由第三方控制，可能发生失效、节点变更或流量记录。选择可信服务方并保留目标站点的 TLS 证书校验；本机管理页应仅在可信电脑上使用。
-- 节点测速成功仅代表当次检测结果，不代表实际带宽、所有站点或模型可用，也不能作为隐私、安全或账号风控的保证。修改账号或默认代理前请阅读权限说明，并保留原配置和恢复材料。
-- 提交问题、日志或截图前，请移除订阅完整地址与令牌、节点服务器与凭据、账号邮箱与标识、管理密钥、带认证的代理地址及个人路径。下方截图仅使用隔离环境中的演示数据。
 
 ## Screenshots / 运行截图
 
@@ -33,7 +24,7 @@ A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy
 
 ## 当前版本
 
-`0.1.0-rc.2` 候选包和发布材料已准备完成，尚未创建公开发行版。当前验证结果及发布条件见[发布检查表](docs/release-checklist.md)。早期 `rc.1` 的归档和验收记录保留为历史证据，不代表新包已通过相同验证。
+`0.1.0-rc.2` 已在 GitHub 预发布。当前源码候选为 `0.1.0-rc.3`，增加 npm 分发和快捷安装，旧归档及标签保持不变。各渠道发布状态与验证结果见 [npm 发布记录](docs/npm-publishing.md)和[发布检查表](docs/release-checklist.md)。
 
 ## 功能
 
@@ -45,23 +36,29 @@ A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy
 - 后台重启后恢复已确认且仍启用的账号出口及匹配的默认代理。订阅更新显示节点改名、参数变化和移除，确认后保留端口与绑定更新。
 - 管理页免密码，内嵌页和本机浏览器入口共享配置。帮助和高级操作集中在弹窗。
 
-## 安装
+## 快捷安装
 
-从可信来源取得候选归档并核对 SHA-256，将 `package` 目录解压到长期保留的位置。归档已包含依赖，不需要运行 `npm install`。
+候选版本的 npm 来源为 `npm:magpie-proxy-subscription@next`。首次发包完成后，可在 Magpie 的 **插件 → 添加插件** 中输入该来源，或运行以下命令。
 
 ```sh
-install_dir="$HOME/Applications/magpie-proxy-subscription"
-mkdir -p "$install_dir"
-tar -xzf /absolute/path/to/verified-plugin.tgz -C "$install_dir"
-plugin_dir="$install_dir/package"
-magpie plugin add "$plugin_dir"
-magpie plugin options "$plugin_dir" \
-  '{"experimentalPageService":true,"profileEnabled":true,"runtimeEnabled":true,"accountsEnabled":true,"port":3477}'
+magpie plugin add npm:magpie-proxy-subscription@next
 ```
 
-以上为 macOS/Linux 新安装示例。Windows 步骤、校验、升级和卸载见[完整安装说明](docs/install-upgrade-remove.md)。已有安装须保留原路径与选项，示例 options 会整体替换配置。
+仓库源码也支持 GitHub 来源。
 
-打开 Magpie 的「代理订阅」页面，添加订阅，在「账号配置」中完成一次明确授权后选择账号与代理。首次使用按提示下载内核。所有后台能力默认关闭，启用后管理页自动连接，无需设置管理密码或手工配对。
+```text
+github:fx-an/magpie-proxy-subscription
+```
+
+也可以运行一条命令：
+
+```sh
+magpie plugin add github:fx-an/magpie-proxy-subscription
+```
+
+安装后打开 **插件 → 代理订阅**，添加订阅，再到「账号配置」连接账号并选择节点。首次需要内核时点击「下载并安装」即可。无需手工解压、另装 Node.js、执行 `npm install`、填写四个能力开关或设置管理密码。
+
+GitHub 入口跟随已合入 main 的源码，已发布的 `rc.2` 归档仍按[离线安装步骤](docs/install-upgrade-remove.md#离线归档安装含已发布-rc2)操作。旧安装中明确关闭的能力继续保持关闭。升级、卸载和端口冲突处理见[完整安装说明](docs/install-upgrade-remove.md)。
 
 ## 权限与限制
 
@@ -82,7 +79,7 @@ npm ci --prefix plugin --ignore-scripts --no-audit --no-fund
 .tools/bun-1.4.2/bun scripts/package-plugin.mjs
 ```
 
-本地构建只生成可复现归档、SHA-256 和包内文件摘要。[自动发布工作流](docs/automatic-release.md)在推送版本标签后验证六个平台并创建 GitHub Release，手动运行仅做演练。`private: true` 关闭 npm 发布，本项目使用本地路径插件分发。
+本地构建只生成文件。[自动发布工作流](docs/automatic-release.md)在推送版本标签后验证六个平台，再分别发布 GitHub Release 与 npm，手动运行仅做演练。npm 自动发布需完成包设置中的 Trusted Publisher 授权。根目录清单提供 npm 和 GitHub 入口，`plugin/` 用于含依赖的离线归档，两者保持相同名称、版本与依赖。离线目录继续保留 `private: true`，公开发布使用根目录清单。
 
 - [发布检查表](docs/release-checklist.md)
 - [当前验收与历史证据](docs/acceptance-matrix.md)
@@ -95,3 +92,12 @@ npm ci --prefix plugin --ignore-scripts --no-audit --no-fund
 ## 许可
 
 原创代码和文档使用 [MIT License](LICENSE)，copyright © 2026 FelixAn。归档同时保留 YAML 的 ISC 许可与第三方来源说明。Mihomo 由用户单独下载或导入，保留其上游许可。项目未复制 Magpie 源码到插件包。
+
+## Disclaimer / 免责声明
+
+- 本项目由社区独立维护，与 Magpie、Mihomo 及任何订阅或模型服务提供方不存在隶属、合作或背书关系，相关名称和商标归各自权利人所有。
+- 本项目仅提供本地代理配置和订阅管理工具，不提供代理节点、订阅服务、AI 账号或访问授权。请仅使用有权使用的订阅和账号，并遵守适用法律法规、所在网络的使用规则及相关服务条款。
+- 当前仍处于候选版本阶段，软件按 MIT 许可证「按原样」提供。请自行评估使用风险；项目不保证网络连通、出口地区、匿名性、账号安全或第三方服务持续可用，完整担保与责任限制以 [LICENSE](LICENSE) 为准。
+- 订阅和代理由第三方控制，可能发生失效、节点变更或流量记录。选择可信服务方并保留目标站点的 TLS 证书校验；本机管理页应仅在可信电脑上使用。
+- 节点测速成功仅代表当次检测结果，不代表实际带宽、所有站点或模型可用，也不能作为隐私、安全或账号风控的保证。修改账号或默认代理前请阅读权限说明，并保留原配置和恢复材料。
+- 提交问题、日志或截图前，请移除订阅完整地址与令牌、节点服务器与凭据、账号邮箱与标识、管理密钥、带认证的代理地址及个人路径。本文截图仅使用隔离环境中的演示数据。

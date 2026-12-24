@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
-import { cpSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -118,7 +118,7 @@ test('extracted distribution runs without repository dependencies or network ins
   writeFileSync(program, `
     import assert from 'node:assert/strict';
     import entry, {openProfile} from './package/index.mjs';
-    assert.deepEqual(await entry.server({},{}),{});
+    assert.deepEqual(await entry.server({},{experimentalPageService:false}),{});
     const store=await openProfile(${JSON.stringify(join(root, 'private-profile'))},new Uint8Array(32).fill(7));
     try {
       const source=store.addSource('Standalone','https://127.0.0.1/');
@@ -130,6 +130,65 @@ test('extracted distribution runs without repository dependencies or network ins
   const result = execFileSync(process.execPath, [program], { cwd: root,
     env: { ...process.env, BUN_INSTALL_AUTO: 'disable', NODE_PATH: '' }, encoding: 'utf8', timeout: 30000 });
   assert.match(result, /standalone smoke passed/);
+});
+
+test('GitHub package includes its nested entry and opens a fresh page without saved capability options', t => {
+  const root = fixture(t);
+  const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+  const offline = JSON.parse(readFileSync(join(repo, 'plugin/package.json'), 'utf8'));
+  assert.equal(manifest.name, offline.name);
+  assert.equal(manifest.version, offline.version);
+  assert.equal(manifest.private, false);
+  assert.deepEqual(manifest.dependencies, offline.dependencies);
+  assert.deepEqual(manifest.magpie, { ...offline.magpie,
+    page: { ...offline.magpie.page, file: `plugin/${offline.magpie.page.file}` } });
+  assert.equal(manifest.scripts, undefined, 'GitHub installs must not need lifecycle scripts');
+  execFileSync(process.execPath, ['pm', 'pack', '--ignore-scripts', '--quiet',
+    '--destination', root], { cwd: repo, encoding: 'utf8', timeout: 30000 });
+  const archive = join(root, `${manifest.name}-${manifest.version}.tgz`);
+  const names = execFileSync(process.platform === 'win32' ? 'tar.exe' : 'tar',
+    ['-tzf', archive], { encoding: 'utf8' }).trim().split(/\r?\n/);
+  assert.equal(names.some(name => /(?:^|\/)(?:runtime|test|spikes|\.cache|\.git|node_modules)(?:\/|$)/.test(name)), false);
+  execFileSync(process.platform === 'win32' ? 'tar.exe' : 'tar', ['-xzf', archive, '-C', root]);
+  const installed = join(root, 'package');
+  assert(existsSync(join(installed, manifest.main)));
+  assert(existsSync(join(installed, manifest.magpie.page.file)));
+  // The package manager supplies the declared dependency at the root. Keep
+  // this smoke test offline and prove nested modules resolve that placement.
+  mkdirSync(join(installed, 'node_modules'));
+  cpSync(join(repo, 'plugin/node_modules/yaml'), join(installed, 'node_modules/yaml'), { recursive: true });
+  const config = join(root, 'settings');
+  mkdirSync(config);
+  const program = join(root, 'fresh-install.mjs');
+  writeFileSync(program, `
+    import assert from 'node:assert/strict';
+    import {existsSync, readFileSync, readdirSync} from 'node:fs';
+    import {join} from 'node:path';
+    import entry from './package/${manifest.main.replace(/^\.\//, '')}';
+    let secrets = 0;
+    Bun.secrets = {get(){secrets++;throw Error('UNEXPECTED_SECRET_READ')},
+      set(){secrets++;throw Error('UNEXPECTED_SECRET_WRITE')},
+      delete(){secrets++;throw Error('UNEXPECTED_SECRET_DELETE')}};
+    await entry.server({}, {experimentalPageService:false});
+    assert.equal(existsSync('magpie-proxy-subscription'),false);
+    await entry.server({}, {port:0});
+    const root = join(process.cwd(),'magpie-proxy-subscription');
+    const file = readdirSync(root).find(name=>/^page-service-\\d+\\.json$/.test(name));
+    assert(file);
+    const {url} = JSON.parse(readFileSync(join(root,file),'utf8'));
+    const response = await fetch(url);
+    assert.equal(response.status,200);
+    assert.match(await response.text(),/<title>代理管理<\\/title>/);
+    assert.equal(existsSync(join(root,'default','profile.sqlite')),false);
+    assert.equal(secrets,0);
+    console.log('fresh page ready without account authorization, core download or secret access');
+    process.exit(0);
+  `);
+  const result = execFileSync(process.execPath, [program], { cwd: config,
+    env: { ...process.env, HOME: config, USERPROFILE: config, BUN_INSTALL_AUTO: 'disable',
+      NODE_PATH: '', MAGPIE_EXE: '', MAGPIE_ADDR: '' },
+    encoding: 'utf8', timeout: 30000 });
+  assert.match(result, /fresh page ready/);
 });
 
 test('unknown dependency version, altered license and source symlinks reject packaging', t => {

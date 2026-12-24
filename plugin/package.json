@@ -1,6 +1,6 @@
 {
   "name": "magpie-proxy-subscription",
-  "version": "0.1.0-rc.2",
+  "version": "0.1.0-rc.3",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -8,10 +8,10 @@
   "magpie": {
     "name": "代理订阅",
     "options": {
-      "experimentalPageService": false,
-      "profileEnabled": false,
-      "runtimeEnabled": false,
-      "accountsEnabled": false,
+      "experimentalPageService": true,
+      "profileEnabled": true,
+      "runtimeEnabled": true,
+      "accountsEnabled": true,
       "port": 3477
     },
     "page": {

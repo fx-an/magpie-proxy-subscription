@@ -27,8 +27,9 @@ async function bootstrap({
   return { text: message.textContent, title: status.textContent, navigations, reads };
 }
 
-test('default page stays inert before considering any service address', async () => {
-  for (const options of [{}, { experimentalPageService: false }, null]) {
+test('explicitly disabled or invalid page options stay inert before considering any service address', async () => {
+  for (const options of [{ experimentalPageService: false }, { experimentalPageService: null },
+    { experimentalPageService: 'true' }]) {
     for (const missingStatus of [false, true]) {
       const result = await bootstrap({ options, service: 'https://evil.invalid/', missingStatus });
       assert.deepEqual(result.navigations, []);
@@ -37,6 +38,13 @@ test('default page stays inert before considering any service address', async ()
       assert.match(result.text, /打开管理页面即可使用/);
       assert.doesNotMatch(result.text, /暂不提供|连接实验|当前开发版/);
     }
+  }
+});
+
+test('fresh installs with no saved options open the management page immediately', async () => {
+  for (const options of [{}, null, { port: 12345 }]) {
+    const result = await bootstrap({ options });
+    assert.deepEqual(result.navigations, [`http://127.0.0.1:${options?.port ?? 3477}/`]);
   }
 });
 

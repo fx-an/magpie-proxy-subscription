@@ -58,8 +58,8 @@ async function fixture(t, options = {}) {
   return { service, call, issue, pair, advance(ms) { time += ms; } };
 }
 
-test('default plugin initialization stays inert and all page resources are package-relative', timeout, async () => {
-  assert.deepEqual(await entry.server({}, {}), {});
+test('explicitly disabled plugin stays inert and all page resources are package-relative', timeout, async () => {
+  assert.deepEqual(await entry.server({}, { experimentalPageService: false }), {});
   const html = readFileSync(new URL('../plugin/page/index.html', import.meta.url), 'utf8');
   assert.match(html, /src="_magpie\/bridge\.js"/);
   assert.match(html, /src="bootstrap\.js"/);

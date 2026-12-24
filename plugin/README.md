@@ -1,20 +1,24 @@
 # Magpie Proxy Subscription
 
-`0.1.0-rc.2` 候选包。独立维护的 Magpie 第三方插件，管理订阅、固定节点代理与账号代理。此说明随离线包分发，归档生成不表示已公开发布。
-
-## 免责声明
-
-- 本项目与 Magpie、Mihomo 及订阅或模型服务提供方不存在隶属、合作或背书关系；相关名称与商标归各自权利人所有。
-- 插件仅提供本地代理配置和订阅管理，不提供节点、订阅、AI 账号或访问授权。请仅使用有权使用的资源，并遵守适用法律法规、网络使用规则和相关服务条款。
-- 软件按 MIT 许可证「按原样」提供，当前仍处于候选阶段。不保证网络连通、出口地区、匿名性、账号安全或第三方服务可用，完整担保与责任限制见包内 `LICENSE`。
-- 第三方订阅或代理可能失效、改变节点或记录流量。请选择可信服务方、保留 TLS 证书校验，并在可信电脑上使用本机管理页。测速通过不代表实际带宽、模型业务可用或通过账号风控。
-- 修改账号或默认代理前请了解管理权限，保留原配置和恢复材料。反馈问题时，请移除订阅地址与令牌、节点服务器与凭据、账号邮箱与标识、管理密钥、带认证的代理地址及个人路径。
+独立维护的 Magpie 第三方插件，管理订阅、固定节点代理与账号代理。当前源码候选为 `0.1.0-rc.3`。已发布的 `0.1.0-rc.2` 归档保持原样。
 
 ## 首次安装
 
-归档包含运行依赖，不需要执行 `npm install`，内核另行下载。先核对与归档配套的 SHA-256，再解压到长期保留的绝对路径。
+npm 候选版来源为 `npm:magpie-proxy-subscription@next`。首次发包完成后，可在 Magpie **插件 → 添加插件** 中输入该来源，或运行以下命令。
 
-macOS/Linux 新安装示例，`magpie` 应为本机官方应用的 CLI。
+```sh
+magpie plugin add npm:magpie-proxy-subscription@next
+```
+
+也可以安装仓库源码。
+
+```sh
+magpie plugin add github:fx-an/magpie-proxy-subscription
+```
+
+GitHub 入口跟随已合入 main 的源码。安装后打开 **插件 → 代理订阅** 即可，无需解压、另装 Node.js、执行 `npm install` 或手工开启四个能力。首次需要内核时在页面点击「下载并安装」，连接账号时按页面提示授权。
+
+离线安装可核对 SHA-256 后将归档解压到长期保留的位置，以完整路径注册：
 
 ```sh
 install_dir="$HOME/Applications/magpie-proxy-subscription"
@@ -22,13 +26,11 @@ mkdir -p "$install_dir"
 tar -xzf /absolute/path/to/verified-plugin.tgz -C "$install_dir"
 plugin_dir="$install_dir/package"
 magpie plugin add "$plugin_dir"
-magpie plugin options "$plugin_dir" \
-  '{"experimentalPageService":true,"profileEnabled":true,"runtimeEnabled":true,"accountsEnabled":true,"port":3477}'
 ```
 
-Windows 可用系统 `tar.exe` 解压到用户长期目录，随后在 PowerShell 用本机 `magpie.exe` 运行同样的 `plugin add` 和 `plugin options` 命令，插件参数须为 `package` 的完整路径。也可在 Magpie 的插件选项中启用四个能力开关并保留所需端口。
+Windows 可用系统 `tar.exe` 解压，随后运行 `magpie.exe plugin add`，参数为 `package` 的完整路径。归档已含运行依赖，不需要另装依赖。
 
-所有能力默认关闭。options 命令替换整个对象，已有安装须保留实际端口及其他选项。macOS 未配置 CLI 时可使用 `/Applications/magpie.app/Contents/MacOS/magpie`。
+新版默认开启页面、配置、运行及账号能力；已有安装明确设置的 `false` 保留。**已发布的 rc.2 归档**仍须在 Magpie 插件选项中启用 `experimentalPageService`、`profileEnabled`、`runtimeEnabled`、`accountsEnabled`。macOS 未配置 CLI 时可使用 `/Applications/magpie.app/Contents/MacOS/magpie`。
 
 ## 开始使用
 
@@ -75,6 +77,8 @@ Magpie 的供应商保存接口是整表保存。插件写前写后核对，仍�
 
 ## 升级与回退
 
+GitHub 安装可从 Magpie 插件页更新；它跟随仓库源码，旧标签不含本次安装改造。升级前仍须保留配置与恢复材料。已有本地路径安装继续按以下原路径方式升级，避免重复注册两份插件。
+
 1. 保留旧包、配置及系统凭据，阅读版本说明。停止调度器，并停止全部内核及释放运行权。维护期间代理可能暂时不可用。
 2. 使用同一个插件绝对路径运行 `magpie plugin off`，关闭相关页面。
 3. 在新目录校验并解压归档，保留旧包，把新 `package` 放回原插件路径，不覆盖 settings 数据目录。
@@ -89,18 +93,26 @@ Magpie 的供应商保存接口是整表保存。插件写前写后核对，仍�
 停止调度器、全部内核并释放运行权，随后执行同一路径的停用和移除。
 
 ```sh
-magpie plugin off "$plugin_dir"
-magpie plugin rm "$plugin_dir"
+magpie plugin off magpie-proxy-subscription
+magpie plugin rm magpie-proxy-subscription
 ```
 
-移除注册保留包目录、加密 profile 与系统凭据，不会自动恢复账号或撤销授权。保留数据便于恢复，清理须在确认无引用后单独进行。
+以上适用于 GitHub 安装；本地路径安装用原 `$plugin_dir` 替换包名。移除注册不会自动恢复账号或撤销授权，加密 profile 与系统凭据保留。清理须在确认无引用后单独进行。
 
 ## 故障与反馈
 
-- 页面加载失败时检查四个开关及端口，重开页面。重载时相同端口占用最多等待五秒，不自动连接其他服务。
+- 页面加载失败时先重开页面并检查端口。旧安装如明确关闭过能力，需在插件选项重新开启。重载时相同端口占用最多等待五秒，不自动连接其他服务。
 - 账号只读时先核对其是否停用、身份歧义或出现未知字段，不应修改账号来强行准入。
 - 订阅无节点时展开导入详情，检查协议、参数和抓取限制。HTTP/私网订阅、跨源跳转与压缩响应不接受。
 - 不要删除未知锁、重建数据库或新建凭据来掩盖解密失败。
 - 反馈包含插件版本、Magpie 版本、系统架构、操作及脱敏错误码。移除订阅令牌、服务器、账号标识、代理认证地址、密钥和个人路径。
 
 完整源码、版本说明和验证范围位于 GitHub 的 `fx-an/magpie-proxy-subscription` 仓库。MIT 见 `LICENSE`，YAML ISC 与 Mihomo 来源见 `THIRD_PARTY_NOTICES.md`。`DISTRIBUTION.json` 记录候选阶段和文件摘要，不表示已经公开发布。
+
+## 免责声明
+
+- 本项目与 Magpie、Mihomo 及订阅或模型服务提供方不存在隶属、合作或背书关系；相关名称与商标归各自权利人所有。
+- 插件仅提供本地代理配置和订阅管理，不提供节点、订阅、AI 账号或访问授权。请仅使用有权使用的资源，并遵守适用法律法规、网络使用规则和相关服务条款。
+- 软件按 MIT 许可证「按原样」提供，当前仍处于候选阶段。不保证网络连通、出口地区、匿名性、账号安全或第三方服务可用，完整担保与责任限制见包内 `LICENSE`。
+- 第三方订阅或代理可能失效、改变节点或记录流量。请选择可信服务方、保留 TLS 证书校验，并在可信电脑上使用本机管理页。测速通过不代表实际带宽、模型业务可用或通过账号风控。
+- 修改账号或默认代理前请了解管理权限，保留原配置和恢复材料。反馈问题时，请移除订阅地址与令牌、节点服务器与凭据、账号邮箱与标识、管理密钥、带认证的代理地址及个人路径。

@@ -5,7 +5,7 @@
   try {
     await magpie.ready;
     const options = await magpie.options.get();
-    if (options?.experimentalPageService !== true) {
+    if (options?.experimentalPageService !== undefined && options.experimentalPageService !== true) {
       if (status) status.textContent = '功能尚未启用';
       message.textContent = '插件已安装，管理页面尚未开启。请在 Magpie 的本插件选项中启用 experimentalPageService。启用后打开管理页面即可使用，订阅、运行和账号功能按各自开关开放。';
       return;
@@ -15,7 +15,7 @@
       if (here.username || here.password || !((here.protocol === 'wails:' && here.host === 'localhost') ||
           (here.protocol === 'http:' && here.host === 'wails.localhost')))
         throw new Error('INVALID_NATIVE_ORIGIN');
-      const port = options.port === undefined ? 3477 : options.port;
+      const port = options?.port === undefined ? 3477 : options.port;
       if (!Number.isInteger(port) || port < 1024 || port > 65535)
         throw new Error('INVALID_NATIVE_PORT');
       // A public port only locates the service. It grants no access to data.

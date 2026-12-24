@@ -1,10 +1,10 @@
 # npm 发布说明
 
-`0.1.0-rc.3` 已接入 npm 打包和标签自动发布代码。首次发布、六平台验证和公开安装结果记录在 [npm 验证记录](npm-release-validation.md)。账号侧 Trusted Publisher 配置须单独完成，不能只根据工作流存在判断自动发布已获授权。
+`0.1.0-rc.3` 已首次发布到 npm，并通过官方 Magpie 的真实 npm 来源隔离安装。六平台验证、公开包字节核对和安装结果记录在 [npm 验证记录](npm-release-validation.md)。账号侧 Trusted Publisher 配置仍待完成，后续须用新版本验证真实 OIDC 自动上传。
 
 ## 安装
 
-候选版发布到 next 后使用以下命令。当前源码尚未发布稳定版本，暂不提供默认 latest 安装承诺。
+候选版使用以下命令。尚未发布稳定版本，建议显式选择 next 或固定版本。首次创建包后 latest 也指向 rc.3，其清理因认证窗口故障中止，当前标签状态见验证记录。
 
 ```sh
 magpie plugin add npm:magpie-proxy-subscription@next
@@ -35,7 +35,7 @@ npm publish /absolute/path/to/verified-package.tgz \
   --tag=next --ignore-scripts --fetch-retries=0
 ```
 
-这条命令会公开包。候选版本明确使用 next，不更新 latest。响应中断时先读取 registry 并下载核对，不直接重复上传。
+这条命令会公开包，候选版本明确指定 next。首次创建包后仍须只读核对全部分发标签，本次额外出现的 latest 已记录。响应中断时先读取 registry 并下载核对，不直接重复上传。
 
 ## npm 账号的一次设置
 
@@ -61,7 +61,7 @@ npm publish /absolute/path/to/verified-package.tgz \
 2. 推送相同版本的 v 标签。手动运行只演练，main 推送不公开发包。
 3. npm-package 在固定 Node.js 24.15.0 / npm 11.12.1 下构建并复现 tarball，安装实际包验证页面，再按不可变 artifact ID 上传和下载核对。
 4. npm-publish 等待六平台和两类构建成功，仅这个 npm job 授予 id-token write。发布前后核对远程 GitHub 标签，通过 OIDC 发布 tarball，rc 使用 next，稳定版使用 latest。
-5. 从 registry 读取版本完整性值，再下载 tarball 核对字节。已有同版本且字节相同则跳过写入，冲突拒绝覆盖。写入回执丢失只做读回，同次执行不会再次上传。
+5. 从 registry 读取版本完整性值，再下载 tarball 核对字节。上传后仅版本 404 会按 10 秒间隔等待，最多 13 次读取。其他错误或冲突立即失败。已有同版本且字节相同则跳过写入，写入回执丢失只做读回，同次执行不会再次上传。
 
 GitHub Release 与 npm 两个发布 job 无相互依赖，可单独重跑失败渠道。npm 发布串行处理同一包，拒绝把分发标签退回更旧版本。公开写入跨服务不具备事务性，一个渠道成功、另一个失败时须分别记录和恢复。
 

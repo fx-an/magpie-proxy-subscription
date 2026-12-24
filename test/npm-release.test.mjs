@@ -136,10 +136,44 @@ test('lost npm publication response is reconciled without another upload', async
   assert.equal(fake.writes, 1);
 });
 
+test('npm propagation retries only absent version reads and never repeats an accepted upload', async t => {
+  const f = built(t), fake = fakeRegistry(f.record, f.bytes);
+  let pending = 3, pauses = 0;
+  const registry = { ...fake.registry, version: async () => {
+    if (!fake.writes || pending-- > 0) return null;
+    return fake.version;
+  } };
+  const result = await publishNpmRelease({ record: f.record, directory: f.output, registry,
+    publish: fake.publish, pause: async ms => { assert.equal(ms, 10000); pauses++; } });
+  assert.equal(result.status, 'published');
+  assert.equal(pauses, 3);
+  assert.equal(fake.writes, 1);
+});
+
+test('npm visibility waits are bounded and registry errors or conflicts fail immediately', async () => {
+  const record = { name: 'magpie-proxy-subscription', version: '0.1.0-rc.3', integrity: 'expected' };
+  for (const kind of ['absent', 'error', 'conflict']) {
+    let reads = 0, pauses = 0, downloads = 0;
+    const registry = { version: async () => {
+      reads++;
+      if (kind === 'error') throw new Error('NPM_REGISTRY_READ_FAILED');
+      if (kind === 'conflict') return { ...record, dist: { integrity: 'wrong' } };
+      return null;
+    }, download: async () => { downloads++; } };
+    await assert.rejects(verifyRegistry({ record, registry, visibilityAttempts: 13,
+      pause: async ms => { assert.equal(ms, 10000); pauses++; } }),
+    kind === 'error' ? /NPM_REGISTRY_READ_FAILED/ : /NPM_REMOTE_VERSION_MISMATCH/);
+    assert.equal(reads, kind === 'absent' ? 13 : 1);
+    assert.equal(pauses, kind === 'absent' ? 12 : 0);
+    assert.equal(downloads, 0);
+  }
+});
+
 test('conflicting versions, damaged remote bytes and wrong tags cannot be reported as published', async t => {
   for (const kind of ['integrity', 'bytes', 'tag', 'failed-write']) {
     const f = built(t), fake = fakeRegistry(f.record, kind === 'bytes' ? Buffer.from('wrong') : f.bytes);
     await assert.rejects(publishNpmRelease({ record: f.record, directory: f.output, registry: fake.registry,
+      pause: async () => {},
       publish: async () => {
         if (kind === 'failed-write') throw new Error('DENIED');
         await fake.publish();

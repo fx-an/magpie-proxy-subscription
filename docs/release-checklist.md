@@ -1,6 +1,6 @@
 # 发布检查表
 
-`0.1.0-rc.2` 已公开预发布，标签指向 `2243a9019ce50492a0782ee1f35fe6ad503ce5b0`。归档 SHA-256 为 `4aa6f8a0b0c5e0077f3a66410b4b0957bc2d006fb4a5bd614623552e343d4530`。快捷安装和 npm 分发已合入 main，源码候选为 `0.1.0-rc.3`，不属于旧标签的验收结果。rc.3 已完成六平台和无发布演练，首次 npm 上传仍待认证，详见 [npm 验证记录](npm-release-validation.md)。旧版执行证据见[发布验证记录](release-validation-rc.2.md)及 `PROGRESS.md` 的 2026-12-24 发布记录。
+`0.1.0-rc.2` 已公开预发布，标签指向 `2243a9019ce50492a0782ee1f35fe6ad503ce5b0`。归档 SHA-256 为 `4aa6f8a0b0c5e0077f3a66410b4b0957bc2d006fb4a5bd614623552e343d4530`。快捷安装和 npm 分发已合入 main，`0.1.0-rc.3` 已首次发布到 npm，通过六平台、无发布演练、公开字节核对及真实 registry 来源安装。其结果独立记录在 [npm 验证记录](npm-release-validation.md)。旧版执行证据见[发布验证记录](release-validation-rc.2.md)及 `PROGRESS.md` 的 2026-12-24 发布记录。
 
 ## 已准备材料
 
@@ -29,7 +29,7 @@
 - [x] 创建 `v0.1.0-rc.2` 标签与预发布版，上传对应归档及校验值
 - [ ] 快捷安装改造合入 GitHub 后，完成远程来源的新安装验证
 
-旧标签和归档保持不变。rc.3 六平台与 npm 演练已单独记录，首次 npm 公开上传与实际 registry 来源安装保持待完成。
+旧标签和归档保持不变。rc.3 的 npm 公开上传与实际 registry 来源隔离安装已完成，尚未发布稳定版。npm 的 next 与 latest 当前均指向 rc.3，额外 latest 的清理因认证故障中止。Trusted Publisher 账号侧设置及下一新版本的真实 OIDC 上传仍待完成。GitHub 远程源码安装的单独待办继续保留，npm 来源验收不替代该项。
 
 ## 本地构建
 

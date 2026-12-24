@@ -144,8 +144,16 @@ export function registryClient({ fetcher = fetch } = {}) {
   };
 }
 
-export async function verifyRegistry({ record, registry = registryClient() }) {
-  const remote = await registry.version(record.name, record.version);
+export async function verifyRegistry({ record, registry = registryClient(), visibilityAttempts = 1,
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  let remote;
+  for (let attempt = 0; attempt < visibilityAttempts; attempt++) {
+    remote = await registry.version(record.name, record.version);
+    if (remote || attempt + 1 === visibilityAttempts) break;
+    // npm may acknowledge a publish before its public version is visible.
+    // Retry only the 404 read. Never retry the upload or hide a byte conflict.
+    await pause(10000);
+  }
   requireValue(remote?.name === record.name && remote.version === record.version &&
     remote.dist?.integrity === record.integrity, 'NPM_REMOTE_VERSION_MISMATCH');
   const bytes = await registry.download(remote);
@@ -164,7 +172,8 @@ function versionOrder(a, b) {
   return 0;
 }
 
-export async function publishNpmRelease({ record, directory, registry = registryClient(), publish } = {}) {
+export async function publishNpmRelease({ record, directory, registry = registryClient(), publish,
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const existing = await registry.version(record.name, record.version);
   if (existing) {
     await verifyRegistry({ record, registry });
@@ -178,7 +187,7 @@ export async function publishNpmRelease({ record, directory, registry = registry
     await publish(join(directory, 'assets', record.archive), record.channel);
   } catch (error) { writeError = error; }
   // A lost acknowledgement is reconciled with reads. Never repeat the write.
-  await verifyRegistry({ record, registry });
+  await verifyRegistry({ record, registry, visibilityAttempts: 13, pause });
   const after = await registry.tags(record.name);
   requireValue(after?.[record.channel] === record.version, 'NPM_DIST_TAG_MISMATCH');
   return { status: 'published', version: record.version, ...(writeError ? { reconciled: true } : {}) };
@@ -195,7 +204,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   else if (command === 'verify') result = verifyNpmRelease({ tag, commit, output });
   else if (command === 'verify-registry') {
     const record = verifyNpmRelease({ tag, commit, output });
-    await verifyRegistry({ record });
+    await verifyRegistry({ record, visibilityAttempts: 13 });
     result = { status: 'verified', version: record.version, integrity: record.integrity };
   } else if (command === 'publish') {
     const context = npmPublicationContext();

@@ -1,6 +1,6 @@
 # 安装、升级与移除
 
-`0.1.0-rc.2` 已预发布。快捷安装及 npm 分发改造已合入 main，当前源码候选为 `0.1.0-rc.3`，已发布归档和标签保持原样。npm 首次上传仍待认证完成，状态见 [npm 发布记录](npm-release-validation.md)。旧 `rc.1` 手工配对流程保留在 Git 历史及高级配对文档中。
+`0.1.0-rc.2` 已在 GitHub 预发布，`0.1.0-rc.3` 已发布到 npm 并通过真实来源隔离安装。快捷安装及 npm 分发改造已合入 main，旧 GitHub 归档和标签保持原样。详细状态见 [npm 发布记录](npm-release-validation.md)。旧 `rc.1` 手工配对流程保留在 Git 历史及高级配对文档中。
 
 ## 快捷安装（推荐）
 
@@ -14,7 +14,7 @@ magpie plugin add github:fx-an/magpie-proxy-subscription
 
 新版在没有保存选项时直接开启页面、配置、运行与账号能力，无需先填写四个布尔开关。开启能力不等于授权账号：首次连接仍须明确确认；没有既有配置时不会下载内核、抓取订阅、启动代理或修改账号。旧安装中明确设置的 `false` 继续保留，不自动覆盖。
 
-GitHub 方式跟随仓库源码，现有 `v0.1.0-rc.2` 标签不含此次改造，不应给快捷命令附加这个旧标签。npm 首次发布到 next 后可使用 `npm:magpie-proxy-subscription@next`，当前尚无稳定版 latest 安装承诺。
+GitHub 方式跟随仓库源码，现有 `v0.1.0-rc.2` 标签不含此次改造，不应给快捷命令附加这个旧标签。npm 可使用 `npm:magpie-proxy-subscription@next`，或固定为 `npm:magpie-proxy-subscription@0.1.0-rc.3`。当前尚无稳定版，首次建包额外生成的 latest 也指向 rc.3。
 
 ## 离线归档安装（含已发布 rc.2）
 

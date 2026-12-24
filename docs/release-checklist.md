@@ -27,9 +27,9 @@
 ## 公开发布操作
 
 - [x] 创建 `v0.1.0-rc.2` 标签与预发布版，上传对应归档及校验值
-- [ ] 快捷安装改造合入 GitHub 后，完成远程来源的新安装验证
+- [x] 快捷安装改造合入 GitHub 后，官方 Magpie 从公开 GitHub 来源完成隔离安装、停用和移除验证
 
-旧标签和归档保持不变。rc.3 的 npm 公开上传与实际 registry 来源隔离安装已完成，尚未发布稳定版。npm 的 next 与 latest 当前均指向 rc.3，额外 latest 的清理因认证故障中止。Trusted Publisher 账号侧设置及下一新版本的真实 OIDC 上传仍待完成。GitHub 远程源码安装的单独待办继续保留，npm 来源验收不替代该项。
+旧标签和归档保持不变。rc.3 的 npm 公开上传与实际 registry 来源隔离安装已完成，公开 GitHub 来源也单独安装验证通过，尚未发布稳定版。npm 的 next 与 latest 当前均指向 rc.3，额外 latest 的清理因认证故障中止。Trusted Publisher 账号侧设置及下一新版本的真实 OIDC 上传仍待完成。
 
 ## 本地构建
 

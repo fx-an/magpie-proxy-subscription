@@ -17,11 +17,18 @@
 
 ## GitHub 验证
 
-待候选实现提交推送后记录六平台与完整无发布演练。手动演练应完成两类构建和 npm 安装 smoke，并跳过两个公开发布 job。
+- 实现提交为 `f3d4eea2a73011c845b5f4444f873b413ec31804`，包含保留的快捷安装改造、npm 分发及工作流。
+- 主 CI `51526505622` 第二次执行整体 success，macOS、Linux、Windows 的 x64/ARM64 六平台全部通过。
+- 无发布演练 `51526506558` 第二次执行整体 success，六平台、GitHub 归档构建、npm 构建及实际安装 smoke 全部通过，GitHub publish 与 npm-publish 均按手动事件规则 skipped。
+- 两次首轮均仅有 macOS ARM64 因 GitHub 托管运行器容量不足而取消，未执行步骤。读取官方 annotations 确认原因后，只重跑对应 ARM64 job，其余成功结果保留。
+- npm 产物不可变 ID 为 `17743728214`，名称为 `npm-release-51526506558-1`。从 Linux 产物下载到 macOS，同源重建核对成功，归档共 63 个文件、151447 字节，SHA-256 `d02686060e2859e1e61282f7f2e86a06bc3a1d0e735d02509d8c9d245ef96270`。
+- 对下载产物执行 npm publish dry-run，通过并确认完整性值与大小相同。官方 registry 的根锁文件依赖审计通过，漏洞计数为 0。
 
 ## 首次 npm 发布
 
-用户已明确要求完成项目接入及首次发布，并完成本机 npm 官方源登录。实际公开上传、registry 读回和发布后安装尚待执行，不将登录成功视为发布成功。
+首次上传使用上述已核对的 Actions tarball，明确指定 next、public、官方 registry 和禁用安装脚本。registry 返回 E403，认证条件未满足。随后只读查询该版本返回 404，确认尚未形成公开版本。当前停在账号认证步骤，未重复上传，未改用长期访问令牌。
+
+认证完成后继续首次上传、registry 字节读回和官方 Magpie 的真实 npm 来源隔离安装。不能将打包、登录、dry-run 或六平台通过描述为 npm 已发布。
 
 ## 验证边界
 

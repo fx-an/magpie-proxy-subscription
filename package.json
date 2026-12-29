@@ -1,6 +1,6 @@
 {
   "name": "magpie-proxy-subscription",
-  "version": "0.1.0-rc.3",
+  "version": "0.1.0",
   "description": "Magpie proxy subscriptions, node testing and per-account proxy management",
   "license": "MIT",
   "private": false,

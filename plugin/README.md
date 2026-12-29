@@ -1,13 +1,13 @@
 # Magpie Proxy Subscription
 
-独立维护的 Magpie 第三方插件，管理订阅、固定节点代理与账号代理。当前源码候选为 `0.1.0-rc.3`。已发布的 `0.1.0-rc.2` 归档保持原样。
+独立维护的 Magpie 第三方插件，管理订阅、固定节点代理与账号代理。此包版本为 `0.1.0`。
 
 ## 首次安装
 
-npm 候选版来源为 `npm:magpie-proxy-subscription@next`。首次发包完成后，可在 Magpie **插件 → 添加插件** 中输入该来源，或运行以下命令。
+打开 Magpie 的 **插件 → 添加插件**，输入 `npm:magpie-proxy-subscription@0.1.0`，或运行以下命令。
 
 ```sh
-magpie plugin add npm:magpie-proxy-subscription@next
+magpie plugin add npm:magpie-proxy-subscription@0.1.0
 ```
 
 也可以安装仓库源码。
@@ -107,12 +107,12 @@ magpie plugin rm magpie-proxy-subscription
 - 不要删除未知锁、重建数据库或新建凭据来掩盖解密失败。
 - 反馈包含插件版本、Magpie 版本、系统架构、操作及脱敏错误码。移除订阅令牌、服务器、账号标识、代理认证地址、密钥和个人路径。
 
-完整源码、版本说明和验证范围位于 GitHub 的 `fx-an/magpie-proxy-subscription` 仓库。MIT 见 `LICENSE`，YAML ISC 与 Mihomo 来源见 `THIRD_PARTY_NOTICES.md`。`DISTRIBUTION.json` 记录候选阶段和文件摘要，不表示已经公开发布。
+完整源码、版本说明和验证范围位于 GitHub 的 `fx-an/magpie-proxy-subscription` 仓库。MIT 见 `LICENSE`，YAML ISC 与 Mihomo 来源见 `THIRD_PARTY_NOTICES.md`。离线包内的 `DISTRIBUTION.json` 记录版本、分发阶段和文件摘要。
 
 ## 免责声明
 
 - 本项目与 Magpie、Mihomo 及订阅或模型服务提供方不存在隶属、合作或背书关系；相关名称与商标归各自权利人所有。
 - 插件仅提供本地代理配置和订阅管理，不提供节点、订阅、AI 账号或访问授权。请仅使用有权使用的资源，并遵守适用法律法规、网络使用规则和相关服务条款。
-- 软件按 MIT 许可证「按原样」提供，当前仍处于候选阶段。不保证网络连通、出口地区、匿名性、账号安全或第三方服务可用，完整担保与责任限制见包内 `LICENSE`。
+- 软件按 MIT 许可证「按原样」提供。不保证网络连通、出口地区、匿名性、账号安全或第三方服务可用，完整担保与责任限制见包内 `LICENSE`。
 - 第三方订阅或代理可能失效、改变节点或记录流量。请选择可信服务方、保留 TLS 证书校验，并在可信电脑上使用本机管理页。测速通过不代表实际带宽、模型业务可用或通过账号风控。
 - 修改账号或默认代理前请了解管理权限，保留原配置和恢复材料。反馈问题时，请移除订阅地址与令牌、节点服务器与凭据、账号邮箱与标识、管理密钥、带认证的代理地址及个人路径。

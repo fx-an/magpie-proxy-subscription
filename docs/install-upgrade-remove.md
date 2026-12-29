@@ -1,22 +1,22 @@
 # 安装、升级与移除
 
-`0.1.0-rc.2` 已在 GitHub 预发布，`0.1.0-rc.3` 已发布到 npm 并通过真实来源隔离安装。快捷安装及 npm 分发改造已合入 main，旧 GitHub 归档和标签保持原样。详细状态见 [npm 发布记录](npm-release-validation.md)。旧 `rc.1` 手工配对流程保留在 Git 历史及高级配对文档中。
+当前安装说明适用于 `0.1.0`。版本变化与支持范围见[发布说明](releases/0.1.0.md)。旧 `rc.1` 手工配对流程保留在 Git 历史及高级配对文档中。
 
 ## 快捷安装（推荐）
 
-打开 Magpie **插件 → 添加插件**，输入 `github:fx-an/magpie-proxy-subscription`，点击安装。喜欢命令行也只需一条命令，macOS、Linux、Windows 使用相同来源：
+打开 Magpie **插件 → 添加插件**，输入 `npm:magpie-proxy-subscription@0.1.0`，点击安装。macOS、Linux、Windows 也可运行同一条命令。
 
 ```sh
-magpie plugin add github:fx-an/magpie-proxy-subscription
+magpie plugin add npm:magpie-proxy-subscription@0.1.0
 ```
 
 随后打开 **插件 → 代理订阅**；看不到入口时刷新 Magpie 窗口。Magpie 使用自带的 Bun 安装插件及依赖，不需要另装 Node.js、手工解压或执行 `npm install`，首次可能需要 Magpie 下载 Bun。
 
 新版在没有保存选项时直接开启页面、配置、运行与账号能力，无需先填写四个布尔开关。开启能力不等于授权账号：首次连接仍须明确确认；没有既有配置时不会下载内核、抓取订阅、启动代理或修改账号。旧安装中明确设置的 `false` 继续保留，不自动覆盖。
 
-GitHub 方式跟随仓库源码，现有 `v0.1.0-rc.2` 标签不含此次改造，不应给快捷命令附加这个旧标签。npm 可使用 `npm:magpie-proxy-subscription@next`，或固定为 `npm:magpie-proxy-subscription@0.1.0-rc.3`。当前尚无稳定版，首次建包额外生成的 latest 也指向 rc.3。
+如需跟随仓库 main，可输入 `github:fx-an/magpie-proxy-subscription`。如需重现候选版，可使用固定来源 `npm:magpie-proxy-subscription@0.1.0-rc.3`。
 
-## 离线归档安装（含已发布 rc.2）
+## 离线归档安装
 
 - 取得可信来源的归档和完整 SHA-256，核对后解压。
 - 保留解压目录，Magpie 以完整路径识别插件。归档已含 YAML 依赖，不需要 `npm install`。

@@ -38,7 +38,7 @@ A third-party Magpie plugin for managing proxy subscriptions and dedicated proxy
 
 ## 快捷安装
 
-打开 Magpie 的 **插件 → 添加插件**，输入稳定版的 npm 来源 `npm:magpie-proxy-subscription@0.1.0`，或运行以下命令。
+稳定版已提供 [GitHub Release](https://github.com/fx-an/magpie-proxy-subscription/releases/tag/v0.1.0)。npm 自动上传遇到授权错误，恢复进度见[发布检查表](docs/release-checklist.md)。在 npm 的版本记录确认 `0.1.0` 可用后，可在 Magpie 的 **插件 → 添加插件** 输入 `npm:magpie-proxy-subscription@0.1.0`，或运行以下命令。
 
 ```sh
 magpie plugin add npm:magpie-proxy-subscription@0.1.0

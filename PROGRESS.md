@@ -1408,3 +1408,9 @@ stock 正常关闭分支确认内核退出、租约释放、新宿主默认空�
 - 账号侧 Trusted Publisher 尚未设置，真实 OIDC 自动上传仍须在配置后用下一新版本验证。未创建 rc.3 GitHub 标签，已公开 rc.2 标签及归档不变。
 - 等待补充 CI 时，另以全新隔离配置验证公开 `github:fx-an/magpie-proxy-subscription` 安装，根清单、版本、嵌套页面文件、停用和移除全部通过，关闭之前检查表中的远程 GitHub 来源待办。该验证独立于 npm 来源测试，日志为 `runtime/npm-release-validation/github-install.log`，没有访问日常账号或业务 profile。
 - 修复提交 `0f82ced721e8a215cc6ecfc3cb783298fcf8f650` 已推送，六平台 CI `51534965373` 首次执行整体 success。六个平台均执行并通过新增 npm 专项及原有验证，未重跑或跳过失败项。Windows ARM64 最后完成，耗时 18 分 54 秒。收尾文档不改变已公开产品归档。
+
+## 2026-12-29 · 0.1.0 稳定版
+
+- 发布提交 `10631f1738eeb9fbc85de15c5e0fd395ca14918d` 和标签 `v0.1.0` 已推送。本机 550/550，隔离 npm 归档安装、页面与 Magpie 注册生命周期通过。工作流 `52432802619` 的六平台与两类构建均成功。
+- GitHub Release 已公开并设为 Latest。公开离线包为 315835 字节，SHA-256 `bb4ff8d8ef3dffa2885f6e80b93c1e91f02034eca1deffb3e74955ed8a85f958`，下载后与 Actions 产物逐字节一致。
+- npm 产物 `18106463979` 与本机重建逐字节一致，SHA-256 `2af67d8063e1e97fadcdd46fa7ca4cb2c27eb6e9ac5935454b2178f8c14d2880`。自动发布的 OIDC 上传收到 `E404`，随后读回 `0.1.0` 仍为 404。等待 npm 维护者授权后发布同一产物。

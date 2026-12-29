@@ -1,13 +1,13 @@
 # npm 发布说明
 
-`0.1.0-rc.3` 已首次发布到 npm，并通过官方 Magpie 的真实 npm 来源隔离安装。六平台验证、公开包字节核对和安装结果记录在 [npm 验证记录](npm-release-validation.md)。账号侧 Trusted Publisher 配置仍待完成，后续须用新版本验证真实 OIDC 自动上传。
+`0.1.0-rc.3` 是首次公开的 npm 候选版。历史发布和隔离安装见 [npm 验证记录](npm-release-validation.md)。`0.1.0` 的渠道发布结果见[发布检查表](release-checklist.md)。
 
 ## 安装
 
-候选版使用以下命令。尚未发布稳定版本，建议显式选择 next 或固定版本。首次创建包后 latest 也指向 rc.3，其清理因认证窗口故障中止，当前标签状态见验证记录。
+先在 [npm 版本记录](https://www.npmjs.com/package/magpie-proxy-subscription?activeTab=versions)确认稳定版已可用。候选版可选择 `@next` 或固定候选版本号。
 
 ```sh
-magpie plugin add npm:magpie-proxy-subscription@next
+magpie plugin add npm:magpie-proxy-subscription@0.1.0
 ```
 
 Magpie 使用自带 Bun 安装包和依赖，无需用户另装 Node.js 或执行 npm install。已有本地路径或 GitHub 安装应先按[升级说明](install-upgrade-remove.md)处理，避免重复注册。

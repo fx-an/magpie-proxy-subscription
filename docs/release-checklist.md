@@ -1,5 +1,19 @@
 # 发布检查表
 
+## 0.1.0 正式版
+
+- [x] 同步两个清单、两个锁文件、安装入口与 [0.1.0 发布说明](releases/0.1.0.md)
+- [x] 固定发布提交 `10631f1738eeb9fbc85de15c5e0fd395ca14918d`，推送标签 `v0.1.0`
+- [x] 本机完整回归 550/550，并在隔离配置中验证 npm 归档的页面及 Magpie 注册、停用和移除
+- [x] 离线归档与 npm 包逐字节匹配 [GitHub Actions](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/52432802619) 产物
+- [x] macOS、Linux、Windows 的 x64 与 ARM64 发布验证全部通过
+- [x] [GitHub 正式 Release](https://github.com/fx-an/magpie-proxy-subscription/releases/tag/v0.1.0) 已公开并设为 Latest，下载归档，校验值与构建产物一致
+- [ ] npm `0.1.0` 公开，核对 `latest` 标签和 tarball 完整性
+
+2026-12-29 首次自动发布尝试中，npm 对 OIDC 上传返回 `E404`，稳定版元数据读回也返回 404。可从 GitHub 安装或下载离线包。使用 npm 前可在[版本记录](https://www.npmjs.com/package/magpie-proxy-subscription?activeTab=versions)确认 `0.1.0` 是否可用。
+
+## 候选版历史记录
+
 `0.1.0-rc.2` 已公开预发布，标签指向 `2243a9019ce50492a0782ee1f35fe6ad503ce5b0`。归档 SHA-256 为 `4aa6f8a0b0c5e0077f3a66410b4b0957bc2d006fb4a5bd614623552e343d4530`。快捷安装和 npm 分发已合入 main，`0.1.0-rc.3` 已首次发布到 npm，通过六平台、无发布演练、公开字节核对及真实 registry 来源安装。其结果独立记录在 [npm 验证记录](npm-release-validation.md)。旧版执行证据见[发布验证记录](release-validation-rc.2.md)及 `PROGRESS.md` 的 2026-12-24 发布记录。
 
 ## 已准备材料
@@ -29,7 +43,7 @@
 - [x] 创建 `v0.1.0-rc.2` 标签与预发布版，上传对应归档及校验值
 - [x] 快捷安装改造合入 GitHub 后，官方 Magpie 从公开 GitHub 来源完成隔离安装、停用和移除验证
 
-旧标签和归档保持不变。rc.3 的 npm 公开上传与实际 registry 来源隔离安装已完成，公开 GitHub 来源也单独安装验证通过，尚未发布稳定版。npm 的 next 与 latest 当前均指向 rc.3，额外 latest 的清理因认证故障中止。Trusted Publisher 账号侧设置及下一新版本的真实 OIDC 上传仍待完成。
+rc.3 的 npm 公开上传与实际 registry 来源隔离安装已完成，公开 GitHub 来源也单独安装验证通过。首次发包后的分发标签与认证记录见 [npm 验证记录](npm-release-validation.md)。
 
 ## 本地构建
 

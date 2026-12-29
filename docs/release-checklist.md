@@ -8,9 +8,9 @@
 - [x] 离线归档与 npm 包逐字节匹配 [GitHub Actions](https://github.com/fx-an/magpie-proxy-subscription/actions/runs/52432802619) 产物
 - [x] macOS、Linux、Windows 的 x64 与 ARM64 发布验证全部通过
 - [x] [GitHub 正式 Release](https://github.com/fx-an/magpie-proxy-subscription/releases/tag/v0.1.0) 已公开并设为 Latest，下载归档，校验值与构建产物一致
-- [ ] npm `0.1.0` 公开，核对 `latest` 标签和 tarball 完整性
+- [x] [npm `0.1.0`](https://www.npmjs.com/package/magpie-proxy-subscription/v/0.1.0) 已公开，`latest` 指向 `0.1.0`，`next` 指向 `0.1.0-rc.3`，下载包与 Actions 产物逐字节一致
 
-2026-12-29 首次自动发布尝试中，npm 对 OIDC 上传返回 `E404`，稳定版元数据读回也返回 404。可从 GitHub 安装或下载离线包。使用 npm 前可在[版本记录](https://www.npmjs.com/package/magpie-proxy-subscription?activeTab=versions)确认 `0.1.0` 是否可用。
+首次自动发布尝试中，npm 对 OIDC 上传返回 `E404`。维护者完成网页登录及发包二次验证后，已上传同一 Actions 产物。npm 公开归档的 SHA-256 为 `2af67d8063e1e97fadcdd46fa7ca4cb2c27eb6e9ac5935454b2178f8c14d2880`。OIDC 自动上传仍待用新版本验证。
 
 ## 候选版历史记录
 

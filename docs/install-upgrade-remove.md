@@ -4,7 +4,7 @@
 
 ## 快捷安装（推荐）
 
-打开 Magpie **插件 → 添加插件**，输入 `github:fx-an/magpie-proxy-subscription`，点击安装。该入口跟随仓库 main。`0.1.0` 的固定离线归档见 [GitHub Release](https://github.com/fx-an/magpie-proxy-subscription/releases/tag/v0.1.0)。在 [npm 版本记录](https://www.npmjs.com/package/magpie-proxy-subscription?activeTab=versions)确认 `0.1.0` 可用后，也可运行以下命令。
+打开 Magpie **插件 → 添加插件**，输入 `npm:magpie-proxy-subscription@0.1.0`，点击安装。macOS、Linux 和 Windows 也可运行同一条命令。
 
 ```sh
 magpie plugin add npm:magpie-proxy-subscription@0.1.0
@@ -14,7 +14,7 @@ magpie plugin add npm:magpie-proxy-subscription@0.1.0
 
 新版在没有保存选项时直接开启页面、配置、运行与账号能力，无需先填写四个布尔开关。开启能力不等于授权账号：首次连接仍须明确确认；没有既有配置时不会下载内核、抓取订阅、启动代理或修改账号。旧安装中明确设置的 `false` 继续保留，不自动覆盖。
 
-如需重现候选版，可使用固定来源 `npm:magpie-proxy-subscription@0.1.0-rc.3`。
+如需跟随仓库 main，可输入 `github:fx-an/magpie-proxy-subscription`。固定离线归档见 [GitHub Release](https://github.com/fx-an/magpie-proxy-subscription/releases/tag/v0.1.0)。如需重现候选版，可使用 `npm:magpie-proxy-subscription@0.1.0-rc.3`。
 
 ## 离线归档安装
 

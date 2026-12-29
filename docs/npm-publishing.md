@@ -1,10 +1,10 @@
 # npm 发布说明
 
-`0.1.0-rc.3` 是首次公开的 npm 候选版。历史发布和隔离安装见 [npm 验证记录](npm-release-validation.md)。`0.1.0` 的渠道发布结果见[发布检查表](release-checklist.md)。
+`0.1.0` 已公开，`latest` 指向 `0.1.0`，`next` 指向 `0.1.0-rc.3`。稳定版通过维护者网页授权上传已验证的 Actions 产物，registry 元数据及下载包校验通过。详情见[发布检查表](release-checklist.md)。
 
 ## 安装
 
-先在 [npm 版本记录](https://www.npmjs.com/package/magpie-proxy-subscription?activeTab=versions)确认稳定版已可用。候选版可选择 `@next` 或固定候选版本号。
+用固定版本号安装稳定版。候选版可选择 `@next` 或固定候选版本号。
 
 ```sh
 magpie plugin add npm:magpie-proxy-subscription@0.1.0
@@ -40,6 +40,8 @@ npm publish /absolute/path/to/verified-package.tgz \
 ## npm 账号的一次设置
 
 首次包建立后，在包的 Settings 中添加 GitHub Actions Trusted Publisher。
+
+`0.1.0` 的自动上传返回 `E404`，后续通过维护者完成网页登录和发包二次验证上传。下一个新版本仍需验证实际 OIDC 上传。
 
 | 字段 | 值 |
 | --- | --- |
